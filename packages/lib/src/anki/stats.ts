@@ -384,10 +384,12 @@ export function computeAnkiDeckStats(params: {
 
   let totalReviewsInRange = 0;
   let totalMillisInRange = 0;
+  let earliestRevlogMs = Number.POSITIVE_INFINITY;
 
   for (const r of params.revlogs) {
     if (r.kind === "Manual") continue;
     const ts = r.reviewedAt.getTime();
+    if (ts < earliestRevlogMs) earliestRevlogMs = ts;
     const dayKey = getAnkiDayKey(r.reviewedAt, rolloverHour, tzOffset);
     calendarCounts.set(dayKey, (calendarCounts.get(dayKey) ?? 0) + 1);
 
@@ -480,7 +482,17 @@ export function computeAnkiDeckStats(params: {
   }
 
   // Build Reviews series (contiguous days back from today)
-  const reviewSpanDays = rangeDays > 0 ? Math.min(365, rangeDays) : 90;
+  let reviewSpanDays = rangeDays > 0 ? Math.min(365, rangeDays) : 90;
+  if (rangeDays === 0 && Number.isFinite(earliestRevlogMs)) {
+    const earliestDayStart = getAnkiDayStart(
+      new Date(earliestRevlogMs),
+      rolloverHour,
+      tzOffset,
+    ).getTime();
+    const spanFromEarliest =
+      Math.floor((todayStart.getTime() - earliestDayStart) / DAY_MS) + 1;
+    reviewSpanDays = Math.max(90, Math.min(3650, spanFromEarliest));
+  }
   const reviewDays: AnkiDeckStats["reviews"]["days"] = [];
   for (let offset = -(reviewSpanDays - 1); offset <= 0; offset++) {
     const d = new Date(todayStart.getTime() + offset * DAY_MS);

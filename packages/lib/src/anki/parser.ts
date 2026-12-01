@@ -2,11 +2,12 @@ import fs from "fs";
 import { renderAnkiCard, RenderedCard } from "./template";
 import {
   extractCollection,
+  type RawAnkiRevlog,
   type RawExtractedCollection,
 } from "./extractor";
 
 export { decodeProtobufMedia } from "./extractor";
-export type { RawExtractedCollection } from "./extractor";
+export type { RawAnkiRevlog, RawExtractedCollection } from "./extractor";
 
 export interface ParsedCard {
   id: string;
@@ -20,12 +21,15 @@ export interface ParsedCard {
   tags: string[];
   clozeOrdinal?: number;
   srs?: {
+    type: number;
     queue: number;
     interval: number;
     factor: number;
     reps: number;
     lapses: number;
     due: number;
+    left: number;
+    mod: number;
   };
 }
 
@@ -46,13 +50,15 @@ export interface ParsedDeck {
 }
 
 export interface ParseApkgResult {
+  collectionCreatedAt: number;
   decks: ParsedDeck[];
+  revlogs: RawAnkiRevlog[];
   mediaMap: Record<string, string>; // zipEntryName -> originalFilename
 }
 
 export async function parseAnkiPackage(
   apkgInput: Buffer | string,
-  options?: { mediaUrlPrefix?: string }
+  options?: { mediaUrlPrefix?: string; includeRevlog?: boolean }
 ): Promise<ParseApkgResult> {
   const buffer = Buffer.isBuffer(apkgInput)
     ? apkgInput
@@ -60,7 +66,9 @@ export async function parseAnkiPackage(
 
   // Extraction runs in-process (TypeScript port of extractor.py) so imports
   // work in serverless runtimes where no Python binary exists.
-  const rawData: RawExtractedCollection = await extractCollection(buffer);
+  const rawData: RawExtractedCollection = await extractCollection(buffer, {
+    includeRevlog: options?.includeRevlog,
+  });
 
   const deckMap = new Map<string, ParsedDeck>();
   for (const [did, rawDname] of Object.entries(rawData.decks)) {
@@ -117,12 +125,15 @@ export async function parseAnkiPackage(
       tags: note.tags,
       clozeOrdinal,
       srs: {
+        type: card.type,
         queue: card.queue,
         interval: card.interval,
         factor: card.factor,
         reps: card.reps,
         lapses: card.lapses,
         due: card.due,
+        left: card.left,
+        mod: card.mod,
       },
     };
 
@@ -147,7 +158,9 @@ export async function parseAnkiPackage(
   );
 
   return {
+    collectionCreatedAt: rawData.collectionCreatedAt,
     decks,
+    revlogs: rawData.revlogs,
     mediaMap: rawData.mediaMap,
   };
 }

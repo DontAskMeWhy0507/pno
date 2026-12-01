@@ -6,7 +6,7 @@ import type { NonNullableUserContext } from "../../lib/types";
 
 export const DRIVE_NEEDS_CONSENT = "DRIVE_NEEDS_CONSENT";
 export const DRIVE_NO_ACCOUNT = "DRIVE_NO_ACCOUNT";
-const MAX_DRIVE_APKG_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_DRIVE_APKG_BYTES = 150 * 1024 * 1024; // 150 MB
 
 /**
  * Returns a valid Google access token for the signed-in user's linked
@@ -108,7 +108,7 @@ export interface DriveFile {
 
 export async function listDriveApkgFiles(token: string): Promise<DriveFile[]> {
   const q = encodeURIComponent(
-    "name contains '.apkg' and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
+    "(name contains '.apkg' or name contains '.colpkg') and trashed = false and mimeType != 'application/vnd.google-apps.folder'",
   );
   const fields = encodeURIComponent("files(id,name,size,modifiedTime)");
   const resp = await fetch(
@@ -168,14 +168,14 @@ export async function downloadDriveFile(
   if (contentLength > MAX_DRIVE_APKG_BYTES) {
     throw new TRPCError({
       code: "PAYLOAD_TOO_LARGE",
-      message: "Anki package exceeds the 50 MB in-app import limit.",
+      message: "Anki package exceeds the 150 MB Google Drive import limit.",
     });
   }
   const buf = Buffer.from(await resp.arrayBuffer());
   if (buf.byteLength > MAX_DRIVE_APKG_BYTES) {
     throw new TRPCError({
       code: "PAYLOAD_TOO_LARGE",
-      message: "Anki package exceeds the 50 MB in-app import limit.",
+      message: "Anki package exceeds the 150 MB Google Drive import limit.",
     });
   }
   return buf;

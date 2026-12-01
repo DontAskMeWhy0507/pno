@@ -3,14 +3,21 @@ import fs from "fs/promises";
 import path from "path";
 import JSZip from "jszip";
 import * as fzstd from "fzstd";
-import { put } from "@vercel/blob";
 
 import { parseAnkiPackage } from "@pno/lib/src/anki/parser";
+import {
+  mapAnkiCardToSchedule,
+  mapAnkiRevlogToRecord,
+  summarizeRevlogsByCard,
+} from "@pno/lib/src/anki/progress";
 import {
   sanitizeAnkiHtml,
   stripFrontSidePrefix,
 } from "@pno/lib/src/anki/template";
-import { uploadMediaBatchWithFailover } from "@pno/images/server/media-storage";
+import {
+  downloadAndDeleteTempCollection,
+  uploadMediaBatchWithFailover,
+} from "@pno/images/server/media-storage";
 
 import { TRPCError } from "@trpc/server";
 
@@ -62,17 +69,53 @@ export async function uploadFilesToGithubTree(
   return res?.mediaBase ?? null;
 }
 
+async function runWithConcurrency<T>(
+  items: T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    async () => {
+      while (nextIdx < items.length) {
+        const idx = nextIdx++;
+        const item = items[idx];
+        if (item !== undefined) {
+          await worker(item);
+        }
+      }
+    },
+  );
+  await Promise.all(workers);
+}
+
+export interface ImportAnkiBufferOptions {
+  mediaBaseOverride?: string;
+  importProgress?: boolean;
+}
+
 export async function importAnkiBuffer(
   ctx: NonNullableUserContext,
   buffer: Buffer,
   _fileName: string,
-  mediaBaseOverride?: string,
+  optionsOrMediaBase?: string | ImportAnkiBufferOptions,
 ) {
   const userId = ctx.session.user.id;
+  const opts: ImportAnkiBufferOptions =
+    typeof optionsOrMediaBase === "string"
+      ? { mediaBaseOverride: optionsOrMediaBase, importProgress: true }
+      : {
+          mediaBaseOverride: optionsOrMediaBase?.mediaBaseOverride,
+          importProgress: optionsOrMediaBase?.importProgress ?? true,
+        };
+  const importProgress = opts.importProgress !== false;
 
-  // Parse collection metadata and cards
+  // Parse collection metadata, cards, and optionally revlogs
   const parsed = await parseAnkiPackage(buffer, {
     mediaUrlPrefix: "/api/anki/media",
+    includeRevlog: importProgress,
   });
 
   if (!parsed.decks.length) {
@@ -91,9 +134,7 @@ export async function importAnkiBuffer(
     }
   }
 
-  let mediaBase: string | null = mediaBaseOverride ?? null;
-  const blobToken = process.env.BLOB_READ_WRITE_TOKEN;
-  const ghToken = process.env.GITHUB_MEDIA_TOKEN;
+  let mediaBase: string | null = opts.mediaBaseOverride ?? null;
   const loadMediaFiles = async () => {
     const files: { name: string; content: Buffer }[] = [];
     if (Object.keys(parsed.mediaMap).length === 0) return files;
@@ -120,39 +161,25 @@ export async function importAnkiBuffer(
     return files;
   };
 
+  let extractedFiles: { name: string; content: Buffer }[] = [];
   if (!mediaBase) {
-    const files = await loadMediaFiles();
-    if (files.length > 0) {
-      mediaBase = await uploadFilesToGithubTree(files);
+    extractedFiles = await loadMediaFiles();
+    if (extractedFiles.length > 0) {
+      mediaBase = await uploadFilesToGithubTree(extractedFiles);
     }
   }
 
-  // Blob is only a fallback when GitHub media is not configured: the
-  // project's Blob store is paused (free-tier request quota), so uploads
-  // there produce links that cannot be read back.
-  if (!mediaBase && blobToken && !ghToken) {
-    try {
-      for (const file of await loadMediaFiles()) {
-        const blob = await put(`anki/${file.name}`, file.content, {
-          access: "public",
-          addRandomSuffix: false,
-          token: blobToken,
-        });
-        if (!mediaBase) {
-          mediaBase = new URL(".", blob.url).href.replace(/\/$/, "");
-        }
-      }
-    } catch (err) {
-      console.warn("Blob media upload warning:", err);
-      mediaBase = null;
+  if (!mediaBase && extractedFiles.length > 0) {
+    if (process.env.VERCEL === "1") {
+      throw new TRPCError({
+        code: "INTERNAL_SERVER_ERROR",
+        message: "Media storage upload failed for Anki package.",
+      });
     }
-  }
-
-  if (!mediaBase) {
     const uploadsBase = resolveLocalUploadsDir();
     try {
       await fs.mkdir(uploadsBase, { recursive: true });
-      for (const file of await loadMediaFiles()) {
+      for (const file of extractedFiles) {
         await fs.writeFile(path.join(uploadsBase, file.name), file.content);
       }
     } catch (err) {
@@ -163,171 +190,338 @@ export async function importAnkiBuffer(
   const rewriteMedia = (html: string) =>
     mediaBase ? html.split("/api/anki/media/").join(`${mediaBase}/`) : html;
 
-  return await ctx.prisma.$transaction(
-    async (tx) => {
-      // Determine if there is a common parent deck or hierarchy
-      let folderId: string | undefined = undefined;
-      const sampleDeck = parsed.decks[0];
-      const rootName =
-        sampleDeck?.parentName ||
-        (parsed.decks.length > 1 && sampleDeck
-          ? sampleDeck.name.split(" ")[0]
-          : undefined);
+  const nonEmptyDecks =
+    parsed.decks.length > 1
+      ? parsed.decks.filter((d) => d.cards.length > 0)
+      : parsed.decks;
 
-      const nonEmptyDecks =
-        parsed.decks.length > 1
-          ? parsed.decks.filter((d) => d.cards.length > 0)
-          : parsed.decks;
+  if (
+    nonEmptyDecks.length === 0 ||
+    nonEmptyDecks.every((d) => !d.cards.length)
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "This Anki package contains no importable cards.",
+    });
+  }
 
-      if (nonEmptyDecks.length === 0 || nonEmptyDecks.every((d) => !d.cards.length)) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "This Anki package contains no importable cards.",
-        });
-      }
+  const now = new Date();
+  const revlogSummaryByCard = importProgress
+    ? summarizeRevlogsByCard(parsed.revlogs)
+    : new Map();
 
-      if (nonEmptyDecks.length > 1 && rootName) {
-        const folder = await tx.folder.create({
-          data: {
-            title: rootName.slice(0, 255),
-            description: "Anki Deck Collection",
-            userId,
-          },
-        });
-        folderId = folder.id;
-        await tx.container.create({
-          data: {
-            userId,
-            entityId: folder.id,
-            type: "Folder",
-            viewedAt: new Date(),
-          },
-        });
-      }
+  let folderId: string | undefined = undefined;
+  const createdStudySetIds: string[] = [];
 
-      let firstSetId = "";
-      let totalTerms = 0;
+  try {
+    const sampleDeck = parsed.decks[0];
+    const rootName =
+      sampleDeck?.parentName ||
+      (parsed.decks.length > 1 && sampleDeck
+        ? sampleDeck.name.split(" ")[0]
+        : undefined);
 
-      for (const deck of nonEmptyDecks) {
-        if (!deck.cards.length && nonEmptyDecks.length > 1) continue;
+    if (nonEmptyDecks.length > 1 && rootName) {
+      const folder = await ctx.prisma.folder.create({
+        data: {
+          title: rootName.slice(0, 255),
+          description: "Anki Deck Collection",
+          userId,
+        },
+      });
+      folderId = folder.id;
+      await ctx.prisma.container.create({
+        data: {
+          userId,
+          entityId: folder.id,
+          type: "Folder",
+          viewedAt: now,
+        },
+      });
+    }
 
-        const cleanTitle = deck.name.replace(/::/g, " - ").slice(0, 255);
-        const studySet = await tx.studySet.create({
-          data: {
-            title: cleanTitle,
-            description: `Imported from Anki (${deck.cards.length} cards)`.slice(
-              0,
-              2000,
-            ),
-            userId,
-            created: true,
-            tags: ["anki"],
-            ankiTemplate: deck.template
-              ? {
-                  presetId: "imported",
-                  fields: deck.template.fields,
-                  qfmt: deck.template.qfmt,
-                  afmt: deck.template.afmt,
-                  css: deck.template.css,
-                  isCloze: deck.template.isCloze,
-                }
-              : undefined,
-          },
-        });
+    let firstSetId = "";
+    let totalTerms = 0;
+    let schedulesImported = 0;
+    let revlogsImported = 0;
+    const cardIdToTerm = new Map<string, { termId: string; studySetId: string }>();
 
-        await tx.container.create({
-          data: {
-            userId,
-            entityId: studySet.id,
-            type: "StudySet",
-            viewedAt: new Date(),
-          },
-        });
+    const resolvedMediaPrefix = mediaBase ?? "/api/anki/media";
 
-        if (!firstSetId) firstSetId = studySet.id;
+    for (const deck of nonEmptyDecks) {
+      if (!deck.cards.length && nonEmptyDecks.length > 1) continue;
 
-        if (folderId) {
-          await tx.studySetsOnFolders.create({
-            data: {
-              studySetId: studySet.id,
-              folderId,
-            },
-          });
-        }
-
-        // Insert terms in batches of 500
-        const resolvedMediaPrefix = mediaBase ?? "/api/anki/media";
-        const batchSize = 500;
-        for (let i = 0; i < deck.cards.length; i += batchSize) {
-          const chunk = deck.cards.slice(i, i + batchSize);
-          await tx.term.createMany({
-            data: chunk.map((c, idx) => {
-              const firstImg = c.imageFiles[0];
-              let assetUrl: string | null = null;
-              if (firstImg) {
-                const safeName = encodeURIComponent(
-                  sanitizeMediaFilename(firstImg),
-                );
-                const candidate = mediaBase
-                  ? `${mediaBase}/${safeName}`
-                  : `/api/anki/media/${safeName}`;
-                assetUrl = candidate.length <= 255 ? candidate : null;
+      const cleanTitle = deck.name.replace(/::/g, " - ").slice(0, 255);
+      const studySet = await ctx.prisma.studySet.create({
+        data: {
+          title: cleanTitle,
+          description: `Imported from Anki (${deck.cards.length} cards)`.slice(
+            0,
+            2000,
+          ),
+          userId,
+          created: true,
+          tags: ["anki"],
+          ankiTemplate: deck.template
+            ? {
+                presetId: "imported",
+                fields: deck.template.fields,
+                qfmt: deck.template.qfmt,
+                afmt: deck.template.afmt,
+                css: deck.template.css,
+                isCloze: deck.template.isCloze,
               }
-              const rewrittenFront = rewriteMedia(c.front);
-              const rewrittenBack = stripFrontSidePrefix(
-                rewrittenFront,
-                rewriteMedia(c.back),
+            : undefined,
+        },
+      });
+      createdStudySetIds.push(studySet.id);
+
+      await ctx.prisma.container.create({
+        data: {
+          userId,
+          entityId: studySet.id,
+          type: "StudySet",
+          viewedAt: now,
+        },
+      });
+
+      if (!firstSetId) firstSetId = studySet.id;
+
+      if (folderId) {
+        await ctx.prisma.studySetsOnFolders.create({
+          data: {
+            studySetId: studySet.id,
+            folderId,
+          },
+        });
+      }
+
+      // Insert terms in batches of 400 with controlled concurrency (avoids 60s interactive tx timeouts & MySQL placeholder limits)
+      const TERM_BATCH_SIZE = 400;
+      const termChunks: Array<{
+        offset: number;
+        cards: typeof deck.cards;
+      }> = [];
+      for (let i = 0; i < deck.cards.length; i += TERM_BATCH_SIZE) {
+        termChunks.push({
+          offset: i,
+          cards: deck.cards.slice(i, i + TERM_BATCH_SIZE),
+        });
+      }
+
+      await runWithConcurrency(termChunks, 3, async ({ offset, cards }) => {
+        await ctx.prisma.term.createMany({
+          data: cards.map((c, idx) => {
+            const firstImg = c.imageFiles[0];
+            let assetUrl: string | null = null;
+            if (firstImg) {
+              const safeName = encodeURIComponent(
+                sanitizeMediaFilename(firstImg),
               );
-              const normalizedFields: Record<string, string> = {};
-              for (const [fKey, fVal] of Object.entries(c.rawFields ?? {})) {
-                normalizedFields[fKey] = sanitizeAnkiHtml(
-                  fVal,
-                  resolvedMediaPrefix,
-                ).html;
-              }
-              return {
-                word: safeTruncate(rewrittenFront, 32000),
-                definition: safeTruncate(rewrittenBack, 32000),
-                wordRichText: {
-                  ankiFields: normalizedFields,
-                  ...(c.clozeOrdinal !== undefined
-                    ? { clozeOrdinal: c.clozeOrdinal }
-                    : {}),
-                },
-                rank: i + idx,
-                studySetId: studySet.id,
-                assetUrl,
-              };
-            }),
+              const candidate = mediaBase
+                ? `${mediaBase}/${safeName}`
+                : `/api/anki/media/${safeName}`;
+              assetUrl = candidate.length <= 255 ? candidate : null;
+            }
+            const rewrittenFront = rewriteMedia(c.front);
+            const rewrittenBack = stripFrontSidePrefix(
+              rewrittenFront,
+              rewriteMedia(c.back),
+            );
+            const normalizedFields: Record<string, string> = {};
+            for (const [fKey, fVal] of Object.entries(c.rawFields ?? {})) {
+              normalizedFields[fKey] = sanitizeAnkiHtml(
+                fVal,
+                resolvedMediaPrefix,
+              ).html;
+            }
+            return {
+              word: safeTruncate(rewrittenFront, 32000),
+              definition: safeTruncate(rewrittenBack, 32000),
+              wordRichText: {
+                ankiFields: normalizedFields,
+                ...(c.clozeOrdinal !== undefined
+                  ? { clozeOrdinal: c.clozeOrdinal }
+                  : {}),
+              },
+              rank: offset + idx,
+              studySetId: studySet.id,
+              assetUrl,
+            };
+          }),
+        });
+      });
+
+      if (importProgress) {
+        const createdTerms = await ctx.prisma.term.findMany({
+          where: { studySetId: studySet.id },
+          select: { id: true, rank: true },
+        });
+        const rankToTermId = new Map<number, string>(
+          createdTerms.map((t) => [t.rank, t.id]),
+        );
+
+        const scheduleRows: Array<{
+          userId: string;
+          termId: string;
+          studySetId: string;
+          queue: "New" | "Learning" | "Review" | "DayLearn" | "Suspended";
+          step: number;
+          interval: number;
+          easeFactor: number;
+          reps: number;
+          lapses: number;
+          due: Date;
+          lastReviewedAt: Date | null;
+          createdAt: Date;
+        }> = [];
+
+        for (let idx = 0; idx < deck.cards.length; idx++) {
+          const c = deck.cards[idx]!;
+          const termId = rankToTermId.get(idx);
+          if (!termId) continue;
+
+          cardIdToTerm.set(c.id, { termId, studySetId: studySet.id });
+
+          const mappedSchedule = mapAnkiCardToSchedule({
+            srs: c.srs,
+            collectionCreatedAt: parsed.collectionCreatedAt,
+            revlogSummary: revlogSummaryByCard.get(c.id),
+            now,
           });
+          if (mappedSchedule) {
+            scheduleRows.push({
+              userId,
+              termId,
+              studySetId: studySet.id,
+              ...mappedSchedule,
+            });
+          }
         }
 
-        totalTerms += deck.cards.length;
+        if (scheduleRows.length > 0) {
+          const SCHEDULE_BATCH_SIZE = 1000;
+          const scheduleChunks: Array<typeof scheduleRows> = [];
+          for (let i = 0; i < scheduleRows.length; i += SCHEDULE_BATCH_SIZE) {
+            scheduleChunks.push(
+              scheduleRows.slice(i, i + SCHEDULE_BATCH_SIZE),
+            );
+          }
+          await runWithConcurrency(scheduleChunks, 4, async (chunk) => {
+            await ctx.prisma.ankiCardSchedule.createMany({
+              data: chunk,
+              skipDuplicates: true,
+            });
+          });
+          schedulesImported += scheduleRows.length;
+        }
       }
 
-      return {
-        createdSetId: firstSetId,
-        folderId,
-        title: parsed.decks[0]?.name || "Anki Deck",
-        termsCount: totalTerms,
-        decksCount: parsed.decks.length,
+      totalTerms += deck.cards.length;
+    }
+
+    if (importProgress && parsed.revlogs.length > 0 && cardIdToTerm.size > 0) {
+      const REVLOG_BATCH_SIZE = 1500;
+      type RevlogRow = {
+        userId: string;
+        termId: string;
+        studySetId: string;
+        rating: number;
+        kind: "Learning" | "Review" | "Relearning" | "Filtered" | "Manual";
+        interval: number;
+        lastInterval: number;
+        easeFactor: number;
+        takenMillis: number;
+        reviewedAt: Date;
       };
-    },
-    { timeout: 60_000 },
-  );
+      const revlogChunks: RevlogRow[][] = [];
+      let currentChunk: RevlogRow[] = [];
+
+      for (const rawRev of parsed.revlogs) {
+        const target = cardIdToTerm.get(rawRev.cardId);
+        if (!target) continue;
+        const mapped = mapAnkiRevlogToRecord(rawRev);
+        if (!mapped) continue;
+
+        currentChunk.push({
+          userId,
+          termId: target.termId,
+          studySetId: target.studySetId,
+          ...mapped,
+        });
+        revlogsImported += 1;
+
+        if (currentChunk.length >= REVLOG_BATCH_SIZE) {
+          revlogChunks.push(currentChunk);
+          currentChunk = [];
+        }
+      }
+      if (currentChunk.length > 0) {
+        revlogChunks.push(currentChunk);
+      }
+
+      await runWithConcurrency(revlogChunks, 4, async (chunk) => {
+        await ctx.prisma.ankiReviewLog.createMany({
+          data: chunk,
+          skipDuplicates: true,
+        });
+      });
+    }
+
+    return {
+      createdSetId: firstSetId,
+      folderId,
+      title: parsed.decks[0]?.name || "Anki Deck",
+      termsCount: totalTerms,
+      decksCount: parsed.decks.length,
+      schedulesImported,
+      revlogsImported,
+    };
+  } catch (err) {
+    if (createdStudySetIds.length > 0) {
+      await ctx.prisma.studySet
+        .deleteMany({
+          where: { id: { in: createdStudySetIds }, userId },
+        })
+        .catch(() => {});
+      await ctx.prisma.container
+        .deleteMany({
+          where: { entityId: { in: createdStudySetIds }, userId },
+        })
+        .catch(() => {});
+    }
+    if (folderId) {
+      await ctx.prisma.folder
+        .deleteMany({ where: { id: folderId, userId } })
+        .catch(() => {});
+      await ctx.prisma.container
+        .deleteMany({ where: { entityId: folderId, userId } })
+        .catch(() => {});
+    }
+    throw err;
+  }
 }
 
 export const importPackageHandler = async ({
   ctx,
   input,
 }: ImportPackageOptions) => {
-  const buffer = Buffer.from(input.fileBase64, "base64");
-  return importAnkiBuffer(
-    ctx,
-    buffer,
-    input.fileName,
-    input.mediaBaseOverride,
-  );
+  let buffer: Buffer;
+  if (input.collectionObjectKey) {
+    buffer = await downloadAndDeleteTempCollection(input.collectionObjectKey);
+  } else if (input.fileBase64) {
+    buffer = Buffer.from(input.fileBase64, "base64");
+  } else {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Missing Anki package payload.",
+    });
+  }
+
+  return importAnkiBuffer(ctx, buffer, input.fileName, {
+    mediaBaseOverride: input.mediaBaseOverride,
+    importProgress: input.importProgress,
+  });
 };
 
 export default importPackageHandler;

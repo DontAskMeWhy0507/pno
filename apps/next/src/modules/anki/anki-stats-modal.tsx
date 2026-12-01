@@ -440,58 +440,65 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                       </HStack>
                     </Flex>
 
-                    <Flex
-                      align="flex-end"
-                      h="130px"
-                      gap="2px"
-                      pt={2}
-                      borderBottomWidth="1px"
-                      borderColor={borderColor}
-                    >
-                      {stats.reviews.days.slice(-60).map((d) => {
-                        const learnVal =
-                          reviewsMode === "count" ? d.learn : d.learnMs / 60000;
-                        const relearnVal =
-                          reviewsMode === "count" ? d.relearn : d.relearnMs / 60000;
-                        const youngVal =
-                          reviewsMode === "count" ? d.young : d.youngMs / 60000;
-                        const matureVal =
-                          reviewsMode === "count" ? d.mature : d.matureMs / 60000;
-                        const totalVal =
-                          learnVal + relearnVal + youngVal + matureVal;
-                        const hPct = Math.min(100, (totalVal / maxReviewsDay) * 100);
-                        return (
-                          <Tooltip
-                            key={d.dateKey}
-                            label={`${d.dateKey}: ${d.learn} learn, ${d.relearn} relearn, ${d.young} young, ${d.mature} mature`}
-                            fontSize="xs"
-                          >
-                            <Flex
-                              flex="1"
-                              direction="column"
-                              justify="flex-end"
-                              h="full"
-                              minW="3px"
+                    <Box overflowX="auto">
+                      <Flex
+                        align="flex-end"
+                        h="130px"
+                        gap={stats.reviews.days.length > 90 ? "1px" : "2px"}
+                        pt={2}
+                        minW={
+                          stats.reviews.days.length > 90
+                            ? `${stats.reviews.days.length * 3}px`
+                            : "full"
+                        }
+                        borderBottomWidth="1px"
+                        borderColor={borderColor}
+                      >
+                        {stats.reviews.days.map((d) => {
+                          const learnVal =
+                            reviewsMode === "count" ? d.learn : d.learnMs / 60000;
+                          const relearnVal =
+                            reviewsMode === "count" ? d.relearn : d.relearnMs / 60000;
+                          const youngVal =
+                            reviewsMode === "count" ? d.young : d.youngMs / 60000;
+                          const matureVal =
+                            reviewsMode === "count" ? d.mature : d.matureMs / 60000;
+                          const totalVal =
+                            learnVal + relearnVal + youngVal + matureVal;
+                          const hPct = Math.min(100, (totalVal / maxReviewsDay) * 100);
+                          return (
+                            <Tooltip
+                              key={d.dateKey}
+                              label={`${d.dateKey}: ${d.learn} learn, ${d.relearn} relearn, ${d.young} young, ${d.mature} mature`}
+                              fontSize="xs"
                             >
-                              {totalVal > 0 && (
-                                <Flex
-                                  direction="column"
-                                  h={`${Math.max(4, hPct)}%`}
-                                  w="full"
-                                  roundedTop="2px"
-                                  overflow="hidden"
-                                >
-                                  <Box flex={matureVal} bg="#276749" />
-                                  <Box flex={youngVal} bg="#48BB78" />
-                                  <Box flex={relearnVal} bg="#DD6B20" />
-                                  <Box flex={learnVal} bg="#E53E3E" />
-                                </Flex>
-                              )}
-                            </Flex>
-                          </Tooltip>
-                        );
-                      })}
-                    </Flex>
+                              <Flex
+                                flex="1"
+                                direction="column"
+                                justify="flex-end"
+                                h="full"
+                                minW={stats.reviews.days.length > 90 ? "2px" : "3px"}
+                              >
+                                {totalVal > 0 && (
+                                  <Flex
+                                    direction="column"
+                                    h={`${Math.max(4, hPct)}%`}
+                                    w="full"
+                                    roundedTop="2px"
+                                    overflow="hidden"
+                                  >
+                                    <Box flex={matureVal} bg="#276749" />
+                                    <Box flex={youngVal} bg="#48BB78" />
+                                    <Box flex={relearnVal} bg="#DD6B20" />
+                                    <Box flex={learnVal} bg="#E53E3E" />
+                                  </Flex>
+                                )}
+                              </Flex>
+                            </Tooltip>
+                          );
+                        })}
+                      </Flex>
+                    </Box>
                     <HStack justify="space-between" fontSize="2xs" color={mutedText} mt={1}>
                       <Text>Past</Text>
                       <Text>Today</Text>

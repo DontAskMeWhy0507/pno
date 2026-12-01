@@ -8,7 +8,19 @@ import initSqlJs, { type Database } from "sql.js";
  * serverless functions (Vercel) as well as locally.
  */
 
+export interface RawAnkiRevlog {
+  id: number; // Unix timestamp in milliseconds
+  cardId: string;
+  ease: number; // 1=Again, 2=Hard, 3=Good, 4=Easy
+  interval: number; // Days (>= 0) or negative seconds (< 0)
+  lastInterval: number;
+  factor: number;
+  time: number; // Milliseconds taken
+  type: number; // 0=Learn, 1=Review, 2=Relearn, 3=Filtered, 4+=Manual
+}
+
 export interface RawExtractedCollection {
+  collectionCreatedAt: number; // col.crt Unix seconds
   decks: Record<string, string>;
   notetypes: Record<
     string,
@@ -38,7 +50,10 @@ export interface RawExtractedCollection {
     factor: number;
     reps: number;
     lapses: number;
+    left: number;
+    mod: number;
   }>;
+  revlogs: RawAnkiRevlog[];
   mediaMap: Record<string, string>;
 }
 
@@ -284,6 +299,7 @@ function tableExists(db: Database, name: string): boolean {
 
 export async function extractCollection(
   apkgInput: Buffer | Uint8Array,
+  options?: { includeRevlog?: boolean },
 ): Promise<RawExtractedCollection> {
   const zip = await JSZip.loadAsync(apkgInput);
   const names = Object.keys(zip.files);
@@ -320,6 +336,20 @@ export async function extractCollection(
     } catch {
       // Legacy databases without unicase: nothing to rewrite.
     }
+    // 0. Collection creation timestamp (col.crt, Unix seconds)
+    let collectionCreatedAt = Math.floor(Date.now() / 1000);
+    if (tableExists(db, "col")) {
+      try {
+        const colRows = queryAll(db, "SELECT crt FROM col LIMIT 1");
+        const rawCrt = Number(colRows[0]?.crt ?? 0);
+        if (Number.isFinite(rawCrt) && rawCrt > 0) {
+          collectionCreatedAt = Math.floor(rawCrt);
+        }
+      } catch {
+        // Fallback to current time if col.crt cannot be read
+      }
+    }
+
     // 1. Decks
     const decks: Record<string, string> = {};
     if (tableExists(db, "decks")) {
@@ -436,7 +466,7 @@ export async function extractCollection(
     // 4. Cards
     const cards: RawExtractedCollection["cards"] = queryAll(
       db,
-      "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses FROM cards",
+      "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left, mod FROM cards",
     ).map((row) => ({
       id: String(row.id),
       noteId: String(row.nid),
@@ -449,9 +479,33 @@ export async function extractCollection(
       factor: Number(row.factor),
       reps: Number(row.reps),
       lapses: Number(row.lapses),
+      left: Number(row.left ?? 0),
+      mod: Number(row.mod ?? 0),
     }));
 
-    // 5. Media map
+    // 5. Revlog (optional, read directly from result matrix to avoid per-row object allocation)
+    const revlogs: RawAnkiRevlog[] = [];
+    if (options?.includeRevlog !== false && tableExists(db, "revlog")) {
+      const revResult = db.exec(
+        "SELECT id, cid, ease, ivl, lastIvl, factor, time, type FROM revlog ORDER BY id ASC",
+      )[0];
+      if (revResult?.values) {
+        for (const v of revResult.values) {
+          revlogs.push({
+            id: Number(v[0]),
+            cardId: String(v[1]),
+            ease: Number(v[2]),
+            interval: Number(v[3]),
+            lastInterval: Number(v[4]),
+            factor: Number(v[5]),
+            time: Number(v[6]),
+            type: Number(v[7]),
+          });
+        }
+      }
+    }
+
+    // 6. Media map
     let mediaMap: Record<string, string> = {};
     const mediaFile = zip.file("media");
     if (mediaFile) {
@@ -464,7 +518,15 @@ export async function extractCollection(
       }
     }
 
-    return { decks, notetypes, notes, cards, mediaMap };
+    return {
+      collectionCreatedAt,
+      decks,
+      notetypes,
+      notes,
+      cards,
+      revlogs,
+      mediaMap,
+    };
   } finally {
     db.close();
   }

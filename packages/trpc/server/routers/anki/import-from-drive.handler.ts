@@ -14,7 +14,9 @@ export const importFromDriveHandler = async ({
 }: ImportFromDriveOptions) => {
   const token = await getGoogleAccessToken(ctx);
   const buffer = await downloadDriveFile(token, input.fileId);
-  return importAnkiBuffer(ctx, buffer, input.fileName);
+  return importAnkiBuffer(ctx, buffer, input.fileName, {
+    importProgress: input.importProgress,
+  });
 };
 
 export default importFromDriveHandler;

@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import {
+  DeleteObjectCommand,
+  GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
@@ -852,4 +854,96 @@ export async function uploadSingleMediaWithFailover(
   }
 
   return null;
+}
+
+export const TEMP_COLLECTION_KEY_PATTERN =
+  /^anki\/tmp\/[a-zA-Z0-9_-]{1,40}\/collection\.zip$/;
+
+export type PresignedCollectionUploadResult =
+  | {
+      mode: "presigned";
+      uploadUrl: string;
+      objectKey: string;
+    }
+  | {
+      mode: "inline";
+      reason: string;
+    };
+
+export async function createPresignedCollectionUpload(
+  importId: string,
+  expiresInSeconds = 900,
+): Promise<PresignedCollectionUploadResult> {
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    return { mode: "inline", reason: "S3_NOT_CONFIGURED" };
+  }
+
+  const safeImportId =
+    importId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) ||
+    `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const objectKey = `anki/tmp/${safeImportId}/collection.zip`;
+  const client = getS3Client(cfg);
+
+  try {
+    const uploadUrl = await getSignedUrl(
+      client,
+      new PutObjectCommand({
+        Bucket: cfg.bucket,
+        Key: objectKey,
+        ContentType: "application/zip",
+      }),
+      { expiresIn: expiresInSeconds },
+    );
+    return {
+      mode: "presigned",
+      uploadUrl,
+      objectKey,
+    };
+  } catch (err) {
+    const safeErr = formatSafeStorageError(err);
+    console.warn("[MediaStorage] Presign collection failed:", safeErr);
+    return { mode: "inline", reason: "S3_PRESIGN_FAILED" };
+  }
+}
+
+export async function downloadAndDeleteTempCollection(
+  objectKey: string,
+): Promise<Buffer> {
+  if (!TEMP_COLLECTION_KEY_PATTERN.test(objectKey)) {
+    throw new Error("Invalid temporary collection key.");
+  }
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    throw new Error("Object storage is not configured for collection download.");
+  }
+
+  const client = getS3Client(cfg);
+  try {
+    const res = await client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucket,
+        Key: objectKey,
+      }),
+    );
+    if (!res.Body) {
+      throw new Error("Temporary collection object was empty.");
+    }
+    const bytes = await res.Body.transformToByteArray();
+    return Buffer.from(bytes);
+  } finally {
+    try {
+      await client.send(
+        new DeleteObjectCommand({
+          Bucket: cfg.bucket,
+          Key: objectKey,
+        }),
+      );
+    } catch (cleanupErr) {
+      console.warn(
+        "[MediaStorage] Failed to delete temporary collection object:",
+        formatSafeStorageError(cleanupErr),
+      );
+    }
+  }
 }

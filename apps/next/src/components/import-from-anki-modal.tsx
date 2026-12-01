@@ -14,6 +14,7 @@ import { api } from "@pno/trpc";
 import {
   Button,
   ButtonGroup,
+  Checkbox,
   Stack,
   Text,
   Progress,
@@ -22,6 +23,7 @@ import {
   Icon,
   Divider,
   useColorModeValue,
+  useToast,
 } from "@chakra-ui/react";
 import {
   IconUpload,
@@ -30,6 +32,38 @@ import {
   IconBrandGoogleDrive,
 } from "@tabler/icons-react";
 import { effectChannel } from "../events/effects";
+
+const MAX_BROWSER_APKG_MB = 500;
+const MAX_DRIVE_APKG_MB = 150;
+const INLINE_PAYLOAD_THRESHOLD_BYTES = 2.5 * 1024 * 1024;
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return window.btoa(binary);
+}
+
+async function fetchWithRetry<T>(
+  fn: () => Promise<T>,
+  attempts = 3,
+  delays = [500, 1500, 3000],
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < attempts - 1) {
+        await new Promise((r) => setTimeout(r, delays[attempt] ?? 1500));
+      }
+    }
+  }
+  throw lastErr;
+}
 
 export interface ImportFromAnkiModalProps {
   isOpen: boolean;
@@ -48,9 +82,11 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   onClose,
 }) => {
   const router = useRouter();
+  const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [importProgress, setImportProgress] = useState(true);
   const [error, setError] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
@@ -63,11 +99,28 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   const secondaryText = useColorModeValue("gray.600", "gray.400");
   const driveRowHoverBg = useColorModeValue("gray.100", "gray.800");
 
-  const onImportSuccess = async (data: { createdSetId?: string }) => {
+  const onImportSuccess = async (data: {
+    createdSetId?: string;
+    termsCount?: number;
+    schedulesImported?: number;
+    revlogsImported?: number;
+  }) => {
     setLoading(false);
     setProgressMsg("Import complete!");
     effectChannel.emit("prepareConfetti");
     effectChannel.emit("confetti");
+
+    if (typeof data.termsCount === "number") {
+      const progressSummary =
+        (data.schedulesImported ?? 0) > 0 || (data.revlogsImported ?? 0) > 0
+          ? ` (${data.schedulesImported ?? 0} scheduled cards, ${data.revlogsImported ?? 0} review logs)`
+          : "";
+      toast({
+        title: `Imported ${data.termsCount} cards${progressSummary}`,
+        status: "success",
+        duration: 4000,
+      });
+    }
 
     resetState();
     onClose();
@@ -122,23 +175,28 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
 
   const handleDriveImport = (file: DriveFileItem) => {
     const sizeMb = file.sizeBytes / (1024 * 1024);
-    if (sizeMb > 50) {
+    if (sizeMb > MAX_DRIVE_APKG_MB) {
       setError(
-        `This file is ${sizeMb.toFixed(1)}MB. In-app Google Drive import supports packages up to 50MB.`,
+        `This file is ${sizeMb.toFixed(1)}MB. Google Drive import supports packages up to ${MAX_DRIVE_APKG_MB}MB (use device upload above for files up to ${MAX_BROWSER_APKG_MB}MB).`,
       );
       return;
     }
     setError("");
     setLoading(true);
     setProgressMsg(`Downloading "${file.name}" from Google Drive...`);
-    driveImportMutation.mutate({ fileId: file.id, fileName: file.name });
+    driveImportMutation.mutate({
+      fileId: file.id,
+      fileName: file.name,
+      importProgress,
+    });
   };
 
   const acceptApkgFile = (file?: File | null) => {
     if (!file) return;
     setError("");
-    if (!file.name.toLowerCase().endsWith(".apkg")) {
-      setError("Please select a valid Anki package (.apkg) file.");
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".apkg") && !lower.endsWith(".colpkg")) {
+      setError("Please select a valid Anki package (.apkg or .colpkg) file.");
       return;
     }
     setSelectedFile(file);
@@ -152,9 +210,9 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
     if (!selectedFile) return;
 
     const sizeMb = selectedFile.size / (1024 * 1024);
-    if (sizeMb > 100) {
+    if (sizeMb > MAX_BROWSER_APKG_MB) {
       setError(
-        `This file is ${sizeMb.toFixed(1)}MB. Please select an Anki package under 100MB.`,
+        `This file is ${sizeMb.toFixed(1)}MB. Please select an Anki package under ${MAX_BROWSER_APKG_MB}MB.`,
       );
       return;
     }
@@ -164,27 +222,22 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
     setProgressMsg("Reading Anki package...");
 
     try {
-      // Fast direct path for small packages (<= 2.8 MB)
-      if (sizeMb <= 2.8) {
-        const arrayBuf = await selectedFile.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuf);
-        let binary = "";
-        const chunkSize = 0x8000;
-        for (let i = 0; i < bytes.length; i += chunkSize) {
-          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-        }
-        const base64 = window.btoa(binary);
+      // Fast direct path for small packages (<= 2.5 MB)
+      if (selectedFile.size <= INLINE_PAYLOAD_THRESHOLD_BYTES) {
+        const bytes = new Uint8Array(await selectedFile.arrayBuffer());
+        const base64 = uint8ArrayToBase64(bytes);
         setProgressMsg("Parsing decks, cards, and media...");
         importMutation.mutate({
           fileBase64: base64,
           fileName: selectedFile.name,
+          importProgress,
         });
         return;
       }
 
-      // Smart client-side split for large packages (> 2.8 MB up to 100 MB)
+      // Smart client-side split for large packages (> 2.5 MB up to 500 MB)
       setProgressMsg("Unpacking large Anki archive in browser...");
-      const zip = await JSZip.loadAsync(await selectedFile.arrayBuffer());
+      const zip = await JSZip.loadAsync(selectedFile);
 
       // Parse media manifest (JSON or Anki 2.1.50+ Zstd/Protobuf)
       let mediaMap: Record<string, string> = {};
@@ -274,25 +327,6 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
             }
           }
           return bytes;
-        };
-
-        const fetchWithRetry = async <T,>(
-          fn: () => Promise<T>,
-          attempts = 3,
-          delays = [500, 1500, 3000],
-        ): Promise<T> => {
-          let lastErr: unknown;
-          for (let attempt = 0; attempt < attempts; attempt++) {
-            try {
-              return await fn();
-            } catch (err) {
-              lastErr = err;
-              if (attempt < attempts - 1) {
-                await new Promise((r) => setTimeout(r, delays[attempt] ?? 1500));
-              }
-            }
-          }
-          throw lastErr;
         };
 
         type PresignResponse =
@@ -585,49 +619,23 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
         }
 
         if (!directSucceeded) {
-          type UploadBatch = { name: string; base64: string }[];
-          const batches: UploadBatch[] = [];
-          let currentBatch: UploadBatch = [];
-          let currentBatchBytes = 0;
+          type UploadBatchItem = { name: string; base64: string };
           const maxBatchBytes = 2.0 * 1024 * 1024;
           const maxBatchFiles = 45;
-          let batchEstimatedBytes = 0;
+          const SLICE_SIZE = 35;
 
-          for (const [entryId, realName] of dedupedEntries) {
-            const entry = zip.file(entryId);
-            if (!entry) continue;
-            const base64 = await entry.async("base64");
-            const approxBytes = base64.length;
-            if (approxBytes > 2.8 * 1024 * 1024) continue;
-            batchEstimatedBytes += Math.floor((approxBytes * 3) / 4);
-
-            if (
-              currentBatch.length > 0 &&
-              (currentBatch.length >= maxBatchFiles ||
-                currentBatchBytes + approxBytes > maxBatchBytes)
-            ) {
-              batches.push(currentBatch);
-              currentBatch = [];
-              currentBatchBytes = 0;
-            }
-            currentBatch.push({ name: realName, base64 });
-            currentBatchBytes += approxBytes;
-          }
-          if (currentBatch.length > 0) {
-            batches.push(currentBatch);
+          const entrySlices: Array<Array<[string, string]>> = [];
+          for (let i = 0; i < dedupedEntries.length; i += SLICE_SIZE) {
+            entrySlices.push(dedupedEntries.slice(i, i + SLICE_SIZE));
           }
 
-          if (batches.length > 0) {
-            const totalBatchFiles = batches.reduce(
-              (sum, b) => sum + b.length,
-              0,
-            );
+          if (entrySlices.length > 0) {
             const batchStartMs = performance.now();
             uploadedFilesCount = 0;
             let batchUploadedBytes = 0;
 
             const postBatch = async (
-              batch: UploadBatch,
+              batch: UploadBatchItem[],
               opts: {
                 estimatedBytes?: number;
                 estimatedObjects?: number;
@@ -674,34 +682,94 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                 );
                 const mbPerSec = batchUploadedBytes / (1024 * 1024) / elapsedSec;
                 setProgressMsg(
-                  `Uploading media (${uploadedFilesCount}/${totalBatchFiles} files · ${mbPerSec.toFixed(1)} MB/s · ${elapsedSec.toFixed(1)}s)...`,
+                  `Uploading media (${uploadedFilesCount}/${totalFilesToUpload} files · ${mbPerSec.toFixed(1)} MB/s · ${elapsedSec.toFixed(1)}s)...`,
                 );
                 return data;
               });
 
+            const encodeAndPostSlice = async (
+              slice: Array<[string, string]>,
+              opts: {
+                estimatedBytes?: number;
+                estimatedObjects?: number;
+                skipQuotaCheck?: boolean;
+                forceBackup?: boolean;
+              },
+            ) => {
+              const subBatches: UploadBatchItem[][] = [];
+              let currentSub: UploadBatchItem[] = [];
+              let currentSubBytes = 0;
+
+              for (const [entryId, realName] of slice) {
+                const entry = zip.file(entryId);
+                if (!entry) continue;
+                const base64 = await entry.async("base64");
+                const approxBytes = base64.length;
+                if (approxBytes > 2.8 * 1024 * 1024) continue;
+
+                if (
+                  currentSub.length > 0 &&
+                  (currentSub.length >= maxBatchFiles ||
+                    currentSubBytes + approxBytes > maxBatchBytes)
+                ) {
+                  subBatches.push(currentSub);
+                  currentSub = [];
+                  currentSubBytes = 0;
+                }
+                currentSub.push({ name: realName, base64 });
+                currentSubBytes += approxBytes;
+              }
+              if (currentSub.length > 0) subBatches.push(currentSub);
+
+              let firstResult: {
+                mediaBase?: string | null;
+                provider?: "s3" | "github" | "local";
+              } | null = null;
+              for (let sIdx = 0; sIdx < subBatches.length; sIdx++) {
+                const res = await postBatch(
+                  subBatches[sIdx]!,
+                  sIdx === 0
+                    ? opts
+                    : {
+                        forceBackup: opts.forceBackup,
+                        skipQuotaCheck: true,
+                      },
+                );
+                if (!firstResult) firstResult = res;
+              }
+              return firstResult;
+            };
+
             setProgressMsg(
-              `Uploading media (0/${totalBatchFiles} files)...`,
+              `Uploading media (0/${totalFilesToUpload} files)...`,
             );
-            const firstRes = await postBatch(batches[0]!, {
-              estimatedBytes: batchEstimatedBytes,
-              estimatedObjects: totalBatchFiles,
-              forceBackup: forceBatchBackup,
-            });
+            let firstRes: {
+              mediaBase?: string | null;
+              provider?: "s3" | "github" | "local";
+            } | null = null;
+            let nextSliceIdx = 0;
+            while (nextSliceIdx < entrySlices.length && !firstRes) {
+              firstRes = await encodeAndPostSlice(entrySlices[nextSliceIdx++]!, {
+                estimatedBytes: estimatedTotalBytes,
+                estimatedObjects: totalFilesToUpload,
+                forceBackup: forceBatchBackup,
+              });
+            }
             const useBackupForRest =
-              forceBatchBackup || firstRes.provider === "github";
+              forceBatchBackup || firstRes?.provider === "github";
 
             // GitHub updates heads/main sequentially (1 worker) to prevent 409/422 conflicts; S3 uses 4 workers
-            const remaining = batches.slice(1);
+            const remainingSlices = entrySlices.slice(nextSliceIdx);
             const CONCURRENCY = useBackupForRest ? 1 : 4;
-            let nextIdx = 0;
+            let workerIdx = 0;
             const workers = Array.from(
-              { length: Math.min(CONCURRENCY, remaining.length) },
+              { length: Math.min(CONCURRENCY, remainingSlices.length) },
               async () => {
-                while (nextIdx < remaining.length) {
-                  const idx = nextIdx++;
-                  const batch = remaining[idx];
-                  if (batch) {
-                    await postBatch(batch, {
+                while (workerIdx < remainingSlices.length) {
+                  const idx = workerIdx++;
+                  const slice = remainingSlices[idx];
+                  if (slice) {
+                    await encodeAndPostSlice(slice, {
                       forceBackup: useBackupForRest,
                       skipQuotaCheck: !useBackupForRest,
                     });
@@ -715,29 +783,69 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       }
 
       // Build lightweight collection-only .apkg zip
-      setProgressMsg("Importing decks and flashcards...");
+      setProgressMsg("Preparing Anki database & progress...");
       const miniZip = new JSZip();
-      for (const colName of [
+      const colNames = [
         "collection.anki21b",
         "collection.anki21",
         "collection.anki2",
-        "media",
-      ]) {
+        ...(resolvedMediaBase ? [] : ["media"]),
+      ];
+      for (const colName of colNames) {
         const entry = zip.file(colName);
         if (entry) {
           miniZip.file(colName, await entry.async("uint8array"));
         }
       }
 
-      const miniBase64 = await miniZip.generateAsync({
-        type: "base64",
+      const miniZipBytes = await miniZip.generateAsync({
+        type: "uint8array",
         compression: "DEFLATE",
+        compressionOptions: { level: 6 },
       });
 
+      if (miniZipBytes.byteLength > INLINE_PAYLOAD_THRESHOLD_BYTES) {
+        setProgressMsg("Uploading collection database...");
+        const presignResp = await fetch("/api/anki/presign-collection", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ importId }),
+        });
+        if (presignResp.ok) {
+          const presignData = (await presignResp.json()) as
+            | { mode: "presigned"; uploadUrl: string; objectKey: string }
+            | { mode: "inline" };
+          if (presignData.mode === "presigned") {
+            await fetchWithRetry(async () => {
+              const putResp = await fetch(presignData.uploadUrl, {
+                method: "PUT",
+                headers: { "Content-Type": "application/zip" },
+                body: miniZipBytes.slice().buffer,
+              });
+              if (!putResp.ok) {
+                throw new Error(
+                  `Collection upload failed (${putResp.status}).`,
+                );
+              }
+            });
+            setProgressMsg("Importing decks, cards, and learning progress...");
+            importMutation.mutate({
+              collectionObjectKey: presignData.objectKey,
+              fileName: selectedFile.name,
+              mediaBaseOverride: resolvedMediaBase,
+              importProgress,
+            });
+            return;
+          }
+        }
+      }
+
+      setProgressMsg("Importing decks, cards, and learning progress...");
       importMutation.mutate({
-        fileBase64: miniBase64,
+        fileBase64: uint8ArrayToBase64(miniZipBytes),
         fileName: selectedFile.name,
         mediaBaseOverride: resolvedMediaBase,
+        importProgress,
       });
     } catch (err: unknown) {
       setLoading(false);
@@ -771,8 +879,9 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
           <Modal.Heading>Import from Anki</Modal.Heading>
           <Stack spacing={4} mt={2}>
             <Text color={secondaryText} fontSize="sm">
-              Upload an Anki deck package (<code>.apkg</code>). Sub-decks, card templates,
-              embedded audio, images, and cloze deletions will be automatically preserved.
+              Upload an Anki deck package (<code>.apkg</code> or <code>.colpkg</code>, up to{" "}
+              {MAX_BROWSER_APKG_MB} MB). Sub-decks, card templates, embedded audio, images,
+              cloze deletions, and learning progress will be automatically preserved.
             </Text>
 
             <Box
@@ -797,7 +906,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".apkg"
+                accept=".apkg,.colpkg"
                 style={{ display: "none" }}
                 onChange={handleFileChange}
                 disabled={loading}
@@ -817,13 +926,34 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                   </>
                 ) : (
                   <>
-                    <Text fontWeight={600}>Click or drag to select an .apkg file</Text>
+                    <Text fontWeight={600}>
+                      Click or drag to select an .apkg or .colpkg file
+                    </Text>
                     <Text fontSize="xs" color={secondaryText}>
-                      Supports modern Anki 2.1 (Zstd) and legacy packages
+                      Supports Anki 2.1 (Zstd), legacy packages, and heavy decks up to{" "}
+                      {MAX_BROWSER_APKG_MB} MB
                     </Text>
                   </>
                 )}
               </Stack>
+            </Box>
+
+            <Box>
+              <Checkbox
+                colorScheme="orange"
+                isChecked={importProgress}
+                onChange={(e) => setImportProgress(e.target.checked)}
+                isDisabled={loading}
+              >
+                <Text fontSize="sm" fontWeight={600}>
+                  Include scheduling &amp; review history (tiến trình học)
+                </Text>
+              </Checkbox>
+              <Text fontSize="xs" color={secondaryText} pl={6} mt={0.5}>
+                Preserves due dates, intervals, ease, suspended cards, and statistics
+                charts when the file was exported with &ldquo;Include scheduling
+                information&rdquo; or as a <code>.colpkg</code> backup.
+              </Text>
             </Box>
 
             {!selectedFile && (
@@ -884,7 +1014,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                   <Stack spacing={1}>
                     {driveFiles.length === 0 ? (
                       <Text fontSize="sm" color={secondaryText}>
-                        No .apkg files found in your Google Drive.
+                        No .apkg or .colpkg files found in your Google Drive.
                       </Text>
                     ) : (
                       driveFiles.map((f) => (
@@ -918,7 +1048,9 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                       ))
                     )}
                     <Text fontSize="xs" color={secondaryText}>
-                      Decks over 50 MB may be too large for in-app Google Drive import.
+                      Google Drive import supports up to {MAX_DRIVE_APKG_MB} MB. For
+                      larger files (up to {MAX_BROWSER_APKG_MB} MB), upload directly from
+                      your device above.
                     </Text>
                   </Stack>
                 )}
