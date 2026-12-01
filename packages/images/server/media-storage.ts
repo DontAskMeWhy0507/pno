@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import {
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
@@ -946,4 +947,57 @@ export async function downloadAndDeleteTempCollection(
       );
     }
   }
+}
+
+export const SPEED_TEST_PREFIX_PATTERN =
+  /^anki\/imports\/speedtest_[a-zA-Z0-9_-]{1,30}$/;
+
+export async function deleteTempSpeedTestPrefix(
+  prefix: string,
+): Promise<{ deletedCount: number }> {
+  if (!SPEED_TEST_PREFIX_PATTERN.test(prefix)) {
+    throw new Error("Invalid speed-test prefix.");
+  }
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    return { deletedCount: 0 };
+  }
+
+  const client = getS3Client(cfg);
+  let deletedCount = 0;
+  let continuationToken: string | undefined;
+
+  do {
+    const listRes = await client.send(
+      new ListObjectsV2Command({
+        Bucket: cfg.bucket,
+        Prefix: `${prefix}/`,
+        ContinuationToken: continuationToken,
+        MaxKeys: 1000,
+      }),
+    );
+
+    const keys = (listRes.Contents ?? [])
+      .map((item) => item.Key)
+      .filter((key): key is string => Boolean(key));
+
+    if (keys.length > 0) {
+      await client.send(
+        new DeleteObjectsCommand({
+          Bucket: cfg.bucket,
+          Delete: {
+            Objects: keys.map((Key) => ({ Key })),
+            Quiet: true,
+          },
+        }),
+      );
+      deletedCount += keys.length;
+    }
+
+    continuationToken = listRes.IsTruncated
+      ? listRes.NextContinuationToken
+      : undefined;
+  } while (continuationToken);
+
+  return { deletedCount };
 }

@@ -11,6 +11,9 @@
     "src/pages/api/anki/presign-collection.ts": {
       "maxDuration": 60
     },
+    "src/pages/api/anki/speed-test.ts": {
+      "maxDuration": 60
+    },
     "src/pages/api/trpc/[trpc].ts": {
       "maxDuration": 60
     }

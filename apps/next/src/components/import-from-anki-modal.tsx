@@ -83,6 +83,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
 }) => {
   const router = useRouter();
   const toast = useToast();
+  const utils = api.useUtils();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -122,6 +123,10 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       });
     }
 
+    await Promise.all([
+      utils.anki.getDeckTree.invalidate(),
+      utils.recent.get.invalidate(),
+    ]);
     resetState();
     onClose();
     if (data.createdSetId) {
@@ -535,31 +540,69 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
               uploadedRawBytes += firstBytes?.byteLength ?? 0;
               setProgressMsg(formatProgress());
 
-              const allUploads = [...activePlan.uploads];
-              for (
-                let offset = PRESIGN_CHUNK;
-                offset < dedupedEntries.length;
-                offset += PRESIGN_CHUNK
-              ) {
+              type PresignedTarget = (typeof activePlan.uploads)[number];
+              const totalChunks = Math.ceil(
+                dedupedEntries.length / PRESIGN_CHUNK,
+              );
+              const chunkPromises = new Map<number, Promise<PresignedTarget[]>>();
+              chunkPromises.set(0, Promise.resolve(activePlan.uploads));
+
+              const getChunkTargets = (
+                chunkIdx: number,
+              ): Promise<PresignedTarget[]> => {
+                const existing = chunkPromises.get(chunkIdx);
+                if (existing) return existing;
+
+                const offset = chunkIdx * PRESIGN_CHUNK;
                 const chunkNames = dedupedEntries
                   .slice(offset, offset + PRESIGN_CHUNK)
                   .map(([, realName]) => realName);
-                const chunkRes = await requestPresignChunk(
-                  chunkNames,
-                  true,
-                  true,
-                );
-                if (chunkRes.mode !== "presigned") {
-                  throw new Error(
-                    chunkRes.mode === "batch"
-                      ? chunkRes.errorMessage || "Presign failed mid-stream"
-                      : "Presign failed mid-stream",
-                  );
-                }
-                allUploads.push(...chunkRes.uploads);
-              }
 
-              const DIRECT_CONCURRENCY = 24;
+                const p = fetchWithRetry(
+                  async () => {
+                    const chunkRes = await requestPresignChunk(
+                      chunkNames,
+                      true,
+                      true,
+                    );
+                    if (chunkRes.mode !== "presigned") {
+                      throw new Error(
+                        chunkRes.mode === "batch"
+                          ? chunkRes.errorMessage || "Presign failed mid-stream"
+                          : "Presign failed mid-stream",
+                      );
+                    }
+                    return chunkRes.uploads;
+                  },
+                  3,
+                  [300, 1000, 2500],
+                );
+                chunkPromises.set(chunkIdx, p);
+                return p;
+              };
+
+              // Prefetch remaining presigned chunks in the background (3 concurrent)
+              // while upload workers immediately start on chunk 0.
+              let nextPrefetchChunk = 1;
+              const PREFETCH_CONCURRENCY = 3;
+              const prefetchPromise = Promise.all(
+                Array.from(
+                  {
+                    length: Math.min(
+                      PREFETCH_CONCURRENCY,
+                      Math.max(0, totalChunks - 1),
+                    ),
+                  },
+                  async () => {
+                    while (nextPrefetchChunk < totalChunks) {
+                      const cIdx = nextPrefetchChunk++;
+                      await getChunkTargets(cIdx);
+                    }
+                  },
+                ),
+              );
+
+              const DIRECT_CONCURRENCY = 48;
               let nextIdx = 1;
               const workers = Array.from(
                 {
@@ -572,8 +615,13 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                   while (nextIdx < dedupedEntries.length) {
                     const idx = nextIdx++;
                     const entryPair = dedupedEntries[idx];
-                    const uploadTarget = allUploads[idx];
-                    if (!entryPair || !uploadTarget) continue;
+                    if (!entryPair) continue;
+
+                    const chunkIdx = Math.floor(idx / PRESIGN_CHUNK);
+                    const inChunkIdx = idx % PRESIGN_CHUNK;
+                    const chunkTargets = await getChunkTargets(chunkIdx);
+                    const uploadTarget = chunkTargets[inChunkIdx];
+                    if (!uploadTarget) continue;
 
                     const rawBytes = await decompressEntryBytes(entryPair[0]);
                     if (rawBytes) {
@@ -599,7 +647,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                     }
                     uploadedFilesCount += 1;
                     if (
-                      uploadedFilesCount % 10 === 0 ||
+                      uploadedFilesCount % 25 === 0 ||
                       uploadedFilesCount === totalFilesToUpload
                     ) {
                       setProgressMsg(formatProgress());
@@ -607,7 +655,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                   }
                 },
               );
-              await Promise.all(workers);
+              await Promise.all([prefetchPromise, ...workers]);
               directSucceeded = true;
             }
           }
