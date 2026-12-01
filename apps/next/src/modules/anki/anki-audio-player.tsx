@@ -37,12 +37,25 @@ export const AnkiAudioPlayer: React.FC<AnkiAudioPlayerProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeSrc, setActiveSrc] = useState(src);
   const [triedFallback, setTriedFallback] = useState(false);
+  const [syncRev, setSyncRev] = useState(0);
   const shouldResumeRef = useRef(false);
 
   useEffect(() => {
     setActiveSrc(src);
     setTriedFallback(false);
     shouldResumeRef.current = false;
+  }, [src]);
+
+  useEffect(() => {
+    const onSyncComplete = () => {
+      setTriedFallback(false);
+      setActiveSrc(src);
+      setSyncRev((r) => r + 1);
+    };
+    window.addEventListener("ankiMediaSyncComplete", onSyncComplete);
+    return () => {
+      window.removeEventListener("ankiMediaSyncComplete", onSyncComplete);
+    };
   }, [src]);
 
   const playAudio = () => {
@@ -118,6 +131,7 @@ export const AnkiAudioPlayer: React.FC<AnkiAudioPlayerProps> = ({
       }}
     >
       <audio
+        key={`${src}-${syncRev}`}
         ref={audioRef}
         src={activeSrc}
         preload="auto"

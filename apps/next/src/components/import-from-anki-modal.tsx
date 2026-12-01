@@ -4,6 +4,7 @@ import { signIn } from "next-auth/react";
 import JSZip from "jszip";
 import * as fzstd from "fzstd";
 import { Modal } from "@pno/components/modal";
+import { MAX_PACK_COUNT, PACK_TARGET_BYTES } from "@pno/lib/src/anki/media-pack";
 import { decodeProtobufMedia } from "@pno/lib/src/anki/protobuf-media";
 import {
   detectAnkiMediaContentType,
@@ -11,6 +12,11 @@ import {
   type WorkerBatchFileInput,
 } from "@pno/lib/src/anki/worker-batch";
 import { api } from "@pno/trpc";
+import {
+  enqueueAnkiPackUpload,
+  type EnqueueAnkiPackUploadParams,
+  type PackUploadPlan,
+} from "../lib/anki-media-pack-uploader";
 import {
   Button,
   ButtonGroup,
@@ -85,6 +91,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   const toast = useToast();
   const utils = api.useUtils();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pendingPackUploadRef = useRef<EnqueueAnkiPackUploadParams | null>(null);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importProgress, setImportProgress] = useState(true);
@@ -106,6 +113,12 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
     schedulesImported?: number;
     revlogsImported?: number;
   }) => {
+    const queuedPackJob = pendingPackUploadRef.current;
+    pendingPackUploadRef.current = null;
+    if (queuedPackJob) {
+      enqueueAnkiPackUpload(queuedPackJob);
+    }
+
     setLoading(false);
     setProgressMsg("Import complete!");
     effectChannel.emit("prepareConfetti");
@@ -118,8 +131,11 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
           : "";
       toast({
         title: `Imported ${data.termsCount} cards${progressSummary}`,
+        description: queuedPackJob
+          ? "Bạn có thể học ngay — âm thanh & hình ảnh đang tự đồng bộ ngầm ở góc dưới phải."
+          : undefined,
         status: "success",
-        duration: 4000,
+        duration: 5000,
       });
     }
 
@@ -134,6 +150,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
     }
   };
   const onImportError = (err: { message?: string }) => {
+    pendingPackUploadRef.current = null;
     setLoading(false);
     const msg = err.message || "";
     if (msg.includes("DRIVE_NEEDS_CONSENT") || msg.includes("DRIVE_NO_ACCOUNT")) {
@@ -296,14 +313,124 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       }
 
       if (dedupedEntries.length > 0) {
-        const uploadStartMs = performance.now();
-        let uploadedFilesCount = 0;
-        let uploadedRawBytes = 0;
-        const totalFilesToUpload = dedupedEntries.length;
         const estimatedTotalBytes = Math.max(
           selectedFile.size,
           dedupedEntries.length * 1024,
         );
+
+        // Fast Pack-Archive path: create deck + progress (~5s) first, then sync ~9 pack blobs in background
+        try {
+          const estPackCount = Math.min(
+            MAX_PACK_COUNT,
+            Math.max(
+              2,
+              Math.ceil(estimatedTotalBytes / PACK_TARGET_BYTES) + 4,
+            ),
+          );
+          const packResp = await fetch("/api/anki/presign-pack", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              importId,
+              estimatedTotalBytes,
+              packCount: estPackCount,
+            }),
+          });
+          if (packResp.ok) {
+            const packData = (await packResp.json()) as
+              | ({ mode: "pack" } & PackUploadPlan)
+              | { mode: "legacy"; reason?: string };
+
+            if (packData.mode === "pack") {
+              setProgressMsg("Preparing Anki database & learning progress...");
+              const miniZip = new JSZip();
+              for (const colName of [
+                "collection.anki21b",
+                "collection.anki21",
+                "collection.anki2",
+              ]) {
+                const entry = zip.file(colName);
+                if (entry) {
+                  miniZip.file(colName, await entry.async("uint8array"));
+                }
+              }
+
+              const miniZipBytes = await miniZip.generateAsync({
+                type: "uint8array",
+                compression: "DEFLATE",
+                compressionOptions: { level: 6 },
+              });
+
+              pendingPackUploadRef.current = {
+                zip,
+                dedupedEntries,
+                packPlan: {
+                  importId: packData.importId,
+                  mediaBase: packData.mediaBase,
+                  indexUploadUrl: packData.indexUploadUrl,
+                  packUploadUrls: packData.packUploadUrls,
+                },
+                deckTitle: selectedFile.name,
+                totalEstimatedBytes: estimatedTotalBytes,
+              };
+
+              if (miniZipBytes.byteLength > INLINE_PAYLOAD_THRESHOLD_BYTES) {
+                setProgressMsg("Uploading collection database...");
+                const presignResp = await fetch("/api/anki/presign-collection", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ importId }),
+                });
+                if (presignResp.ok) {
+                  const presignData = (await presignResp.json()) as
+                    | { mode: "presigned"; uploadUrl: string; objectKey: string }
+                    | { mode: "inline" };
+                  if (presignData.mode === "presigned") {
+                    await fetchWithRetry(async () => {
+                      const putResp = await fetch(presignData.uploadUrl, {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/zip" },
+                        body: miniZipBytes.slice().buffer,
+                      });
+                      if (!putResp.ok) {
+                        throw new Error(
+                          `Collection upload failed (${putResp.status}).`,
+                        );
+                      }
+                    });
+                    setProgressMsg(
+                      "Importing decks, cards, and learning progress...",
+                    );
+                    importMutation.mutate({
+                      collectionObjectKey: presignData.objectKey,
+                      fileName: selectedFile.name,
+                      mediaBaseOverride: packData.mediaBase,
+                      importProgress,
+                    });
+                    return;
+                  }
+                }
+              }
+
+              setProgressMsg("Importing decks, cards, and learning progress...");
+              importMutation.mutate({
+                fileBase64: uint8ArrayToBase64(miniZipBytes),
+                fileName: selectedFile.name,
+                mediaBaseOverride: packData.mediaBase,
+                importProgress,
+              });
+              return;
+            }
+          }
+        } catch {
+          pendingPackUploadRef.current = null;
+          // Fall back seamlessly to legacy upload path below
+        }
+
+        const uploadStartMs = performance.now();
+        let uploadedFilesCount = 0;
+        let uploadedRawBytes = 0;
+        const totalFilesToUpload = dedupedEntries.length;
 
         const formatProgress = () => {
           const elapsedSec = Math.max(
@@ -902,6 +1029,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   };
 
   const resetState = () => {
+    pendingPackUploadRef.current = null;
     setSelectedFile(null);
     setError("");
     setLoading(false);

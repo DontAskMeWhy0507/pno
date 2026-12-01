@@ -8,6 +8,12 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import {
+  MAX_PACK_COUNT,
+  parseHttpByteRange,
+  resolvePackEntry,
+  type PackIndexManifest,
+} from "@pno/lib/src/anki/media-pack";
 
 export interface MediaFileInput {
   name: string;
@@ -1000,4 +1006,245 @@ export async function deleteTempSpeedTestPrefix(
   } while (continuationToken);
 
   return { deletedCount };
+}
+
+export const PACK_IMPORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,40}$/;
+const PACK_MANIFEST_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_CACHED_MANIFESTS = 25;
+
+const packManifestCache = new Map<
+  string,
+  { manifest: PackIndexManifest; fetchedAt: number }
+>();
+
+export type PresignedPackUploadPlanResult =
+  | {
+      mode: "pack";
+      importId: string;
+      mediaBase: string;
+      indexUploadUrl: string;
+      packUploadUrls: string[];
+    }
+  | {
+      mode: "legacy";
+      forceBackup?: boolean;
+      reason: string;
+    };
+
+export async function createPresignedPackUploadPlan(params: {
+  importId: string;
+  estimatedTotalBytes?: number;
+  packCount?: number;
+  expiresInSeconds?: number;
+}): Promise<PresignedPackUploadPlanResult> {
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    return { mode: "legacy", reason: "S3_NOT_CONFIGURED" };
+  }
+
+  const safeId =
+    params.importId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40) ||
+    `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  if (!PACK_IMPORT_ID_PATTERN.test(safeId)) {
+    return { mode: "legacy", reason: "INVALID_IMPORT_ID" };
+  }
+
+  const safePackCount = Math.min(
+    MAX_PACK_COUNT,
+    Math.max(1, Math.round(params.packCount ?? MAX_PACK_COUNT)),
+  );
+  const client = getS3Client(cfg);
+
+  try {
+    const usage = await getBucketUsage(cfg, client);
+    const headroom = evaluateS3QuotaHeadroom({
+      currentBytes: usage.totalBytes,
+      currentObjects: usage.objectCount,
+      incomingBytes: params.estimatedTotalBytes ?? 0,
+      incomingObjects: safePackCount + 1,
+      maxBytes: cfg.maxBytes,
+      maxObjects: cfg.maxObjects,
+    });
+
+    if (!headroom.allowed) {
+      return {
+        mode: "legacy",
+        forceBackup: true,
+        reason: headroom.reason ?? "BYTE_QUOTA_REACHED",
+      };
+    }
+
+    const expiresIn = params.expiresInSeconds ?? 1800;
+    const baseKey = `anki/imports/${safeId}`;
+
+    const [indexUploadUrl, packUploadUrls] = await Promise.all([
+      getSignedUrl(
+        client,
+        new PutObjectCommand({
+          Bucket: cfg.bucket,
+          Key: `${baseKey}/index.json`,
+          ContentType: "application/json",
+        }),
+        { expiresIn },
+      ),
+      Promise.all(
+        Array.from({ length: safePackCount }, (_, idx) =>
+          getSignedUrl(
+            client,
+            new PutObjectCommand({
+              Bucket: cfg.bucket,
+              Key: `${baseKey}/pack_${idx}.bin`,
+              ContentType: "application/octet-stream",
+            }),
+            { expiresIn },
+          ),
+        ),
+      ),
+    ]);
+
+    const workerUrl = process.env.MEDIA_WORKER_URL?.trim().replace(/\/+$/, "");
+    const mediaBase = workerUrl
+      ? `${workerUrl}/m/${safeId}`
+      : `/api/anki/pack-media/${safeId}`;
+
+    return {
+      mode: "pack",
+      importId: safeId,
+      mediaBase,
+      indexUploadUrl,
+      packUploadUrls,
+    };
+  } catch (err) {
+    console.warn(
+      "[MediaStorage] Presign pack upload plan failed:",
+      formatSafeStorageError(err),
+    );
+    return { mode: "legacy", reason: "S3_PRESIGN_FAILED" };
+  }
+}
+
+export type PackMediaSliceResult =
+  | {
+      kind: "ok";
+      bytes: Buffer;
+      contentType: string;
+      isPartial: boolean;
+      start: number;
+      end: number;
+      totalLength: number;
+    }
+  | {
+      kind: "range_not_satisfiable";
+      totalLength: number;
+    }
+  | {
+      kind: "not_found";
+    };
+
+async function loadPackManifestFromS3(
+  cfg: MediaS3Config,
+  client: S3Client,
+  importId: string,
+): Promise<PackIndexManifest | null> {
+  const cacheKey = `${cfg.bucket}|${importId}`;
+  const now = Date.now();
+  const cached = packManifestCache.get(cacheKey);
+  if (cached && now - cached.fetchedAt < PACK_MANIFEST_CACHE_TTL_MS) {
+    return cached.manifest;
+  }
+
+  try {
+    const res = await client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucket,
+        Key: `anki/imports/${importId}/index.json`,
+      }),
+    );
+    if (!res.Body) return null;
+    const rawText = await res.Body.transformToString("utf-8");
+    const parsed = JSON.parse(rawText) as PackIndexManifest;
+    if (!parsed || parsed.v !== 1 || !parsed.f) return null;
+
+    if (packManifestCache.size >= MAX_CACHED_MANIFESTS) {
+      const oldestKey = packManifestCache.keys().next().value;
+      if (oldestKey) packManifestCache.delete(oldestKey);
+    }
+    packManifestCache.set(cacheKey, { manifest: parsed, fetchedAt: now });
+    return parsed;
+  } catch {
+    // Do not cache missing manifests so active background syncs become readable as soon as index.json lands
+    return null;
+  }
+}
+
+export async function readPackMediaSliceFromS3(params: {
+  importId: string;
+  filename: string;
+  rangeHeader?: string | null;
+  headOnly?: boolean;
+}): Promise<PackMediaSliceResult> {
+  if (!PACK_IMPORT_ID_PATTERN.test(params.importId)) {
+    return { kind: "not_found" };
+  }
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    return { kind: "not_found" };
+  }
+
+  const client = getS3Client(cfg);
+  const manifest = await loadPackManifestFromS3(cfg, client, params.importId);
+  if (!manifest) {
+    return { kind: "not_found" };
+  }
+
+  const entry = resolvePackEntry(manifest, params.filename);
+  if (!entry) {
+    return { kind: "not_found" };
+  }
+
+  const [packIdx, fileOffset, fileLen] = entry;
+  const safeName = sanitizeMediaFileName(params.filename);
+  const contentType = detectMediaContentType(safeName);
+
+  const range = parseHttpByteRange(params.rangeHeader, fileLen);
+  if (range === "invalid") {
+    return { kind: "range_not_satisfiable", totalLength: fileLen };
+  }
+
+  if (params.headOnly || fileLen === 0) {
+    return {
+      kind: "ok",
+      bytes: Buffer.alloc(0),
+      contentType,
+      isPartial: range.isPartial,
+      start: range.start,
+      end: range.end,
+      totalLength: fileLen,
+    };
+  }
+
+  try {
+    const sliceRes = await client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucket,
+        Key: `anki/imports/${params.importId}/pack_${packIdx}.bin`,
+        Range: `bytes=${fileOffset + range.start}-${fileOffset + range.end}`,
+      }),
+    );
+    if (!sliceRes.Body) {
+      return { kind: "not_found" };
+    }
+    const bytes = Buffer.from(await sliceRes.Body.transformToByteArray());
+    return {
+      kind: "ok",
+      bytes,
+      contentType,
+      isPartial: range.isPartial,
+      start: range.start,
+      end: range.end,
+      totalLength: fileLen,
+    };
+  } catch {
+    return { kind: "not_found" };
+  }
 }

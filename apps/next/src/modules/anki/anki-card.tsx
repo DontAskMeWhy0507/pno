@@ -83,7 +83,29 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
     side: "front" | "back";
     index: number;
   } | null>(null);
+  const cardBodyRef = useRef<HTMLDivElement | null>(null);
   const [triggers, setTriggers] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const onSyncComplete = () => {
+      const root = cardBodyRef.current;
+      if (!root) return;
+      const imgs = root.querySelectorAll("img");
+      imgs.forEach((img) => {
+        if (!img.complete || img.naturalWidth === 0) {
+          delete img.dataset.fallbackApplied;
+          const attrSrc = img.getAttribute("src");
+          if (attrSrc) {
+            img.src = attrSrc;
+          }
+        }
+      });
+    };
+    window.addEventListener("ankiMediaSyncComplete", onSyncComplete);
+    return () => {
+      window.removeEventListener("ankiMediaSyncComplete", onSyncComplete);
+    };
+  }, []);
 
   const triggerClip = useCallback((side: "front" | "back", index: number) => {
     const key = `${side}-${index}`;
@@ -215,6 +237,7 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
     >
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
       <CardBody
+        ref={cardBodyRef}
         className="anki-card-surface"
         display="flex"
         flexDirection="column"

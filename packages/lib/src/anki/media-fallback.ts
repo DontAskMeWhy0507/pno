@@ -11,6 +11,14 @@ export function getAnkiFallbackMediaUrl(src: string): string | null {
     return null;
   }
 
+  // 0. If Cloudflare Worker pack endpoint failed -> fall back to Next.js S3 range reader
+  const workerPackMatch = src.match(
+    /^https?:\/\/[^/]+\/m\/([a-zA-Z0-9_-]{1,40})\/(.+)$/,
+  );
+  if (workerPackMatch?.[1] && workerPackMatch[2]) {
+    return `/api/anki/pack-media/${workerPackMatch[1]}/${workerPackMatch[2]}`;
+  }
+
   // 1. If jsDelivr failed -> fall back to raw.githubusercontent.com
   const jsdMatch = src.match(
     /^https?:\/\/cdn\.jsdelivr\.net\/gh\/([^/]+)\/([^/@]+)@([^/]+)\/(.+)$/i,

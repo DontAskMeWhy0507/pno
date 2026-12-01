@@ -8,8 +8,13 @@ const MAGIC = [0x50, 0x4e, 0x4f, 0x42]; // "PNOB"
 const VERSION = 1;
 const MAX_FILES_PER_BATCH = 45;
 const PREFIX_PATTERN = /^anki\/imports\/[a-zA-Z0-9_-]{1,40}$/;
+const PACK_MEDIA_PATH_PATTERN = /^\/m\/([a-zA-Z0-9_-]{1,40})\/(.+)$/;
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
 const PUT_CONCURRENCY = 10;
+const MANIFEST_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_CACHED_MANIFESTS = 25;
+
+const manifestCache = new Map();
 
 const textDecoder = new TextDecoder("utf-8", { fatal: false });
 const textEncoder = new TextEncoder();
@@ -23,10 +28,254 @@ function corsHeaders(request) {
     headers.set("Access-Control-Allow-Origin", "https://pno-app.vercel.app");
   }
   headers.set("Vary", "Origin");
-  headers.set("Access-Control-Allow-Methods", "POST, GET, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "Content-Type");
+  headers.set("Access-Control-Allow-Methods", "POST, GET, HEAD, OPTIONS");
+  headers.set("Access-Control-Allow-Headers", "Content-Type, Range");
   headers.set("Access-Control-Max-Age", "86400");
   return headers;
+}
+
+function detectContentType(filename) {
+  const ext = String(filename || "").toLowerCase().split(".").pop() || "";
+  switch (ext) {
+    case "mp3":
+      return "audio/mpeg";
+    case "wav":
+      return "audio/wav";
+    case "m4a":
+      return "audio/mp4";
+    case "ogg":
+      return "audio/ogg";
+    case "webm":
+      return "audio/webm";
+    case "mp4":
+      return "video/mp4";
+    case "png":
+      return "image/png";
+    case "jpg":
+    case "jpeg":
+      return "image/jpeg";
+    case "webp":
+      return "image/webp";
+    case "gif":
+      return "image/gif";
+    case "svg":
+      return "image/svg+xml";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+function parseByteRange(rangeHeader, totalLength) {
+  if (!rangeHeader || totalLength <= 0) {
+    return {
+      start: 0,
+      end: Math.max(0, totalLength - 1),
+      isPartial: false,
+    };
+  }
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(String(rangeHeader).trim());
+  if (!match) return "invalid";
+  const rawStart = match[1];
+  const rawEnd = match[2];
+  if (!rawStart && !rawEnd) return "invalid";
+
+  let start = 0;
+  let end = totalLength - 1;
+  if (!rawStart && rawEnd) {
+    const suffixLen = Number(rawEnd);
+    if (!Number.isFinite(suffixLen) || suffixLen <= 0) return "invalid";
+    start = Math.max(0, totalLength - suffixLen);
+  } else {
+    start = Number(rawStart);
+    end = rawEnd ? Math.min(totalLength - 1, Number(rawEnd)) : totalLength - 1;
+  }
+
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    start < 0 ||
+    start > end ||
+    start >= totalLength
+  ) {
+    return "invalid";
+  }
+  return { start, end, isPartial: true };
+}
+
+async function getCachedManifest(bucket, importId) {
+  const now = Date.now();
+  const cached = manifestCache.get(importId);
+  if (cached && now - cached.fetchedAt < MANIFEST_CACHE_TTL_MS) {
+    return cached.manifest;
+  }
+
+  const obj = await bucket.get(`anki/imports/${importId}/index.json`);
+  if (!obj) return null;
+  let parsed;
+  try {
+    parsed = await obj.json();
+  } catch {
+    return null;
+  }
+  if (!parsed || parsed.v !== 1 || !parsed.f) return null;
+
+  if (manifestCache.size >= MAX_CACHED_MANIFESTS) {
+    const oldest = manifestCache.keys().next().value;
+    if (oldest) manifestCache.delete(oldest);
+  }
+  manifestCache.set(importId, { manifest: parsed, fetchedAt: now });
+  return parsed;
+}
+
+async function handlePackMediaRequest(request, env, ctx, url) {
+  const match = PACK_MEDIA_PATH_PATTERN.exec(url.pathname);
+  if (!match) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+    });
+  }
+  if (!env?.BUCKET) {
+    return new Response("Bucket not configured", { status: 500 });
+  }
+
+  const importId = match[1];
+  const rawSegment = match[2];
+  let decodedName = rawSegment;
+  try {
+    decodedName = decodeURIComponent(rawSegment);
+  } catch {
+    decodedName = rawSegment;
+  }
+  const safeName = sanitizeFilename(decodedName);
+  const rawSafeName = sanitizeFilename(rawSegment);
+  const contentType = detectContentType(safeName);
+
+  const baseHeaders = new Headers({
+    "Access-Control-Allow-Origin": "*",
+    "Accept-Ranges": "bytes",
+    "Content-Type": contentType,
+    "X-Content-Type-Options": "nosniff",
+  });
+  if (contentType === "image/svg+xml") {
+    baseHeaders.set(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+    );
+  }
+
+  const manifest = await getCachedManifest(env.BUCKET, importId);
+  if (!manifest) {
+    // Fallback to legacy individual object if manifest isn't present
+    const legacyKey = `anki/imports/${importId}/${safeName}`;
+    const legacyObj =
+      request.method === "HEAD"
+        ? await env.BUCKET.head(legacyKey)
+        : await env.BUCKET.get(legacyKey);
+    if (!legacyObj) {
+      return new Response("Not Found", {
+        status: 404,
+        headers: {
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+    baseHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+    baseHeaders.set("Content-Length", String(legacyObj.size ?? 0));
+    return new Response(
+      request.method === "HEAD" ? null : legacyObj.body,
+      { status: 200, headers: baseHeaders },
+    );
+  }
+
+  const entry = manifest.f[safeName] || manifest.f[rawSafeName];
+  if (!entry || entry.length < 3) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: {
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  const packIdx = entry[0];
+  const fileOffset = entry[1];
+  const fileLen = entry[2];
+
+  const rangeHeader = request.headers.get("Range");
+  const range = parseByteRange(rangeHeader, fileLen);
+  if (range === "invalid") {
+    return new Response(null, {
+      status: 416,
+      headers: {
+        "Content-Range": `bytes */${fileLen}`,
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  baseHeaders.set("Cache-Control", "public, max-age=31536000, immutable");
+
+  if (request.method === "HEAD") {
+    baseHeaders.set("Content-Length", String(fileLen));
+    return new Response(null, { status: 200, headers: baseHeaders });
+  }
+
+  if (fileLen === 0) {
+    baseHeaders.set("Content-Length", "0");
+    return new Response(new Uint8Array(0), { status: 200, headers: baseHeaders });
+  }
+
+  const sliceLen = range.end - range.start + 1;
+  const edgeCache =
+    !range.isPartial &&
+    fileLen <= 5 * 1024 * 1024 &&
+    typeof caches !== "undefined" &&
+    caches?.default
+      ? caches.default
+      : null;
+
+  const cacheKey = edgeCache ? new Request(url.toString(), { method: "GET" }) : null;
+  if (edgeCache && cacheKey) {
+    const hit = await edgeCache.match(cacheKey);
+    if (hit) return hit;
+  }
+
+  const packKey = `anki/imports/${importId}/pack_${packIdx}.bin`;
+  const sliceObj = await env.BUCKET.get(packKey, {
+    range: { offset: fileOffset + range.start, length: sliceLen },
+  });
+  if (!sliceObj || !sliceObj.body) {
+    return new Response("Not Found", {
+      status: 404,
+      headers: {
+        "Cache-Control": "no-store",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  baseHeaders.set("Content-Length", String(sliceLen));
+  if (range.isPartial) {
+    baseHeaders.set(
+      "Content-Range",
+      `bytes ${range.start}-${range.end}/${fileLen}`,
+    );
+  }
+
+  const response = new Response(sliceObj.body, {
+    status: range.isPartial ? 206 : 200,
+    headers: baseHeaders,
+  });
+
+  if (edgeCache && cacheKey && ctx?.waitUntil) {
+    ctx.waitUntil(edgeCache.put(cacheKey, response.clone()));
+  }
+
+  return response;
 }
 
 function jsonResponse(request, status, body) {
@@ -112,11 +361,18 @@ function sanitizeFilename(raw) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders(request) });
+    }
+
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      url.pathname.startsWith("/m/")
+    ) {
+      return handlePackMediaRequest(request, env, ctx, url);
     }
 
     if (request.method === "GET" && url.pathname === "/health") {

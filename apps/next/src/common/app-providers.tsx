@@ -35,6 +35,12 @@ const GlobalShortcutLayer = dynamic(
     ssr: false,
   },
 );
+const AnkiBackgroundSyncPill = dynamic(
+  () => import("../components/anki-background-sync-pill"),
+  {
+    ssr: false,
+  },
+);
 const RealtimeSyncProvider = dynamic(
   () => import("./realtime-sync-provider"),
   {
@@ -96,6 +102,7 @@ export const AppProviders = (props: AppPropsWithChildren) => {
               {HIGHLIGHT_ENABLED && <SessionListener />}
               {TELEMETRY_ENABLED && <EventListeners />}
               <GlobalShortcutLayer />
+              <AnkiBackgroundSyncPill />
               <RealtimeSyncProvider />
               <PrivateRouteGuard>{props.children}</PrivateRouteGuard>
             </SessionProvider>

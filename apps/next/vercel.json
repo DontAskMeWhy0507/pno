@@ -14,6 +14,12 @@
     "src/pages/api/anki/speed-test.ts": {
       "maxDuration": 60
     },
+    "src/pages/api/anki/presign-pack.ts": {
+      "maxDuration": 60
+    },
+    "src/pages/api/anki/pack-media/[importId]/[...file].ts": {
+      "maxDuration": 60
+    },
     "src/pages/api/trpc/[trpc].ts": {
       "maxDuration": 60
     }
