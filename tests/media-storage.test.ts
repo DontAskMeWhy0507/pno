@@ -4,8 +4,10 @@ import { S3Client } from "@aws-sdk/client-s3";
 import {
   createMediaWorkerToken,
   createPresignedMediaUploads,
+  deleteAnkiImportPrefix,
   detectMediaContentType,
   evaluateS3QuotaHeadroom,
+  extractAnkiImportIdsFromTexts,
   formatSafeStorageError,
   sanitizeMediaFileName,
   uploadFilesToS3,
@@ -452,6 +454,61 @@ describe("Media Storage, Hard Quota Guard & CDN Fallback", () => {
         mockEnv,
       );
       expect(countErrRes.status).toBe(400);
+    });
+
+    test("extractAnkiImportIdsFromTexts extracts unique importIds from worker, API, and R2 URLs", () => {
+      const ids = extractAnkiImportIdsFromTexts([
+        '<img src="https://pno-r2-uploader.tuantrung0705-23d.workers.dev/m/mx4vrttyoz4w6y/pic.jpg">',
+        '[sound:/api/anki/pack-media/mx4abcd123/audio.mp3]',
+        '<audio src="https://pub-xxx.r2.dev/anki/imports/mx4qd6ondumwrd/word.mp3">',
+        '<img src="https://pno-r2-uploader.tuantrung0705-23d.workers.dev/m/mx4vrttyoz4w6y/other.png">',
+        null,
+      ]);
+      expect(ids).toEqual(["mx4vrttyoz4w6y", "mx4abcd123", "mx4qd6ondumwrd"]);
+    });
+
+    test("deleteAnkiImportPrefix lists and batch-deletes R2 prefix and rejects unsafe IDs", async () => {
+      await expect(deleteAnkiImportPrefix("../etc")).rejects.toThrow(
+        "Invalid Anki import ID.",
+      );
+
+      const commands: Array<{ name: string; input: unknown }> = [];
+      jest
+        .spyOn(S3Client.prototype, "send")
+        .mockImplementation(async (cmd: { constructor: { name: string }; input: unknown }) => {
+          commands.push({ name: cmd.constructor.name, input: cmd.input });
+          if (cmd.constructor.name === "ListObjectsV2Command") {
+            return {
+              Contents: [
+                { Key: "anki/imports/imp_123/pack_0.bin", Size: 1000 },
+                { Key: "anki/imports/imp_123/index.json", Size: 200 },
+              ],
+              IsTruncated: false,
+            };
+          }
+          return {};
+        });
+
+      const res = await deleteAnkiImportPrefix("imp_123");
+      expect(res).toEqual({ deletedCount: 2, deletedBytes: 1200 });
+      expect(commands.map((c) => c.name)).toEqual([
+        "ListObjectsV2Command",
+        "DeleteObjectsCommand",
+      ]);
+      expect(commands[0]!.input).toMatchObject({
+        Bucket: "pno",
+        Prefix: "anki/imports/imp_123/",
+      });
+      expect(commands[1]!.input).toMatchObject({
+        Bucket: "pno",
+        Delete: {
+          Objects: [
+            { Key: "anki/imports/imp_123/pack_0.bin" },
+            { Key: "anki/imports/imp_123/index.json" },
+          ],
+          Quiet: true,
+        },
+      });
     });
   });
 });

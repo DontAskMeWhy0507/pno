@@ -1,7 +1,11 @@
+import {
+  buildAnkiDeckTree,
+  computeSubtreeCardQuotas,
+  getDeckShortName,
+} from "@pno/lib/src/anki/deck-tree";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
   deckOptionsToScheduleConfig,
-  getAnkiDayKey,
   getAnkiDayStart,
   getIntervalEstimateLabel,
   resolveDeckOptions,
@@ -12,6 +16,11 @@ import {
 import type { NonNullableUserContext } from "../../lib/types";
 import { assertStudySetReadable } from "./access";
 import type { TGetReviewQueueSchema } from "./get-review-queue.schema";
+import {
+  buildDeckCountInputs,
+  getAnkiDeckSubtree,
+  type SubtreeDeckRow,
+} from "./subtree";
 
 type GetReviewQueueOptions = {
   ctx: NonNullableUserContext;
@@ -33,6 +42,7 @@ export const getReviewQueueHandler = async ({
 }: GetReviewQueueOptions) => {
   const userId = ctx.session.user.id;
   const now = new Date();
+  const tzOffset = input.timezoneOffsetMinutes ?? 0;
 
   await assertStudySetReadable(ctx, input.studySetId);
 
@@ -41,89 +51,119 @@ export const getReviewQueueHandler = async ({
     select: {
       id: true,
       title: true,
+      description: true,
       userId: true,
+      tags: true,
       ankiTemplate: true,
+      _count: {
+        select: {
+          terms: {
+            where: { ephemeral: false },
+          },
+        },
+      },
     },
   });
 
-  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
-  const options = resolveDeckOptions(parsedTemplate?.options);
-  const dayKey = getAnkiDayKey(
-    now,
-    options.rolloverHour,
-    input.timezoneOffsetMinutes,
-  );
-  const dayStart = getAnkiDayStart(
-    now,
-    options.rolloverHour,
-    input.timezoneOffsetMinutes,
-  );
-  const learnAheadCutoff = new Date(
-    now.getTime() + options.learnAheadMinutes * 60 * 1000,
-  );
+  if (!studySet) {
+    const parsedTemplate = parseAnkiDeckTemplate(null);
+    const options = resolveDeckOptions(parsedTemplate?.options);
+    return {
+      deck: null,
+      cards: [],
+      counts: { learn: 0, review: 0, new: 0, totalDue: 0 },
+      dailyStats: {
+        dayKey: "",
+        newStudiedToday: 0,
+        newLimit: options.newCardsPerDay,
+        baseNewLimit: options.newCardsPerDay,
+        reviewsStudiedToday: 0,
+        reviewLimit: options.maxReviewsPerDay,
+        baseReviewLimit: options.maxReviewsPerDay,
+        hasTodayOverride: false,
+        remainingNewAvailable: 0,
+        remainingReviewAvailable: 0,
+        suspendedCount: 0,
+        learnAheadMinutes: options.learnAheadMinutes,
+      },
+      templatesByDeckId: {} as Record<string, unknown>,
+      subdecks: [],
+      totalCards: 0,
+    };
+  }
 
-  const effectiveNewLimit =
-    options.todayOverride?.dayKey === dayKey &&
-    typeof options.todayOverride.newCardsPerDay === "number"
-      ? options.todayOverride.newCardsPerDay
-      : options.newCardsPerDay;
-  const effectiveReviewLimit =
-    options.todayOverride?.dayKey === dayKey &&
-    typeof options.todayOverride.maxReviewsPerDay === "number"
-      ? options.todayOverride.maxReviewsPerDay
-      : options.maxReviewsPerDay;
+  const isOwner = studySet.userId === userId;
+  const subtreeDecks: SubtreeDeckRow[] = isOwner
+    ? await getAnkiDeckSubtree(ctx.prisma, studySet)
+    : [studySet];
+
+  const subtreeDeckIds = subtreeDecks.map((d) => d.id);
+  const deckById = new Map(subtreeDecks.map((d) => [d.id, d]));
+
+  let minDayStart = now;
+  for (const d of subtreeDecks) {
+    const parsed = parseAnkiDeckTemplate(d.ankiTemplate);
+    const opts = resolveDeckOptions(parsed?.options);
+    const dayStart = getAnkiDayStart(now, opts.rolloverHour, tzOffset);
+    if (dayStart < minDayStart) {
+      minDayStart = dayStart;
+    }
+  }
 
   const [terms, existingSchedules, todayReviewLogs] = await Promise.all([
     ctx.prisma.term.findMany({
-      where: { studySetId: input.studySetId, ephemeral: false },
+      where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
       orderBy: { rank: "asc" },
-      select: { id: true, rank: true },
+      select: { id: true, rank: true, studySetId: true },
     }),
     ctx.prisma.ankiCardSchedule.findMany({
       where: {
         userId,
-        studySetId: input.studySetId,
+        studySetId: { in: subtreeDeckIds },
       },
     }),
     ctx.prisma.ankiReviewLog.findMany({
       where: {
         userId,
-        studySetId: input.studySetId,
-        reviewedAt: { gte: dayStart },
+        studySetId: { in: subtreeDeckIds },
+        reviewedAt: { gte: minDayStart },
       },
-      select: { termId: true, kind: true },
+      select: { studySetId: true, termId: true, kind: true, reviewedAt: true },
     }),
   ]);
 
-  const scheduleMap = new Map<string, (typeof existingSchedules)[0]>();
-  let newByScheduleToday = 0;
-  let reviewsByScheduleToday = 0;
-  let suspendedCount = 0;
-
-  for (const s of existingSchedules) {
-    scheduleMap.set(s.termId, s);
-    if (s.queue === "Suspended") {
-      suspendedCount += 1;
-    }
-    if (s.createdAt >= dayStart) {
-      newByScheduleToday += 1;
-    } else if (s.lastReviewedAt && s.lastReviewedAt >= dayStart) {
-      reviewsByScheduleToday += 1;
-    }
+  const termsByDeckId = new Map<string, Array<{ id: string; rank: number }>>();
+  for (const t of terms) {
+    const list = termsByDeckId.get(t.studySetId) ?? [];
+    list.push({ id: t.id, rank: t.rank });
+    termsByDeckId.set(t.studySetId, list);
   }
 
-  const reviewedTodayTermIds = new Set<string>();
-  for (const l of todayReviewLogs) {
-    if (l.kind === "Review") reviewedTodayTermIds.add(l.termId);
-  }
-  const newStudiedToday = newByScheduleToday;
-  const reviewsStudiedToday = Math.max(
-    reviewsByScheduleToday,
-    reviewedTodayTermIds.size,
-  );
+  const { inputs, metaByDeckId, scheduleByTermId } = buildDeckCountInputs({
+    decks: subtreeDecks.map((d) => ({
+      id: d.id,
+      title: d.title,
+      description: d.description,
+      ankiTemplate: d.ankiTemplate,
+      totalOwnCards: termsByDeckId.get(d.id)?.length ?? d._count.terms,
+    })),
+    schedules: existingSchedules,
+    revlogs: todayReviewLogs,
+    now,
+    timezoneOffsetMinutes: tzOffset,
+  });
+
+  const tree = buildAnkiDeckTree(inputs);
+  const rootTreeNode = tree.find((n) => n.id === studySet.id) ?? tree[0]!;
+  const rootMeta = metaByDeckId.get(studySet.id)!;
+  const options = rootMeta.options;
+
+  const quotas = computeSubtreeCardQuotas(rootTreeNode, input.ignoreDailyLimit);
 
   type LightweightCard = {
     termId: string;
+    studySetId: string;
+    deckName: string;
     rank: number;
     queue: AnkiQueue;
     step: number;
@@ -138,77 +178,118 @@ export const getReviewQueueHandler = async ({
   const learnDue: LightweightCard[] = [];
   const learnAhead: LightweightCard[] = [];
   const dayLearnDue: LightweightCard[] = [];
-  const reviewDueAll: LightweightCard[] = [];
-  const newCardsAll: LightweightCard[] = [];
+  const reviewDue: LightweightCard[] = [];
+  const newCards: LightweightCard[] = [];
 
-  for (const term of terms) {
-    const s = scheduleMap.get(term.id);
-    const queue = (s?.queue ?? "New") as AnkiQueue;
-    const due = s?.due ?? now;
+  let totalAvailableNew = 0;
+  let totalAvailableReview = 0;
+  let totalSuspendedCount = 0;
 
-    if (queue === "Suspended") {
-      continue;
+  for (const quota of quotas) {
+    const deckMeta = metaByDeckId.get(quota.id);
+    if (!deckMeta) continue;
+    totalSuspendedCount += deckMeta.suspendedCount;
+
+    const deckTerms = termsByDeckId.get(quota.id) ?? [];
+    const deckShortName = getDeckShortName(
+      deckById.get(quota.id)?.title ?? quota.shortName,
+    );
+
+    const deckReviews: LightweightCard[] = [];
+    const deckNew: LightweightCard[] = [];
+
+    for (const term of deckTerms) {
+      const s = scheduleByTermId.get(term.id);
+      const queue = (s?.queue ?? "New") as AnkiQueue;
+      const due = s?.due ?? now;
+
+      if (queue === "Suspended") {
+        continue;
+      }
+
+      const item: LightweightCard = {
+        termId: term.id,
+        studySetId: quota.id,
+        deckName: deckShortName,
+        rank: term.rank,
+        queue,
+        step: s?.step ?? 0,
+        interval: s?.interval ?? 0,
+        easeFactor: s?.easeFactor ?? deckMeta.options.startingEaseFactor,
+        reps: s?.reps ?? 0,
+        lapses: s?.lapses ?? 0,
+        due,
+        lastReviewedAt: s?.lastReviewedAt ?? null,
+      };
+
+      if (queue === "Learning") {
+        if (due <= now) {
+          learnDue.push(item);
+        } else if (due <= deckMeta.learnAheadCutoff) {
+          learnAhead.push(item);
+        }
+      } else if (queue === "DayLearn") {
+        if (due <= now) {
+          dayLearnDue.push(item);
+        }
+      } else if (queue === "Review" && due <= now) {
+        deckReviews.push(item);
+      } else if (queue === "New") {
+        deckNew.push(item);
+      }
     }
 
-    const item: LightweightCard = {
-      termId: term.id,
-      rank: term.rank,
-      queue,
-      step: s?.step ?? 0,
-      interval: s?.interval ?? 0,
-      easeFactor: s?.easeFactor ?? options.startingEaseFactor,
-      reps: s?.reps ?? 0,
-      lapses: s?.lapses ?? 0,
-      due,
-      lastReviewedAt: s?.lastReviewedAt ?? null,
-    };
+    totalAvailableNew += deckNew.length;
+    totalAvailableReview += deckReviews.length;
 
-    if (queue === "Learning") {
-      if (due <= now) {
-        learnDue.push(item);
-      } else if (due <= learnAheadCutoff) {
-        learnAhead.push(item);
-      }
-    } else if (queue === "DayLearn") {
-      if (due <= now) {
-        dayLearnDue.push(item);
-      }
-    } else if (queue === "Review" && due <= now) {
-      reviewDueAll.push(item);
-    } else if (queue === "New") {
-      newCardsAll.push(item);
+    let orderedDeckReviews = [...deckReviews];
+    if (options.reviewSortOrder === "interval_asc") {
+      orderedDeckReviews.sort(
+        (a, b) => a.interval - b.interval || a.due.getTime() - b.due.getTime(),
+      );
+    } else if (options.reviewSortOrder === "interval_desc") {
+      orderedDeckReviews.sort(
+        (a, b) => b.interval - a.interval || a.due.getTime() - b.due.getTime(),
+      );
+    } else if (options.reviewSortOrder === "random") {
+      orderedDeckReviews = shuffleArray(orderedDeckReviews);
+    } else {
+      orderedDeckReviews.sort(
+        (a, b) => a.due.getTime() - b.due.getTime() || a.rank - b.rank,
+      );
     }
+    reviewDue.push(...orderedDeckReviews.slice(0, quota.reviewQuota));
+
+    const orderedDeckNew =
+      options.newCardGatherOrder === "random"
+        ? shuffleArray(deckNew)
+        : deckNew;
+    newCards.push(...orderedDeckNew.slice(0, quota.newQuota));
   }
 
   learnDue.sort((a, b) => a.due.getTime() - b.due.getTime());
   learnAhead.sort((a, b) => a.due.getTime() - b.due.getTime());
   dayLearnDue.sort((a, b) => a.due.getTime() - b.due.getTime());
 
-  let orderedReviews = [...reviewDueAll];
+  let orderedReviews = [...reviewDue];
   if (options.reviewSortOrder === "interval_asc") {
-    orderedReviews.sort((a, b) => a.interval - b.interval || a.due.getTime() - b.due.getTime());
+    orderedReviews.sort(
+      (a, b) => a.interval - b.interval || a.due.getTime() - b.due.getTime(),
+    );
   } else if (options.reviewSortOrder === "interval_desc") {
-    orderedReviews.sort((a, b) => b.interval - a.interval || a.due.getTime() - b.due.getTime());
+    orderedReviews.sort(
+      (a, b) => b.interval - a.interval || a.due.getTime() - b.due.getTime(),
+    );
   } else if (options.reviewSortOrder === "random") {
     orderedReviews = shuffleArray(orderedReviews);
   } else {
-    orderedReviews.sort((a, b) => a.due.getTime() - b.due.getTime() || a.rank - b.rank);
+    orderedReviews.sort(
+      (a, b) => a.due.getTime() - b.due.getTime() || a.rank - b.rank,
+    );
   }
 
   const orderedNew =
-    options.newCardGatherOrder === "random"
-      ? shuffleArray(newCardsAll)
-      : newCardsAll;
-
-  const remainingNewQuota = input.ignoreDailyLimit
-    ? orderedNew.length
-    : Math.max(0, effectiveNewLimit - newStudiedToday);
-  const remainingReviewQuota = input.ignoreDailyLimit
-    ? orderedReviews.length
-    : Math.max(0, effectiveReviewLimit - reviewsStudiedToday);
-
-  const reviewDue = orderedReviews.slice(0, remainingReviewQuota);
-  const newCards = orderedNew.slice(0, remainingNewQuota);
+    options.newCardGatherOrder === "random" ? shuffleArray(newCards) : newCards;
 
   // Order New / DayLearn / Review according to Display Order options
   const mainPool: LightweightCard[] = [];
@@ -216,14 +297,14 @@ export const getReviewQueueHandler = async ({
     mainPool.push(...dayLearnDue);
   }
   if (options.newMix === "before_reviews") {
-    mainPool.push(...newCards);
+    mainPool.push(...orderedNew);
   }
-  mainPool.push(...reviewDue);
+  mainPool.push(...orderedReviews);
   if (options.interdayLearnMix !== "before_reviews") {
     mainPool.push(...dayLearnDue);
   }
   if (options.newMix !== "before_reviews") {
-    mainPool.push(...newCards);
+    mainPool.push(...orderedNew);
   }
 
   const targetCards = [...learnDue, ...mainPool, ...learnAhead].slice(
@@ -238,6 +319,7 @@ export const getReviewQueueHandler = async ({
           where: { id: { in: targetTermIds } },
           select: {
             id: true,
+            studySetId: true,
             word: true,
             definition: true,
             wordRichText: true,
@@ -275,6 +357,8 @@ export const getReviewQueueHandler = async ({
 
     return {
       termId: c.termId,
+      studySetId: details?.studySetId ?? c.studySetId,
+      deckName: c.deckName,
       word: details?.word ?? "",
       definition: details?.definition ?? "",
       wordRichText: details?.wordRichText ?? null,
@@ -292,42 +376,49 @@ export const getReviewQueueHandler = async ({
   });
 
   const learnCount = learnDue.length + dayLearnDue.length + learnAhead.length;
+  const templatesByDeckId: Record<string, unknown> = {};
+  for (const d of subtreeDecks) {
+    if (d.ankiTemplate) {
+      templatesByDeckId[d.id] = d.ankiTemplate;
+    }
+  }
 
   return {
-    deck: studySet
-      ? {
-          id: studySet.id,
-          title: studySet.title,
-          userId: studySet.userId,
-          isOwner: studySet.userId === userId,
-          ankiTemplate: studySet.ankiTemplate ?? null,
-          options,
-        }
-      : null,
+    deck: {
+      id: studySet.id,
+      title: studySet.title,
+      userId: studySet.userId,
+      isOwner,
+      ankiTemplate: studySet.ankiTemplate ?? null,
+      options,
+    },
     cards: queueCards,
     counts: {
       learn: learnCount,
-      review: reviewDue.length,
-      new: newCards.length,
-      totalDue: learnCount + reviewDue.length + newCards.length,
+      review: orderedReviews.length,
+      new: orderedNew.length,
+      totalDue: learnCount + orderedReviews.length + orderedNew.length,
     },
     dailyStats: {
-      dayKey,
-      newStudiedToday,
-      newLimit: effectiveNewLimit,
+      dayKey: rootMeta.dayKey,
+      newStudiedToday: rootTreeNode.subtreeNewStudiedToday,
+      newLimit: rootMeta.effectiveNewLimit,
       baseNewLimit: options.newCardsPerDay,
-      reviewsStudiedToday,
-      reviewLimit: effectiveReviewLimit,
+      reviewsStudiedToday: rootTreeNode.subtreeReviewsStudiedToday,
+      reviewLimit: rootMeta.effectiveReviewLimit,
       baseReviewLimit: options.maxReviewsPerDay,
-      hasTodayOverride: options.todayOverride?.dayKey === dayKey,
-      remainingNewAvailable: Math.max(0, orderedNew.length - newCards.length),
+      hasTodayOverride: options.todayOverride?.dayKey === rootMeta.dayKey,
+      remainingNewAvailable: Math.max(0, totalAvailableNew - orderedNew.length),
       remainingReviewAvailable: Math.max(
         0,
-        orderedReviews.length - reviewDue.length,
+        totalAvailableReview - orderedReviews.length,
       ),
-      suspendedCount,
+      suspendedCount: totalSuspendedCount,
       learnAheadMinutes: options.learnAheadMinutes,
     },
+    templatesByDeckId,
+    subdecks: rootTreeNode.children,
+    totalCards: rootTreeNode.totalCards,
   };
 };
 

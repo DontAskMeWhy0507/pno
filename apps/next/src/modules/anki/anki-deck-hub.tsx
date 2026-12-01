@@ -3,6 +3,11 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 
+import {
+  flattenAnkiDeckTree,
+  getAncestorDeckNames,
+  getDeckShortName,
+} from "@pno/lib/src/anki/deck-tree";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
   extractAnkiAudioSources,
@@ -70,6 +75,7 @@ import { broadcastSync } from "../../lib/sync-bus";
 import { SetData } from "../hydrate-set-data";
 import { AnkiAudioPlayer } from "./anki-audio-player";
 import type { EditableAnkiCard } from "./anki-card-editor-modal";
+import { AnkiDeckTree } from "./anki-deck-tree";
 
 const AnkiCardEditorModal = dynamic(
   () => import("./anki-card-editor-modal").then((m) => m.AnkiCardEditorModal),
@@ -137,6 +143,34 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
     { staleTime: 30000, enabled: status === "authenticated" },
   );
 
+  const hasAncestors = data.title.includes("::");
+  const deckTreeQuery = api.anki.getDeckTree.useQuery(
+    { timezoneOffsetMinutes },
+    {
+      staleTime: 30000,
+      enabled: status === "authenticated" && isOwner && hasAncestors,
+    },
+  );
+
+  const ancestorBreadcrumbs = useMemo(() => {
+    const ancestors = getAncestorDeckNames(data.title);
+    if (ancestors.length === 0) return [];
+    const flat = flattenAnkiDeckTree(deckTreeQuery.data?.tree ?? []);
+    const byTitle = new Map(flat.map((n) => [n.title, n.id]));
+    return ancestors.map((fullTitle) => ({
+      fullTitle,
+      shortName: getDeckShortName(fullTitle),
+      id: byTitle.get(fullTitle) ?? null,
+    }));
+  }, [data.title, deckTreeQuery.data?.tree]);
+
+  const shortDeckTitle = useMemo(
+    () => getDeckShortName(data.title),
+    [data.title],
+  );
+  const subdecks = queueQuery.data?.subdecks ?? [];
+  const totalCardsCount = queueQuery.data?.totalCards ?? data.terms.length;
+
   const updateDeckMutation = api.anki.updateDeck.useMutation({
     onMutate: async (vars) => {
       const byIdInput = {
@@ -192,6 +226,8 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
       await Promise.all([
         utils.studySets.invalidate(),
         utils.recent.get.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
       ]);
       toast({ title: "Deck details updated", status: "success", duration: 2000 });
     },
@@ -214,7 +250,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
     },
   });
 
-  const deleteDeckMutation = api.studySets.delete.useMutation({
+  const deleteDeckMutation = api.anki.deleteDeck.useMutation({
     onMutate: async () => {
       await utils.recent.get.cancel();
       const prevRecent = utils.recent.get.getData();
@@ -245,7 +281,10 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
     },
     onSuccess: async () => {
       broadcastSync("quiz", data.id);
-      await utils.recent.get.invalidate();
+      await Promise.all([
+        utils.recent.get.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
+      ]);
       await router.push("/home");
     },
   });
@@ -323,11 +362,33 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           <CardBody p={0}>
             <Stack spacing={4}>
               <Stack spacing={1.5}>
+                {ancestorBreadcrumbs.length > 0 && (
+                  <HStack spacing={1.5} flexWrap="wrap" fontSize="xs" color={secondaryColor}>
+                    {ancestorBreadcrumbs.map((crumb, idx) => (
+                      <React.Fragment key={crumb.fullTitle}>
+                        {idx > 0 && <Text>/</Text>}
+                        {crumb.id ? (
+                          <Button
+                            size="xs"
+                            variant="link"
+                            colorScheme="purple"
+                            fontWeight={600}
+                            onClick={() => router.push(`/${crumb.id}`)}
+                          >
+                            {crumb.shortName}
+                          </Button>
+                        ) : (
+                          <Text fontWeight={600}>{crumb.shortName}</Text>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </HStack>
+                )}
                 <Heading
                   size={{ base: "lg", md: "xl" }}
                   fontFamily={outfit.style.fontFamily}
                 >
-                  {data.title}
+                  {shortDeckTitle}
                 </Heading>
                 {data.description && (
                   <Text color={secondaryColor} fontSize={{ base: "sm", md: "md" }}>
@@ -546,7 +607,10 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             <HStack spacing={3}>
               <Icon as={IconFlame} boxSize={5} color="orange.400" flexShrink={0} />
               <Text fontSize="sm" color={secondaryColor}>
-                Total cards: <b>{data.terms.length}</b>
+                Total cards: <b>{totalCardsCount}</b>
+                {subdecks.length > 0 && totalCardsCount !== data.terms.length && (
+                  <> ({data.terms.length} directly in this deck)</>
+                )}
                 {queueQuery.data?.dailyStats && (
                   <>
                     {" • "}Today:{" "}
@@ -583,11 +647,26 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           </HStack>
         </Card>
 
+        {/* Subdecks */}
+        {subdecks.length > 0 && (
+          <Stack spacing={3}>
+            <HStack justify="space-between" align="center">
+              <Heading size="md" fontFamily={outfit.style.fontFamily}>
+                Subdecks ({subdecks.length})
+              </Heading>
+              <Text fontSize="xs" color={secondaryColor}>
+                Clicking &ldquo;Study Now&rdquo; above studies all subdecks together
+              </Text>
+            </HStack>
+            <AnkiDeckTree nodes={subdecks} isOwner={isOwner} />
+          </Stack>
+        )}
+
         {/* Card Explorer */}
         <Stack spacing={4} pt={2}>
           <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
             <Heading size="md" fontFamily={outfit.style.fontFamily}>
-              Cards in Deck ({data.terms.length})
+              Cards in This Deck ({data.terms.length})
             </Heading>
             <InputGroup maxW={{ base: "full", sm: "320px" }} size="sm">
               <InputLeftElement pointerEvents="none">
@@ -618,8 +697,18 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             >
               <Stack spacing={3} align="center">
                 <Text fontWeight={700}>
-                  {searchQuery ? "No matching cards found" : "No cards in this deck yet"}
+                  {searchQuery
+                    ? "No matching cards found"
+                    : subdecks.length > 0
+                      ? "No cards directly in this parent deck"
+                      : "No cards in this deck yet"}
                 </Text>
+                {!searchQuery && subdecks.length > 0 && (
+                  <Text fontSize="sm" color={secondaryColor}>
+                    All cards are inside the subdecks above. Click Study Now to
+                    study them together.
+                  </Text>
+                )}
                 {isOwner && !searchQuery && (
                   <Button
                     size="sm"
@@ -855,6 +944,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           reviewsStudiedToday={
             queueQuery.data?.dailyStats?.reviewsStudiedToday ?? 0
           }
+          hasSubdecks={subdecks.length > 0}
         />
       )}
 
@@ -926,8 +1016,9 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         heading="Delete this Anki deck?"
         body={
           <Text>
-            All cards and spaced-repetition progress for this deck will be
-            permanently removed.
+            {subdecks.length > 0
+              ? `This will permanently delete "${shortDeckTitle}" along with all ${subdecks.length} subdeck(s), their cards, and spaced-repetition progress.`
+              : "All cards and spaced-repetition progress for this deck will be permanently removed."}
           </Text>
         }
         actionText="Delete Deck"

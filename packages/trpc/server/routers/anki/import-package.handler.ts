@@ -4,7 +4,13 @@ import path from "path";
 import JSZip from "jszip";
 import * as fzstd from "fzstd";
 
-import { parseAnkiPackage } from "@pno/lib/src/anki/parser";
+import {
+  compareDeckNames,
+  disambiguateImportedDeckTitles,
+  getAncestorDeckNames,
+  normalizeDeckName,
+} from "@pno/lib/src/anki/deck-tree";
+import { parseAnkiPackage, type ParsedDeck } from "@pno/lib/src/anki/parser";
 import {
   mapAnkiCardToSchedule,
   mapAnkiRevlogToRecord,
@@ -23,6 +29,7 @@ import { TRPCError } from "@trpc/server";
 
 import type { NonNullableUserContext } from "../../lib/types";
 import type { TImportPackageSchema } from "./import-package.schema";
+import { isAnkiStudySet } from "./subtree";
 
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
 
@@ -205,42 +212,74 @@ export async function importAnkiBuffer(
     });
   }
 
+  // Normalize deck titles with "::" and ensure every ancestor deck exists
+  const parsedByNormTitle = new Map<string, ParsedDeck>();
+  for (const d of parsed.decks) {
+    const norm = normalizeDeckName(d.name) || d.name.trim() || "Anki Deck";
+    if (!parsedByNormTitle.has(norm)) {
+      parsedByNormTitle.set(norm, { ...d, name: norm, cards: [...d.cards] });
+    } else {
+      parsedByNormTitle.get(norm)!.cards.push(...d.cards);
+    }
+  }
+
+  const decksToEnsure = new Map<string, ParsedDeck>();
+  for (const d of nonEmptyDecks) {
+    const norm = normalizeDeckName(d.name) || d.name.trim() || "Anki Deck";
+    const entry = parsedByNormTitle.get(norm) ?? { ...d, name: norm };
+    decksToEnsure.set(norm, entry);
+
+    for (const ancestorTitle of getAncestorDeckNames(norm)) {
+      if (!decksToEnsure.has(ancestorTitle)) {
+        const parsedAncestor = parsedByNormTitle.get(ancestorTitle);
+        decksToEnsure.set(
+          ancestorTitle,
+          parsedAncestor ?? {
+            id: `ancestor:${ancestorTitle}`,
+            name: ancestorTitle,
+            template: entry.template,
+            cards: [],
+          },
+        );
+      }
+    }
+  }
+
+  const orderedDecks = Array.from(decksToEnsure.values()).sort((a, b) => {
+    const depthDiff = a.name.split("::").length - b.name.split("::").length;
+    if (depthDiff !== 0) return depthDiff;
+    return compareDeckNames(a.name, b.name);
+  });
+
+  // Disambiguate colliding root deck names so re-importing never merges into or deletes another import's subdecks
+  const existingUserSets = await ctx.prisma.studySet.findMany({
+    where: { userId, created: true },
+    select: { id: true, title: true, tags: true, description: true },
+  });
+  const existingAnkiTitles = existingUserSets
+    .filter(isAnkiStudySet)
+    .map((s) => s.title);
+  const titleRemap = disambiguateImportedDeckTitles(
+    orderedDecks.map((d) => d.name),
+    existingAnkiTitles,
+  );
+  for (const deck of orderedDecks) {
+    deck.name = titleRemap.get(deck.name) ?? deck.name;
+  }
+
+  const existingAncestorByTitle = new Map<string, string>();
+
   const now = new Date();
   const revlogSummaryByCard = importProgress
     ? summarizeRevlogsByCard(parsed.revlogs)
     : new Map();
 
-  let folderId: string | undefined = undefined;
   const createdStudySetIds: string[] = [];
 
   try {
-    const sampleDeck = parsed.decks[0];
-    const rootName =
-      sampleDeck?.parentName ||
-      (parsed.decks.length > 1 && sampleDeck
-        ? sampleDeck.name.split(" ")[0]
-        : undefined);
-
-    if (nonEmptyDecks.length > 1 && rootName) {
-      const folder = await ctx.prisma.folder.create({
-        data: {
-          title: rootName.slice(0, 255),
-          description: "Anki Deck Collection",
-          userId,
-        },
-      });
-      folderId = folder.id;
-      await ctx.prisma.container.create({
-        data: {
-          userId,
-          entityId: folder.id,
-          type: "Folder",
-          viewedAt: now,
-        },
-      });
-    }
-
     let firstSetId = "";
+    let rootDeckId = "";
+    let rootDeckTitle = "";
     let totalTerms = 0;
     let schedulesImported = 0;
     let revlogsImported = 0;
@@ -248,17 +287,32 @@ export async function importAnkiBuffer(
 
     const resolvedMediaPrefix = mediaBase ?? "/api/anki/media";
 
-    for (const deck of nonEmptyDecks) {
-      if (!deck.cards.length && nonEmptyDecks.length > 1) continue;
+    for (const deck of orderedDecks) {
+      const cleanTitle = deck.name.slice(0, 255);
+      const existingEmptyId =
+        deck.cards.length === 0
+          ? existingAncestorByTitle.get(deck.name)
+          : undefined;
 
-      const cleanTitle = deck.name.replace(/::/g, " - ").slice(0, 255);
+      if (existingEmptyId) {
+        if (!rootDeckId) {
+          rootDeckId = existingEmptyId;
+          rootDeckTitle = cleanTitle;
+        }
+        if (!firstSetId) firstSetId = existingEmptyId;
+        continue;
+      }
+
       const studySet = await ctx.prisma.studySet.create({
         data: {
           title: cleanTitle,
-          description: `Imported from Anki (${deck.cards.length} cards)`.slice(
-            0,
-            2000,
-          ),
+          description:
+            deck.cards.length > 0
+              ? `Imported from Anki (${deck.cards.length} cards)`.slice(
+                  0,
+                  2000,
+                )
+              : "Imported from Anki",
           userId,
           created: true,
           tags: ["anki"],
@@ -286,14 +340,13 @@ export async function importAnkiBuffer(
       });
 
       if (!firstSetId) firstSetId = studySet.id;
+      if (!rootDeckId) {
+        rootDeckId = studySet.id;
+        rootDeckTitle = cleanTitle;
+      }
 
-      if (folderId) {
-        await ctx.prisma.studySetsOnFolders.create({
-          data: {
-            studySetId: studySet.id,
-            folderId,
-          },
-        });
+      if (deck.cards.length === 0) {
+        continue;
       }
 
       // Insert terms in batches of 400 with controlled concurrency (avoids 60s interactive tx timeouts & MySQL placeholder limits)
@@ -469,11 +522,11 @@ export async function importAnkiBuffer(
     }
 
     return {
-      createdSetId: firstSetId,
-      folderId,
-      title: parsed.decks[0]?.name || "Anki Deck",
+      createdSetId: rootDeckId || firstSetId,
+      folderId: undefined as string | undefined,
+      title: rootDeckTitle || orderedDecks[0]?.name || "Anki Deck",
       termsCount: totalTerms,
-      decksCount: parsed.decks.length,
+      decksCount: orderedDecks.length,
       schedulesImported,
       revlogsImported,
     };
@@ -488,14 +541,6 @@ export async function importAnkiBuffer(
         .deleteMany({
           where: { entityId: { in: createdStudySetIds }, userId },
         })
-        .catch(() => {});
-    }
-    if (folderId) {
-      await ctx.prisma.folder
-        .deleteMany({ where: { id: folderId, userId } })
-        .catch(() => {});
-      await ctx.prisma.container
-        .deleteMany({ where: { entityId: folderId, userId } })
         .catch(() => {});
     }
     throw err;

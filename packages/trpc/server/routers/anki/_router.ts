@@ -13,16 +13,20 @@ import {
 } from "./card-mutations.schema";
 import {
   createDeckHandler,
+  deleteDeckHandler,
   updateDeckHandler,
   updateDeckOptionsHandler,
   updateTemplateHandler,
 } from "./deck-mutations.handler";
 import {
   ZCreateAnkiDeckSchema,
+  ZDeleteAnkiDeckSchema,
   ZUpdateAnkiDeckOptionsSchema,
   ZUpdateAnkiDeckSchema,
   ZUpdateAnkiTemplateSchema,
 } from "./deck-mutations.schema";
+import { getDeckTreeHandler } from "./get-deck-tree.handler";
+import { ZGetDeckTreeSchema } from "./get-deck-tree.schema";
 import { getReviewQueueHandler } from "./get-review-queue.handler";
 import { ZGetReviewQueueSchema } from "./get-review-queue.schema";
 import { getStatsHandler } from "./get-stats.handler";
@@ -37,6 +41,12 @@ import { submitReviewHandler } from "./submit-review.handler";
 import { ZSubmitReviewSchema } from "./submit-review.schema";
 
 export const ankiRouter = createTRPCRouter({
+  getDeckTree: protectedProcedure
+    .input(ZGetDeckTreeSchema)
+    .query(async ({ ctx, input }) => {
+      return getDeckTreeHandler({ ctx, input });
+    }),
+
   getReviewQueue: protectedProcedure
     .input(ZGetReviewQueueSchema)
     .query(async ({ ctx, input }) => {
@@ -95,6 +105,12 @@ export const ankiRouter = createTRPCRouter({
     .input(ZUpdateAnkiDeckOptionsSchema)
     .mutation(async ({ ctx, input }) => {
       return updateDeckOptionsHandler({ ctx, input });
+    }),
+
+  deleteDeck: protectedProcedure
+    .input(ZDeleteAnkiDeckSchema)
+    .mutation(async ({ ctx, input }) => {
+      return deleteDeckHandler({ ctx, input });
     }),
 
   setCardSuspended: protectedProcedure

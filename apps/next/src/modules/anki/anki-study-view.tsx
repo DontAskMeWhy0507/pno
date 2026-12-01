@@ -64,6 +64,8 @@ export interface AnkiStudyViewProps {
 
 interface SessionCard {
   termId: string;
+  studySetId?: string;
+  deckName?: string;
   word: string;
   definition: string;
   wordRichText?: unknown;
@@ -312,8 +314,17 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   useEffect(() => {
     if (isFinished && reviewStepCount > 0) {
       void utils.anki.getReviewQueue.invalidate({ studySetId });
+      void utils.anki.getDeckTree.invalidate();
+      void utils.recent.get.invalidate();
     }
-  }, [isFinished, reviewStepCount, studySetId, utils.anki.getReviewQueue]);
+  }, [
+    isFinished,
+    reviewStepCount,
+    studySetId,
+    utils.anki.getReviewQueue,
+    utils.anki.getDeckTree,
+    utils.recent.get,
+  ]);
 
   const handleShowAnswer = useCallback(() => {
     setIsAnswerShown(true);
@@ -334,7 +345,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       );
 
       submitReviewMutation.mutate({
-        studySetId,
+        studySetId: ratedCard.studySetId ?? studySetId,
         termId: ratedCard.termId,
         rating,
         takenMillis,
@@ -454,6 +465,20 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     handleShowAnswer,
     handleRate,
   ]);
+
+  const activeCardTemplate = useMemo(() => {
+    const rawTmpl =
+      (currentCard?.studySetId &&
+        queueQuery.data?.templatesByDeckId?.[currentCard.studySetId]) ??
+      deckInfo?.ankiTemplate;
+    return parseAnkiDeckTemplate(rawTmpl);
+  }, [
+    currentCard?.studySetId,
+    queueQuery.data?.templatesByDeckId,
+    deckInfo?.ankiTemplate,
+  ]);
+
+  const cardStudySetId = currentCard?.studySetId ?? studySetId;
 
   const secondaryText = useColorModeValue("gray.600", "gray.400");
   const stickyBg = useColorModeValue(
@@ -630,19 +655,37 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         flexWrap="wrap"
         gap={2}
       >
-        <Button
-          size="sm"
-          variant="ghost"
-          leftIcon={<IconArrowLeft size={16} />}
-          onClick={() => router.push(`/${studySetId}`)}
-        >
-          <Box as="span" display={{ base: "none", sm: "inline" }}>
-            Back to Deck
-          </Box>
-          <Box as="span" display={{ base: "inline", sm: "none" }}>
-            Deck
-          </Box>
-        </Button>
+        <HStack spacing={2} minW={0}>
+          <Button
+            size="sm"
+            variant="ghost"
+            leftIcon={<IconArrowLeft size={16} />}
+            onClick={() => router.push(`/${studySetId}`)}
+          >
+            <Box as="span" display={{ base: "none", sm: "inline" }}>
+              Back to Deck
+            </Box>
+            <Box as="span" display={{ base: "inline", sm: "none" }}>
+              Deck
+            </Box>
+          </Button>
+          {currentCard?.studySetId &&
+            currentCard.studySetId !== studySetId &&
+            currentCard.deckName && (
+              <Badge
+                colorScheme="purple"
+                variant="subtle"
+                px={2}
+                py={0.5}
+                rounded="md"
+                fontSize="xs"
+                maxW="180px"
+                noOfLines={1}
+              >
+                {currentCard.deckName}
+              </Badge>
+            )}
+        </HStack>
 
         {/* Anki Review Counters + Replay/Edit */}
         <HStack spacing={{ base: 1.5, sm: 2.5 }}>
@@ -758,7 +801,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             frontHtml={currentCard.word}
             backHtml={currentCard.definition}
             assetUrl={currentCard.assetUrl}
-            customCss={deckTemplate?.css}
+            customCss={activeCardTemplate?.css}
             replaySignal={replaySignal}
             disableAutoPlay={deckOptions.disableAutoplay}
             isAnswerShown={isAnswerShown}
@@ -810,8 +853,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         <AnkiCardEditorModal
           isOpen={editModalOpen}
           onClose={() => setEditModalOpen(false)}
-          studySetId={studySetId}
-          deckTemplate={deckTemplate}
+          studySetId={cardStudySetId}
+          deckTemplate={activeCardTemplate}
           card={{
             termId: currentCard.termId,
             word: currentCard.word,
@@ -859,6 +902,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           reviewsStudiedToday={
             queueQuery.data?.dailyStats?.reviewsStudiedToday ?? 0
           }
+          hasSubdecks={Boolean(queueQuery.data?.subdecks?.length)}
         />
       )}
 

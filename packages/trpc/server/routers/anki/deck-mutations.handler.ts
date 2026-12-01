@@ -1,6 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 
+import { env } from "@pno/env/server";
+import { deleteStudySetAssets } from "@pno/images/server";
+import {
+  deleteAnkiImportPrefix,
+  extractAnkiImportIdsFromTexts,
+} from "@pno/images/server/media-storage";
+import { normalizeDeckName } from "@pno/lib/src/anki/deck-tree";
 import {
   getAnkiPreset,
   parseAnkiCardFields,
@@ -19,10 +26,16 @@ import {
 import type { NonNullableUserContext } from "../../lib/types";
 import type {
   TCreateAnkiDeckSchema,
+  TDeleteAnkiDeckSchema,
   TUpdateAnkiDeckOptionsSchema,
   TUpdateAnkiDeckSchema,
   TUpdateAnkiTemplateSchema,
 } from "./deck-mutations.schema";
+import {
+  ensureAncestorDecks,
+  getAnkiDeckSubtree,
+  isAnkiStudySet,
+} from "./subtree";
 
 export function safeTruncateHtml(str: string, maxLen = 32000): string {
   if (!str || str.length <= maxLen) return str;
@@ -76,11 +89,37 @@ export const createDeckHandler = async ({
       ? input.presetId
       : "vocab_pro";
   const resolvedTemplate = input.template ?? getAnkiPreset(presetKey);
+  const normalizedTitle = (
+    normalizeDeckName(input.title) || input.title.trim()
+  ).slice(0, 255);
+
+  const existingDecks = await ctx.prisma.studySet.findMany({
+    where: { userId, created: true },
+    select: { id: true, title: true, tags: true, description: true },
+  });
+  const conflict = existingDecks.find(
+    (d) =>
+      isAnkiStudySet(d) &&
+      (normalizeDeckName(d.title) || d.title.trim()) === normalizedTitle,
+  );
+  if (conflict) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: `Deck "${normalizedTitle}" already exists.`,
+    });
+  }
+
+  await ensureAncestorDecks(
+    ctx.prisma,
+    userId,
+    normalizedTitle,
+    resolvedTemplate as unknown as Prisma.InputJsonValue,
+  );
 
   return await ctx.prisma.$transaction(async (tx) => {
     const studySet = await tx.studySet.create({
       data: {
-        title: input.title,
+        title: normalizedTitle,
         description: input.description ?? "",
         userId,
         created: true,
@@ -113,12 +152,59 @@ export const updateDeckHandler = async ({
   ctx: NonNullableUserContext;
   input: TUpdateAnkiDeckSchema;
 }) => {
-  await assertDeckOwner(ctx, input.studySetId);
+  const existing = await assertDeckOwner(ctx, input.studySetId);
+  const prevNorm = normalizeDeckName(existing.title) || existing.title.trim();
+  const nextTitle = (
+    normalizeDeckName(input.title) || input.title.trim()
+  ).slice(0, 255);
+
+  if (nextTitle !== prevNorm) {
+    const subtree = await getAnkiDeckSubtree(ctx.prisma, existing);
+    const subtreeIds = new Set(subtree.map((d) => d.id));
+    const otherDecks = await ctx.prisma.studySet.findMany({
+      where: {
+        userId: existing.userId,
+        created: true,
+        id: { notIn: Array.from(subtreeIds) },
+      },
+      select: { id: true, title: true, tags: true, description: true },
+    });
+    const renameConflict = otherDecks.find((d) => {
+      if (!isAnkiStudySet(d)) return false;
+      const dNorm = normalizeDeckName(d.title) || d.title.trim();
+      return dNorm === nextTitle || dNorm.startsWith(`${nextTitle}::`);
+    });
+    if (renameConflict) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: `Deck "${nextTitle}" already exists.`,
+      });
+    }
+
+    await ensureAncestorDecks(
+      ctx.prisma,
+      existing.userId,
+      nextTitle,
+      existing.ankiTemplate as Prisma.InputJsonValue | null,
+    );
+
+    const descendants = subtree.filter((d) => d.id !== existing.id);
+    for (const child of descendants) {
+      const childNorm = normalizeDeckName(child.title) || child.title.trim();
+      if (childNorm.startsWith(`${prevNorm}::`)) {
+        const suffix = childNorm.slice(prevNorm.length);
+        await ctx.prisma.studySet.update({
+          where: { id: child.id },
+          data: { title: `${nextTitle}${suffix}`.slice(0, 255) },
+        });
+      }
+    }
+  }
 
   return await ctx.prisma.studySet.update({
     where: { id: input.studySetId },
     data: {
-      title: input.title,
+      title: nextTitle,
       description: input.description,
     },
     select: {
@@ -276,7 +362,103 @@ export const updateDeckOptionsHandler = async ({
     },
   });
 
+  if (input.applyToSubdecks) {
+    const subtree = await getAnkiDeckSubtree(ctx.prisma, studySet);
+    const descendants = subtree.filter((d) => d.id !== studySet.id);
+    for (const child of descendants) {
+      const childBase =
+        parseAnkiDeckTemplate(child.ankiTemplate) ?? getAnkiPreset("vocab_pro");
+      const childNextTemplate = {
+        ...childBase,
+        options: nextOptions,
+      };
+      await ctx.prisma.studySet.update({
+        where: { id: child.id },
+        data: {
+          ankiTemplate: childNextTemplate as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+  }
+
   return {
     options: nextOptions,
+  };
+};
+
+export const deleteDeckHandler = async ({
+  ctx,
+  input,
+}: {
+  ctx: NonNullableUserContext;
+  input: TDeleteAnkiDeckSchema;
+}) => {
+  const studySet = await assertDeckOwner(ctx, input.studySetId);
+  const subtree = await getAnkiDeckSubtree(ctx.prisma, studySet);
+  const ids = subtree.map((d) => d.id);
+
+  const termsToDelete =
+    ids.length > 0
+      ? await ctx.prisma.term.findMany({
+          where: { studySetId: { in: ids } },
+          select: { word: true, definition: true, assetUrl: true },
+        })
+      : [];
+  const candidateImportIds = extractAnkiImportIdsFromTexts(
+    termsToDelete.flatMap((t) => [t.word, t.definition, t.assetUrl]),
+  );
+
+  if (env.ASSETS_BUCKET_URL && ids.length > 0) {
+    const termsWithCdnAsset = await ctx.prisma.term.findMany({
+      where: {
+        studySetId: { in: ids },
+        assetUrl: { startsWith: env.ASSETS_BUCKET_URL },
+      },
+      select: { studySetId: true },
+      distinct: ["studySetId"],
+    });
+
+    for (const row of termsWithCdnAsset) {
+      await deleteStudySetAssets(row.studySetId).catch((err) => {
+        console.error("deleteStudySetAssets failed:", err);
+      });
+    }
+  }
+
+  await ctx.prisma.container.deleteMany({
+    where: {
+      entityId: { in: ids },
+      userId: ctx.session.user.id,
+    },
+  });
+
+  await ctx.prisma.studySet.deleteMany({
+    where: {
+      id: { in: ids },
+      userId: ctx.session.user.id,
+    },
+  });
+
+  for (const importId of candidateImportIds) {
+    const stillReferenced = await ctx.prisma.term.findFirst({
+      where: {
+        OR: [
+          { word: { contains: importId } },
+          { definition: { contains: importId } },
+          { assetUrl: { contains: importId } },
+        ],
+      },
+      select: { id: true },
+    });
+    if (!stillReferenced) {
+      await deleteAnkiImportPrefix(importId).catch((err) => {
+        console.error(`deleteAnkiImportPrefix(${importId}) failed:`, err);
+      });
+    }
+  }
+
+  return {
+    deletedCount: ids.length,
+    deletedIds: ids,
   };
 };

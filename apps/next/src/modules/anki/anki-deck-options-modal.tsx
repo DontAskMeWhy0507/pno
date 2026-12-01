@@ -60,6 +60,7 @@ export interface AnkiDeckOptionsModalProps {
   dayKey?: string;
   newStudiedToday?: number;
   reviewsStudiedToday?: number;
+  hasSubdecks?: boolean;
 }
 
 export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
@@ -70,6 +71,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
   dayKey,
   newStudiedToday = 0,
   reviewsStudiedToday = 0,
+  hasSubdecks = false,
 }) => {
   const toast = useToast();
   const utils = api.useUtils();
@@ -125,6 +127,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
     onSuccess: async () => {
       await Promise.all([
         utils.studySets.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
         utils.anki.getReviewQueue.invalidate({ studySetId }),
         utils.anki.getStats.invalidate({ studySetId }),
       ]);
@@ -145,7 +148,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
     },
   });
 
-  const handleSave = () => {
+  const handleSave = (applyToSubdecks = false) => {
     const parsedLearn = parseStepsString(learnStepsText);
     const parsedRelearn = parseStepsString(relearnStepsText);
     if (parsedLearn.length === 0) {
@@ -195,6 +198,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
       studySetId,
       timezoneOffsetMinutes: new Date().getTimezoneOffset(),
       todayOnly,
+      applyToSubdecks,
       options: {
         newCardsPerDay: form.newCardsPerDay,
         maxReviewsPerDay: form.maxReviewsPerDay,
@@ -925,7 +929,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
         </ModalBody>
 
         <Divider />
-        <ModalFooter justifyContent="space-between">
+        <ModalFooter justifyContent="space-between" flexWrap="wrap" gap={2}>
           <Button
             variant="ghost"
             colorScheme="red"
@@ -935,13 +939,23 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
           >
             Reset Defaults
           </Button>
-          <HStack spacing={3}>
+          <HStack spacing={2} flexWrap="wrap">
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
+            {hasSubdecks && (
+              <Button
+                variant="outline"
+                colorScheme="orange"
+                onClick={() => handleSave(true)}
+                isLoading={updateOptionsMutation.isLoading}
+              >
+                Save to All Subdecks
+              </Button>
+            )}
             <Button
               colorScheme="orange"
-              onClick={handleSave}
+              onClick={() => handleSave(false)}
               isLoading={updateOptionsMutation.isLoading}
             >
               Save Options

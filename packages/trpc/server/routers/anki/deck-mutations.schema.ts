@@ -74,6 +74,11 @@ export const ZUpdateAnkiDeckOptionsSchema = z.object({
     .optional(),
   timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
   resetToDefaults: z.boolean().default(false),
+  applyToSubdecks: z.boolean().optional().default(false),
+});
+
+export const ZDeleteAnkiDeckSchema = z.object({
+  studySetId: z.string().min(1),
 });
 
 export type TCreateAnkiDeckSchema = z.infer<typeof ZCreateAnkiDeckSchema>;
@@ -84,3 +89,4 @@ export type TUpdateAnkiTemplateSchema = z.infer<
 export type TUpdateAnkiDeckOptionsSchema = z.infer<
   typeof ZUpdateAnkiDeckOptionsSchema
 >;
+export type TDeleteAnkiDeckSchema = z.infer<typeof ZDeleteAnkiDeckSchema>;

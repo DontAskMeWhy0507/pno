@@ -9,6 +9,7 @@ import {
 import type { NonNullableUserContext } from "../../lib/types";
 import { assertStudySetReadable } from "./access";
 import type { TGetAnkiStatsSchema } from "./get-stats.schema";
+import { getAnkiDeckSubtree } from "./subtree";
 
 export const getStatsHandler = async ({
   ctx,
@@ -22,21 +23,27 @@ export const getStatsHandler = async ({
 
   await assertStudySetReadable(ctx, input.studySetId);
 
-  const [studySet, terms, schedules, revlogs] = await Promise.all([
-    ctx.prisma.studySet.findUnique({
-      where: { id: input.studySetId },
-      select: { id: true, title: true, ankiTemplate: true },
-    }),
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: input.studySetId },
+    select: { id: true, title: true, userId: true, ankiTemplate: true },
+  });
+
+  const subtreeDeckIds =
+    studySet && studySet.userId === userId
+      ? (await getAnkiDeckSubtree(ctx.prisma, studySet)).map((d) => d.id)
+      : [input.studySetId];
+
+  const [terms, schedules, revlogs] = await Promise.all([
     ctx.prisma.term.findMany({
-      where: { studySetId: input.studySetId, ephemeral: false },
+      where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
       orderBy: { rank: "asc" },
       select: { id: true, word: true, rank: true },
     }),
     ctx.prisma.ankiCardSchedule.findMany({
-      where: { userId, studySetId: input.studySetId },
+      where: { userId, studySetId: { in: subtreeDeckIds } },
     }),
     ctx.prisma.ankiReviewLog.findMany({
-      where: { userId, studySetId: input.studySetId },
+      where: { userId, studySetId: { in: subtreeDeckIds } },
       orderBy: { reviewedAt: "asc" },
       select: {
         termId: true,

@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 import { ANKI_DECK_PRESETS, type AnkiPresetDefinition } from "@pno/lib/src/anki/presets";
 import { outfit } from "@pno/lib/chakra-theme";
@@ -10,6 +10,7 @@ import {
   Box,
   Button,
   FormControl,
+  FormHelperText,
   FormLabel,
   HStack,
   Input,
@@ -33,21 +34,31 @@ import { IconCheck, IconSparkles } from "@tabler/icons-react";
 export interface AnkiCreateDeckModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTitle?: string;
+  skipRedirect?: boolean;
 }
 
 export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
   isOpen,
   onClose,
+  initialTitle = "",
+  skipRedirect = false,
 }) => {
   const router = useRouter();
   const toast = useToast();
   const utils = api.useUtils();
 
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState("");
   const [selectedPreset, setSelectedPreset] = useState<
     "vocab_pro" | "basic" | "cloze"
   >("vocab_pro");
+
+  useEffect(() => {
+    if (isOpen) {
+      setTitle(initialTitle);
+    }
+  }, [isOpen, initialTitle]);
 
   const cardBg = useColorModeValue("gray.50", "gray.800");
   const selectedBg = useColorModeValue("blue.50", "rgba(49, 130, 206, 0.16)");
@@ -56,7 +67,10 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
 
   const createDeckMutation = api.anki.createDeck.useMutation({
     onSuccess: async (created) => {
-      await utils.recent.get.invalidate();
+      await Promise.all([
+        utils.recent.get.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
+      ]);
       setTitle("");
       setDescription("");
       onClose();
@@ -66,7 +80,9 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
         status: "success",
         duration: 2500,
       });
-      await router.push(`/${created.id}`);
+      if (!skipRedirect) {
+        await router.push(`/${created.id}`);
+      }
     },
     onError: (err) => {
       toast({
@@ -119,10 +135,14 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
                 <Input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. 4000 Essential English Words - Unit 1"
+                  placeholder="e.g. 4000 Essential English Words::Unit 1"
                   autoFocus
                   fontSize="md"
                 />
+                <FormHelperText fontSize="xs">
+                  Use <code>::</code> to nest subdecks (e.g.{" "}
+                  <code>Parent::Child</code>).
+                </FormHelperText>
               </FormControl>
 
               <FormControl>

@@ -54,7 +54,7 @@ export interface SingleMediaUploadResult {
 }
 
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\x00-\x1f]/g;
-const QUOTA_CACHE_TTL_MS = 5 * 60 * 1000;
+const QUOTA_CACHE_TTL_MS = 10 * 60 * 1000;
 const S3_CONCURRENCY = 16;
 const GH_BLOB_CONCURRENCY = 16;
 
@@ -252,6 +252,7 @@ async function getBucketUsage(
   let totalBytes = 0;
   let objectCount = 0;
   let continuationToken: string | undefined;
+  const scanStart = Date.now();
 
   // Paginate until complete or hard cap already reached (stops early on large buckets)
   for (let page = 0; page < 100; page++) {
@@ -270,6 +271,15 @@ async function getBucketUsage(
     }
 
     if (totalBytes >= cfg.maxBytes || objectCount >= cfg.maxObjects) {
+      break;
+    }
+
+    if (
+      page >= 2 &&
+      Date.now() - scanStart > 3000 &&
+      totalBytes < cfg.maxBytes * 0.8 &&
+      objectCount < cfg.maxObjects * 0.8
+    ) {
       break;
     }
 
@@ -1009,6 +1019,8 @@ export async function deleteTempSpeedTestPrefix(
 }
 
 export const PACK_IMPORT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,40}$/;
+const ANKI_IMPORT_ID_URL_PATTERN =
+  /\/(?:m|pack-media|anki\/imports)\/([a-zA-Z0-9_-]{1,40})(?:\/|["'\s<>?]|$)/g;
 const PACK_MANIFEST_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHED_MANIFESTS = 25;
 
@@ -1016,6 +1028,86 @@ const packManifestCache = new Map<
   string,
   { manifest: PackIndexManifest; fetchedAt: number }
 >();
+
+export function extractAnkiImportIdsFromTexts(
+  texts: Array<string | null | undefined>,
+): string[] {
+  const found = new Set<string>();
+  for (const text of texts) {
+    if (!text) continue;
+    ANKI_IMPORT_ID_URL_PATTERN.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = ANKI_IMPORT_ID_URL_PATTERN.exec(text)) !== null) {
+      const id = match[1];
+      if (id && PACK_IMPORT_ID_PATTERN.test(id)) {
+        found.add(id);
+      }
+    }
+  }
+  return Array.from(found);
+}
+
+export async function deleteAnkiImportPrefix(
+  importId: string,
+): Promise<{ deletedCount: number; deletedBytes: number }> {
+  if (!PACK_IMPORT_ID_PATTERN.test(importId)) {
+    throw new Error("Invalid Anki import ID.");
+  }
+  const cfg = getMediaS3Config();
+  if (!cfg) {
+    return { deletedCount: 0, deletedBytes: 0 };
+  }
+
+  packManifestCache.delete(`${cfg.bucket}|${importId}`);
+  const client = getS3Client(cfg);
+  const prefix = `anki/imports/${importId}/`;
+  let deletedCount = 0;
+  let deletedBytes = 0;
+  let continuationToken: string | undefined;
+
+  do {
+    const listRes = await client.send(
+      new ListObjectsV2Command({
+        Bucket: cfg.bucket,
+        Prefix: prefix,
+        ContinuationToken: continuationToken,
+        MaxKeys: 1000,
+      }),
+    );
+
+    const items = (listRes.Contents ?? []).filter(
+      (item): item is { Key: string; Size?: number } => Boolean(item.Key),
+    );
+
+    if (items.length > 0) {
+      await client.send(
+        new DeleteObjectsCommand({
+          Bucket: cfg.bucket,
+          Delete: {
+            Objects: items.map((item) => ({ Key: item.Key })),
+            Quiet: true,
+          },
+        }),
+      );
+      deletedCount += items.length;
+      for (const item of items) {
+        deletedBytes += Number(item.Size ?? 0);
+      }
+    }
+
+    continuationToken = listRes.IsTruncated
+      ? listRes.NextContinuationToken
+      : undefined;
+  } while (continuationToken);
+
+  const cacheKey = `${cfg.endpoint}|${cfg.bucket}`;
+  if (cachedS3Usage && cachedS3Usage.key === cacheKey && deletedCount > 0) {
+    cachedS3Usage.totalBytes = Math.max(0, cachedS3Usage.totalBytes - deletedBytes);
+    cachedS3Usage.objectCount = Math.max(0, cachedS3Usage.objectCount - deletedCount);
+  }
+
+  return { deletedCount, deletedBytes };
+}
 
 export type PresignedPackUploadPlanResult =
   | {

@@ -79,6 +79,7 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
       await Promise.all([
         utils.anki.getStats.invalidate({ studySetId }),
         utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.getDeckTree.invalidate(),
       ]);
       toast({ title: "Card unsuspended", status: "success", duration: 1800 });
     },
