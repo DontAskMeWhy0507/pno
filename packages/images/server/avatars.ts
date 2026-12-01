@@ -1,3 +1,5 @@
+import "@pno/lib/src/node-buffer-shim";
+
 import { DeleteObjectsCommand, ListObjectsCommand } from "@aws-sdk/client-s3";
 import jwt from "jsonwebtoken";
 

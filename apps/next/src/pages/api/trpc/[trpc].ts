@@ -1,3 +1,4 @@
+import "@pno/lib/src/node-buffer-shim";
 import { Handlers } from "@highlight-run/node";
 import { withAxiom } from "next-axiom";
 

@@ -2,6 +2,9 @@
   "name": "@pno/next",
   "version": "1.4.0",
   "private": true,
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "build": "prisma generate --schema=../../packages/prisma/schema.prisma && next build",
     "dev": "next dev",

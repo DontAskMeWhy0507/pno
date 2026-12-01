@@ -1,3 +1,5 @@
+import "@pno/lib/src/node-buffer-shim";
+
 import {
   DeleteObjectsCommand,
   HeadObjectCommand,

@@ -1,3 +1,4 @@
+import "@pno/lib/src/node-buffer-shim";
 import { env } from "@pno/env/client";
 
 export async function register() {
