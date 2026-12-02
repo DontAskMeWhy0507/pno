@@ -607,9 +607,25 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             <HStack spacing={3}>
               <Icon as={IconFlame} boxSize={5} color="orange.400" flexShrink={0} />
               <Text fontSize="sm" color={secondaryColor}>
-                Total cards: <b>{totalCardsCount}</b>
-                {subdecks.length > 0 && totalCardsCount !== data.terms.length && (
-                  <> ({data.terms.length} directly in this deck)</>
+                Total cards:{" "}
+                {queueQuery.isLoading ? (
+                  <Spinner size="xs" mx={1} />
+                ) : (
+                  <>
+                    <b>{totalCardsCount.toLocaleString()}</b>
+                    {subdecks.length > 0 &&
+                      totalCardsCount !== data.terms.length && (
+                        <>
+                          {" "}
+                          ({data.terms.length.toLocaleString()} directly in this
+                          deck ·{" "}
+                          {(
+                            totalCardsCount - data.terms.length
+                          ).toLocaleString()}{" "}
+                          in {subdecks.length} subdecks)
+                        </>
+                      )}
+                  </>
                 )}
                 {queueQuery.data?.dailyStats && (
                   <>
@@ -648,6 +664,12 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         </Card>
 
         {/* Subdecks */}
+        {queueQuery.isLoading && subdecks.length === 0 && (
+          <HStack spacing={2} color={secondaryColor} fontSize="sm">
+            <Spinner size="xs" />
+            <Text>Loading subdecks &amp; due counts...</Text>
+          </HStack>
+        )}
         {subdecks.length > 0 && (
           <Stack spacing={3}>
             <HStack justify="space-between" align="center">
@@ -664,26 +686,39 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
 
         {/* Card Explorer */}
         <Stack spacing={4} pt={2}>
-          <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
-            <Heading size="md" fontFamily={outfit.style.fontFamily}>
-              Cards in This Deck ({data.terms.length})
-            </Heading>
-            <InputGroup maxW={{ base: "full", sm: "320px" }} size="sm">
-              <InputLeftElement pointerEvents="none">
-                <Icon as={IconSearch} color="gray.400" />
-              </InputLeftElement>
-              <Input
-                placeholder="Search cards..."
-                rounded="lg"
-                fontSize="sm"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setDisplayCount(20);
-                }}
-              />
-            </InputGroup>
-          </HStack>
+          <Stack spacing={1}>
+            <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
+              <Heading size="md" fontFamily={outfit.style.fontFamily}>
+                {subdecks.length > 0
+                  ? `Cards Directly in This Deck (${data.terms.length})`
+                  : `Cards in This Deck (${data.terms.length})`}
+              </Heading>
+              <InputGroup maxW={{ base: "full", sm: "320px" }} size="sm">
+                <InputLeftElement pointerEvents="none">
+                  <Icon as={IconSearch} color="gray.400" />
+                </InputLeftElement>
+                <Input
+                  placeholder="Search cards..."
+                  rounded="lg"
+                  fontSize="sm"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setDisplayCount(20);
+                  }}
+                />
+              </InputGroup>
+            </HStack>
+            {subdecks.length > 0 && totalCardsCount > data.terms.length && (
+              <Text fontSize="xs" color={secondaryColor}>
+                {(totalCardsCount - data.terms.length).toLocaleString()} other
+                cards live inside the {subdecks.length} subdecks above — click
+                any subdeck to browse its cards, or click &ldquo;Study
+                Now&rdquo; to review all {totalCardsCount.toLocaleString()}{" "}
+                cards together.
+              </Text>
+            )}
+          </Stack>
 
           {visibleCards.length === 0 && (
             <Card

@@ -10,6 +10,8 @@ interface CacheEnvelope<T> {
 }
 
 const recentKey = (userId: string) => `${CACHE_PREFIX}:${userId}:recent`;
+const ankiDeckTreeKey = (userId: string) =>
+  `${CACHE_PREFIX}:${userId}:anki_deck_tree`;
 const studySetKey = (userId: string, studySetId: string) =>
   `${CACHE_PREFIX}:${userId}:set:${studySetId}`;
 const studySetLruKey = (userId: string) => `${CACHE_PREFIX}:${userId}:set_lru`;
@@ -68,6 +70,24 @@ export function writeRecentCache<T>(userId: string, data: T): void {
     } satisfies CacheEnvelope<T>);
     if (serialized.length > MAX_ENTRY_CHARS) return;
     localStorage.setItem(recentKey(userId), serialized);
+  } catch {
+    // Ignore quota or serialization errors
+  }
+}
+
+export function readAnkiDeckTreeCache<T>(userId: string): CacheEnvelope<T> | null {
+  return readEnvelope<T>(ankiDeckTreeKey(userId));
+}
+
+export function writeAnkiDeckTreeCache<T>(userId: string, data: T): void {
+  if (!isBrowser() || !userId) return;
+  try {
+    const serialized = superjson.stringify({
+      data,
+      updatedAt: Date.now(),
+    } satisfies CacheEnvelope<T>);
+    if (serialized.length > MAX_ENTRY_CHARS) return;
+    localStorage.setItem(ankiDeckTreeKey(userId), serialized);
   } catch {
     // Ignore quota or serialization errors
   }
