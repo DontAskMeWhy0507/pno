@@ -9,7 +9,7 @@ import {
 import type { NonNullableUserContext } from "../../lib/types";
 import { assertStudySetReadable } from "./access";
 import type { TGetAnkiStatsSchema } from "./get-stats.schema";
-import { getAnkiDeckSubtree } from "./subtree";
+import { getAnkiDeckSubtree, isAnkiStudySet } from "./subtree";
 
 export const getStatsHandler = async ({
   ctx,
@@ -21,23 +21,56 @@ export const getStatsHandler = async ({
   const userId = ctx.session.user.id;
   const now = new Date();
 
-  await assertStudySetReadable(ctx, input.studySetId);
+  let deckTitle = "All Anki Decks";
+  let studySetTemplate: unknown = null;
+  let subtreeDeckIds: string[] = [];
 
-  const studySet = await ctx.prisma.studySet.findUnique({
-    where: { id: input.studySetId },
-    select: { id: true, title: true, userId: true, ankiTemplate: true },
-  });
+  if (input.studySetId) {
+    await assertStudySetReadable(ctx, input.studySetId);
 
-  const subtreeDeckIds =
-    studySet && studySet.userId === userId
-      ? (await getAnkiDeckSubtree(ctx.prisma, studySet)).map((d) => d.id)
-      : [input.studySetId];
+    const studySet = await ctx.prisma.studySet.findUnique({
+      where: { id: input.studySetId },
+      select: { id: true, title: true, userId: true, ankiTemplate: true },
+    });
+    deckTitle = studySet?.title ?? "";
+    studySetTemplate = studySet?.ankiTemplate ?? null;
+
+    subtreeDeckIds =
+      studySet && studySet.userId === userId
+        ? (await getAnkiDeckSubtree(ctx.prisma, studySet)).map((d) => d.id)
+        : [input.studySetId];
+  } else {
+    const allSets = await ctx.prisma.studySet.findMany({
+      where: { userId, created: true },
+      select: { id: true, tags: true, description: true, ankiTemplate: true },
+    });
+    const ankiSets = allSets.filter(isAnkiStudySet);
+    subtreeDeckIds = ankiSets.map((s) => s.id);
+    studySetTemplate = ankiSets[0]?.ankiTemplate ?? null;
+  }
+
+  if (subtreeDeckIds.length === 0) {
+    const options = resolveDeckOptions(parseAnkiDeckTemplate(studySetTemplate)?.options);
+    return {
+      deckTitle,
+      stats: computeAnkiDeckStats({
+        cards: [],
+        revlogs: [],
+        rangeDays: input.rangeDays,
+        rolloverHour: options.rolloverHour,
+        timezoneOffsetMinutes: input.timezoneOffsetMinutes,
+        now,
+      }),
+      suspendedCards: [],
+      cardStates: [],
+    };
+  }
 
   const [terms, schedules, revlogs] = await Promise.all([
     ctx.prisma.term.findMany({
       where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
       orderBy: { rank: "asc" },
-      select: { id: true, word: true, rank: true },
+      select: { id: true, studySetId: true, word: true, rank: true },
     }),
     ctx.prisma.ankiCardSchedule.findMany({
       where: { userId, studySetId: { in: subtreeDeckIds } },
@@ -58,7 +91,7 @@ export const getStatsHandler = async ({
     }),
   ]);
 
-  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
+  const parsedTemplate = parseAnkiDeckTemplate(studySetTemplate);
   const options = resolveDeckOptions(parsedTemplate?.options);
 
   const scheduleMap = new Map(schedules.map((s) => [s.termId, s]));
@@ -74,6 +107,7 @@ export const getStatsHandler = async ({
   }> = [];
   const suspendedCards: Array<{
     termId: string;
+    studySetId: string;
     wordPreview: string;
     lapses: number;
     interval: number;
@@ -118,6 +152,7 @@ export const getStatsHandler = async ({
         .slice(0, 120);
       suspendedCards.push({
         termId: t.id,
+        studySetId: t.studySetId,
         wordPreview: stripped || "(Card)",
         lapses,
         interval,
@@ -144,7 +179,7 @@ export const getStatsHandler = async ({
   });
 
   return {
-    deckTitle: studySet?.title ?? "",
+    deckTitle,
     stats,
     suspendedCards,
     cardStates,

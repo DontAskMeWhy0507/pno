@@ -138,7 +138,7 @@ export const submitReviewHandler = async ({
           )
         : nextState.interval;
 
-    await tx.ankiReviewLog.create({
+    const createdLog = await tx.ankiReviewLog.create({
       data: {
         userId,
         termId: input.termId,
@@ -151,14 +151,38 @@ export const submitReviewHandler = async ({
         takenMillis: cappedMillis,
         reviewedAt: now,
       },
+      select: { id: true },
     });
 
-    return schedule;
+    const previousSchedule = existing
+      ? {
+          queue: existing.queue,
+          step: existing.step,
+          interval: existing.interval,
+          easeFactor: existing.easeFactor,
+          reps: existing.reps,
+          lapses: existing.lapses,
+          due: existing.due,
+          lastReviewedAt: existing.lastReviewedAt,
+        }
+      : null;
+
+    return {
+      schedule,
+      undoData: {
+        termId: input.termId,
+        studySetId: input.studySetId,
+        reviewLogId: createdLog.id,
+        hadPreviousSchedule: Boolean(existing),
+        previousSchedule,
+      },
+    };
   });
 
   return {
     success: true,
-    schedule: updated,
+    schedule: updated.schedule,
+    undoData: updated.undoData,
   };
 };
 

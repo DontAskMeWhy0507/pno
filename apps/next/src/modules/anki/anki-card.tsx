@@ -6,12 +6,18 @@ import {
   CardBody,
   Divider,
   HStack,
+  Input,
   Stack,
+  Text,
   Wrap,
   WrapItem,
   useColorModeValue,
 } from "@chakra-ui/react";
 import { IconPlayerPlay } from "@tabler/icons-react";
+import {
+  computeTypeAnswerDiff,
+  stripAnkiHtmlToPlainText,
+} from "@pno/lib/src/anki/card-browser";
 import {
   extractAnkiAudioSources,
   sanitizeAnkiHtml,
@@ -20,6 +26,45 @@ import {
 import { getAnkiFallbackMediaUrl } from "@pno/lib/src/anki/media-fallback";
 import { scopeAnkiCss } from "@pno/lib/src/anki/presets";
 import { AnkiAudioPlayer, stopAllAnkiAudio } from "./anki-audio-player";
+
+declare global {
+  interface Window {
+    MathJax?: {
+      tex?: Record<string, unknown>;
+      svg?: Record<string, unknown>;
+      typesetPromise?: (elements?: HTMLElement[]) => Promise<void>;
+    };
+  }
+}
+
+let mathJaxLoaderPromise: Promise<void> | null = null;
+
+function ensureMathJaxLoaded(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.MathJax?.typesetPromise) return Promise.resolve();
+  if (mathJaxLoaderPromise) return mathJaxLoaderPromise;
+
+  mathJaxLoaderPromise = new Promise<void>((resolve) => {
+    window.MathJax = {
+      tex: {
+        inlineMath: [["\\(", "\\)"]],
+        displayMath: [
+          ["\\[", "\\]"],
+          ["$$", "$$"],
+        ],
+      },
+      svg: { fontCache: "global" },
+    };
+    const script = document.createElement("script");
+    script.src =
+      "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => resolve();
+    document.head.appendChild(script);
+  });
+  return mathJaxLoaderPromise;
+}
 
 export interface AnkiCardProps {
   frontHtml: string;
@@ -57,6 +102,67 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
     const cleaned = sanitizeAnkiHtml(backHtml).html;
     return stripFrontSidePrefix(safeFrontHtml, cleaned);
   }, [backHtml, safeFrontHtml]);
+
+  const typePromptInfo = useMemo(() => {
+    const hasInput =
+      /<input\b[^>]*anki-type-ans[^>]*\/?>/i.test(safeFrontHtml) ||
+      /\[\[type:[^\]]+\]\]/i.test(safeFrontHtml);
+    const cleanedFront = safeFrontHtml
+      .replace(/<input\b[^>]*anki-type-ans[^>]*\/?>/gi, "")
+      .replace(/\[\[type:[^\]]+\]\]/gi, "");
+    const expectedMatch = safeBackHtml.match(
+      /<div\b[^>]*class=["'][^"']*anki-type-result[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
+    );
+    const expectedAnswer = expectedMatch?.[1]
+      ? stripAnkiHtmlToPlainText(expectedMatch[1])
+      : "";
+    const cleanedBack = safeBackHtml.replace(
+      /<div\b[^>]*class=["'][^"']*anki-type-result[^"']*["'][^>]*>[\s\S]*?<\/div>/gi,
+      "",
+    );
+    return {
+      hasTypeInput: hasInput,
+      displayFrontHtml: cleanedFront,
+      displayBackHtml: cleanedBack,
+      expectedAnswer,
+    };
+  }, [safeFrontHtml, safeBackHtml]);
+
+  const [typedAnswer, setTypedAnswer] = useState("");
+  useEffect(() => {
+    setTypedAnswer("");
+  }, [frontHtml]);
+
+  const typeDiff = useMemo(() => {
+    if (!isAnswerShown || !typePromptInfo.hasTypeInput || !typePromptInfo.expectedAnswer) {
+      return null;
+    }
+    return computeTypeAnswerDiff(typedAnswer, typePromptInfo.expectedAnswer);
+  }, [
+    isAnswerShown,
+    typePromptInfo.hasTypeInput,
+    typePromptInfo.expectedAnswer,
+    typedAnswer,
+  ]);
+
+  const needsMath = useMemo(
+    () =>
+      /\\\(|\\\[|\$\$/.test(safeFrontHtml) ||
+      (isAnswerShown && /\\\(|\\\[|\$\$/.test(safeBackHtml)),
+    [safeFrontHtml, safeBackHtml, isAnswerShown],
+  );
+
+  useEffect(() => {
+    if (!needsMath || !cardBodyRef.current) return;
+    let cancelled = false;
+    void ensureMathJaxLoaded().then(() => {
+      if (cancelled || !cardBodyRef.current) return;
+      void window.MathJax?.typesetPromise?.([cardBodyRef.current]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsMath, safeFrontHtml, safeBackHtml, isAnswerShown]);
 
   const scopedCss = useMemo(
     () => (customCss ? scopeAnkiCss(customCss, ".anki-card-surface") : ""),
@@ -266,7 +372,37 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
           lineHeight="1.6"
           w="full"
         >
-          <div dangerouslySetInnerHTML={{ __html: safeFrontHtml }} />
+          <div
+            dangerouslySetInnerHTML={{ __html: typePromptInfo.displayFrontHtml }}
+          />
+          {typePromptInfo.hasTypeInput && !isAnswerShown && (
+            <Box
+              mt={4}
+              maxW="420px"
+              mx="auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Input
+                value={typedAnswer}
+                onChange={(e) => setTypedAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onFlip?.();
+                  }
+                }}
+                placeholder="Type your answer..."
+                textAlign="center"
+                size="lg"
+                rounded="xl"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+              />
+            </Box>
+          )}
           {frontAudioSources.length > 0 && (
             <Wrap justify="center" spacing={2} mt={3}>
               {frontAudioSources.map((src, i) => (
@@ -326,7 +462,69 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
               lineHeight="1.6"
               w="full"
             >
-              <div dangerouslySetInnerHTML={{ __html: safeBackHtml }} />
+              <div
+                dangerouslySetInnerHTML={{ __html: typePromptInfo.displayBackHtml }}
+              />
+              {typeDiff && (
+                <Stack
+                  spacing={1.5}
+                  mt={3}
+                  p={3}
+                  rounded="xl"
+                  borderWidth="1px"
+                  borderColor={typeDiff.isExactMatch ? "green.400" : borderColor}
+                  bg={typeDiff.isExactMatch ? "green.50" : undefined}
+                  _dark={typeDiff.isExactMatch ? { bg: "green.950" } : undefined}
+                  maxW="480px"
+                  mx="auto"
+                  fontFamily="mono"
+                  fontSize="md"
+                >
+                  {typedAnswer.trim() ? (
+                    <Box>
+                      {typeDiff.typedTokens.map((tok, idx) => (
+                        <Box
+                          as="span"
+                          key={`t-${idx}`}
+                          px="1px"
+                          rounded="xs"
+                          bg={
+                            tok.status === "correct"
+                              ? "green.100"
+                              : "red.100"
+                          }
+                          color={
+                            tok.status === "correct" ? "green.800" : "red.800"
+                          }
+                          textDecoration={
+                            tok.status !== "correct" ? "line-through" : undefined
+                          }
+                        >
+                          {tok.char}
+                        </Box>
+                      ))}
+                    </Box>
+                  ) : (
+                    <Text fontSize="xs" color="gray.500">
+                      (No answer typed)
+                    </Text>
+                  )}
+                  <Box>
+                    {typeDiff.expectedTokens.map((tok, idx) => (
+                      <Box
+                        as="span"
+                        key={`e-${idx}`}
+                        px="1px"
+                        rounded="xs"
+                        bg={tok.status === "correct" ? "green.100" : "gray.200"}
+                        color={tok.status === "correct" ? "green.800" : "gray.800"}
+                      >
+                        {tok.char}
+                      </Box>
+                    ))}
+                  </Box>
+                </Stack>
+              )}
               {showSeparateAsset && (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img src={assetUrl} alt="Card visual" className="anki-img" />

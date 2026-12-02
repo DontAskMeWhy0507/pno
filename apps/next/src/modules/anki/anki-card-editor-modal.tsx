@@ -66,6 +66,7 @@ import { AnkiCard } from "./anki-card";
 
 export interface EditableAnkiCard {
   termId: string;
+  studySetId?: string;
   word: string;
   definition: string;
   wordRichText?: unknown;
@@ -513,6 +514,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
       await Promise.all([
         utils.studySets.invalidate(),
         utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.browseCards.invalidate(),
       ]);
       toast({ title: "Card added", status: "success", duration: 1800 });
       onSaved?.(created);
@@ -533,6 +535,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
       await Promise.all([
         utils.studySets.invalidate(),
         utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.browseCards.invalidate(),
       ]);
       toast({ title: "Card updated", status: "success", duration: 1800 });
       onSaved?.(updated);

@@ -18,6 +18,7 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import {
+  IconArrowBackUp,
   IconArrowLeft,
   IconChartBar,
   IconClock,
@@ -196,8 +197,30 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [elapsedSecs, setElapsedSecs] = useState(0);
   const [replaySignal, setReplaySignal] = useState(0);
+  const [undoStack, setUndoStack] = useState<
+    Array<{
+      ratedCard: SessionCard;
+      undoData: {
+        termId: string;
+        studySetId: string;
+        reviewLogId: string;
+        hadPreviousSchedule: boolean;
+        previousSchedule: {
+          queue: AnkiQueue;
+          step: number;
+          interval: number;
+          easeFactor: number;
+          reps: number;
+          lapses: number;
+          due: Date;
+          lastReviewedAt: Date | null;
+        } | null;
+      };
+    }>
+  >([]);
   const cardShownAtRef = useRef<number>(Date.now());
   const inFlightTermsRef = useRef<Set<string>>(new Set());
+  const pendingUndoCardRef = useRef<Map<string, SessionCard>>(new Map());
   const lastLoadedUpdatedAtRef = useRef<number>(0);
   const cardScrollRef = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
@@ -235,6 +258,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     setRemainingCards([]);
     setSessionInitialized(false);
     setIgnoreDailyLimit(false);
+    setUndoStack([]);
+    pendingUndoCardRef.current.clear();
     inFlightTermsRef.current.clear();
     lastLoadedUpdatedAtRef.current = 0;
   }, [studySetId]);
@@ -268,6 +293,14 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const submitReviewMutation = api.anki.submitReview.useMutation({
     onSuccess: (res, variables) => {
       inFlightTermsRef.current.delete(variables.termId);
+      const pendingCard = pendingUndoCardRef.current.get(variables.termId);
+      pendingUndoCardRef.current.delete(variables.termId);
+      if (pendingCard && res.undoData) {
+        setUndoStack((prev) => [
+          ...prev.slice(-19),
+          { ratedCard: pendingCard, undoData: res.undoData },
+        ]);
+      }
       if (res.schedule?.queue === "Suspended") {
         toast({
           title: "Card marked as Leech & suspended",
@@ -280,12 +313,24 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     },
     onError: (err, variables) => {
       inFlightTermsRef.current.delete(variables.termId);
+      pendingUndoCardRef.current.delete(variables.termId);
       toast({
         title: "Could not save review",
         description: err.message || "Check your connection and try again.",
         status: "error",
         duration: 4000,
         isClosable: true,
+      });
+    },
+  });
+
+  const undoReviewMutation = api.anki.undoReview.useMutation({
+    onError: (err) => {
+      toast({
+        title: "Could not undo review",
+        description: err.message || "Try again.",
+        status: "error",
+        duration: 3000,
       });
     },
   });
@@ -344,6 +389,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         deckOptions.capAnswerTimeSecs * 1000,
       );
 
+      pendingUndoCardRef.current.set(ratedCard.termId, ratedCard);
       submitReviewMutation.mutate({
         studySetId: ratedCard.studySetId ?? studySetId,
         termId: ratedCard.termId,
@@ -408,19 +454,52 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     ],
   );
 
+  const handleUndo = useCallback(async () => {
+    if (undoStack.length === 0 || undoReviewMutation.isLoading) return;
+    const entry = undoStack[undoStack.length - 1]!;
+    await undoReviewMutation.mutateAsync(entry.undoData);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRemainingCards((prev) => {
+      const filtered = prev.filter((c) => c.termId !== entry.ratedCard.termId);
+      if (activeCard && activeCard.termId !== entry.ratedCard.termId) {
+        return [activeCard, ...filtered];
+      }
+      return filtered;
+    });
+    setActiveCard(entry.ratedCard);
+    setIsAnswerShown(false);
+    setReviewStepCount((prev) => Math.max(0, prev - 1));
+    cardShownAtRef.current = Date.now();
+    toast({
+      title: "Undid last review",
+      status: "info",
+      duration: 1500,
+    });
+    void Promise.all([
+      utils.anki.getReviewQueue.invalidate({ studySetId }),
+      utils.anki.getDeckTree.invalidate(),
+    ]);
+  }, [
+    undoStack,
+    undoReviewMutation,
+    activeCard,
+    toast,
+    utils.anki.getReviewQueue,
+    utils.anki.getDeckTree,
+    studySetId,
+  ]);
+
   // Global Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
-        isFinished ||
         queueQuery.isLoading ||
-        !currentCard ||
         editModalOpen ||
         optionsModalOpen ||
         statsModalOpen
       )
         return;
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
+
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -429,6 +508,17 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       ) {
         return;
       }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (undoStack.length > 0) {
+          e.preventDefault();
+          void handleUndo();
+        }
+        return;
+      }
+
+      if (isFinished || !currentCard) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
 
       if (e.code === "Space" || e.key === "Enter") {
         e.preventDefault();
@@ -464,6 +554,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     isOwner,
     handleShowAnswer,
     handleRate,
+    handleUndo,
+    undoStack.length,
   ]);
 
   const activeCardTemplate = useMemo(() => {
@@ -770,6 +862,20 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               onClick={() => setReplaySignal((s) => s + 1)}
             />
           </Tooltip>
+
+          {undoStack.length > 0 && (
+            <Tooltip label="Undo last review (Ctrl+Z)">
+              <IconButton
+                aria-label="Undo last review"
+                icon={<IconArrowBackUp size={17} />}
+                size="sm"
+                variant="ghost"
+                rounded="lg"
+                isLoading={undoReviewMutation.isLoading}
+                onClick={() => void handleUndo()}
+              />
+            </Tooltip>
+          )}
 
           {isOwner && currentCard && (
             <Tooltip label="Edit card (E)">

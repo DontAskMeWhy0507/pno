@@ -35,7 +35,7 @@ import { api } from "@pno/trpc";
 export interface AnkiStatsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  studySetId: string;
+  studySetId?: string;
 }
 
 function formatDuration(ms: number): string {
@@ -791,7 +791,10 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                             isLoading={setSuspendedMutation.isLoading}
                             onClick={() =>
                               setSuspendedMutation.mutate({
-                                studySetId,
+                                studySetId:
+                                  (c as { studySetId?: string }).studySetId ??
+                                  studySetId ??
+                                  "",
                                 termId: c.termId,
                                 suspended: false,
                               })

@@ -5,6 +5,10 @@ import {
   setCardSuspendedHandler,
   updateCardHandler,
 } from "./card-mutations.handler";
+import { browseCardsHandler } from "./browse-cards.handler";
+import { ZBrowseAnkiCardsSchema } from "./browse-cards.schema";
+import { bulkCardActionHandler } from "./bulk-card-action.handler";
+import { ZBulkAnkiCardActionSchema } from "./bulk-card-action.schema";
 import {
   ZAddAnkiCardSchema,
   ZDeleteAnkiCardSchema,
@@ -39,12 +43,20 @@ import { listDriveDecksHandler } from "./list-drive-decks.handler";
 import { ZListDriveDecksSchema } from "./list-drive-decks.schema";
 import { submitReviewHandler } from "./submit-review.handler";
 import { ZSubmitReviewSchema } from "./submit-review.schema";
+import { undoReviewHandler } from "./undo-review.handler";
+import { ZUndoAnkiReviewSchema } from "./undo-review.schema";
 
 export const ankiRouter = createTRPCRouter({
   getDeckTree: protectedProcedure
     .input(ZGetDeckTreeSchema)
     .query(async ({ ctx, input }) => {
       return getDeckTreeHandler({ ctx, input });
+    }),
+
+  browseCards: protectedProcedure
+    .input(ZBrowseAnkiCardsSchema)
+    .query(async ({ ctx, input }) => {
+      return browseCardsHandler({ ctx, input });
     }),
 
   getReviewQueue: protectedProcedure
@@ -63,6 +75,12 @@ export const ankiRouter = createTRPCRouter({
     .input(ZSubmitReviewSchema)
     .mutation(async ({ ctx, input }) => {
       return submitReviewHandler({ ctx, input });
+    }),
+
+  undoReview: protectedProcedure
+    .input(ZUndoAnkiReviewSchema)
+    .mutation(async ({ ctx, input }) => {
+      return undoReviewHandler({ ctx, input });
     }),
 
   importPackage: protectedProcedure
@@ -135,6 +153,12 @@ export const ankiRouter = createTRPCRouter({
     .input(ZDeleteAnkiCardSchema)
     .mutation(async ({ ctx, input }) => {
       return deleteCardHandler({ ctx, input });
+    }),
+
+  bulkCardAction: protectedProcedure
+    .input(ZBulkAnkiCardActionSchema)
+    .mutation(async ({ ctx, input }) => {
+      return bulkCardActionHandler({ ctx, input });
     }),
 });
 

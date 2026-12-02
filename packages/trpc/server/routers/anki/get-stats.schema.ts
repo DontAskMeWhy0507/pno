@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const ZGetAnkiStatsSchema = z.object({
-  studySetId: z.string().min(1),
+  studySetId: z.string().min(1).optional(),
   rangeDays: z.number().int().min(0).max(3650).default(30),
   timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
 });

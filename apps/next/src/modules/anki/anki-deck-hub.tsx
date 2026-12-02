@@ -9,10 +9,6 @@ import {
   getDeckShortName,
 } from "@pno/lib/src/anki/deck-tree";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
-import {
-  extractAnkiAudioSources,
-  sanitizeAnkiHtml,
-} from "@pno/lib/src/anki/template";
 import { outfit } from "@pno/lib/chakra-theme";
 import { api } from "@pno/trpc";
 
@@ -30,8 +26,6 @@ import {
   Icon,
   IconButton,
   Input,
-  InputGroup,
-  InputLeftElement,
   Modal,
   ModalBody,
   ModalCloseButton,
@@ -61,7 +55,6 @@ import {
   IconFlame,
   IconPlayerPlay,
   IconPlus,
-  IconSearch,
   IconSettings,
   IconTrash,
 } from "@tabler/icons-react";
@@ -73,7 +66,7 @@ import {
 } from "../../lib/local-query-cache";
 import { broadcastSync } from "../../lib/sync-bus";
 import { SetData } from "../hydrate-set-data";
-import { AnkiAudioPlayer } from "./anki-audio-player";
+import { AnkiCardBrowser } from "./anki-card-browser";
 import type { EditableAnkiCard } from "./anki-card-editor-modal";
 import { AnkiDeckTree } from "./anki-deck-tree";
 
@@ -112,9 +105,6 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [displayCount, setDisplayCount] = useState(20);
-
   const [editingCard, setEditingCard] = useState<EditableAnkiCard | null>(null);
   const [isCardModalOpen, setIsCardModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -124,7 +114,6 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const [deckTitleInput, setDeckTitleInput] = useState(data.title);
   const [deckDescInput, setDeckDescInput] = useState(data.description || "");
   const [deleteDeckModalOpen, setDeleteDeckModalOpen] = useState(false);
-  const [deletingTermId, setDeletingTermId] = useState<string | null>(null);
 
   const { data: session, status } = useSession();
   const isOwner = session?.user?.id === data.userId;
@@ -289,45 +278,12 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
     },
   });
 
-  const deleteCardMutation = api.anki.deleteCard.useMutation({
-    onSuccess: async () => {
-      setDeletingTermId(null);
-      await Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
-      ]);
-      toast({ title: "Card deleted", status: "info", duration: 1800 });
-    },
-    onError: (err) => {
-      toast({
-        title: "Failed to delete card",
-        description: err.message,
-        status: "error",
-        duration: 3000,
-      });
-    },
-  });
-
   const counts = queueQuery.data?.counts || {
     new: data.terms.length,
     learn: 0,
     review: 0,
     totalDue: data.terms.length,
   };
-
-  const filteredCards = useMemo(() => {
-    if (!searchQuery.trim()) return data.terms;
-    const query = searchQuery.toLowerCase();
-    return data.terms.filter(
-      (t) =>
-        t.word.toLowerCase().includes(query) ||
-        t.definition.toLowerCase().includes(query),
-    );
-  }, [data.terms, searchQuery]);
-
-  const visibleCards = useMemo(() => {
-    return filteredCards.slice(0, displayCount);
-  }, [filteredCards, displayCount]);
 
   return (
     <Container maxW="5xl" px={{ base: 3, sm: 6 }} py={{ base: 4, md: 8 }}>
@@ -684,262 +640,21 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           </Stack>
         )}
 
-        {/* Card Explorer */}
-        <Stack spacing={4} pt={2}>
-          <Stack spacing={1}>
-            <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
-              <Heading size="md" fontFamily={outfit.style.fontFamily}>
-                {subdecks.length > 0
-                  ? `Cards Directly in This Deck (${data.terms.length})`
-                  : `Cards in This Deck (${data.terms.length})`}
-              </Heading>
-              <InputGroup maxW={{ base: "full", sm: "320px" }} size="sm">
-                <InputLeftElement pointerEvents="none">
-                  <Icon as={IconSearch} color="gray.400" />
-                </InputLeftElement>
-                <Input
-                  placeholder="Search cards..."
-                  rounded="lg"
-                  fontSize="sm"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setDisplayCount(20);
-                  }}
-                />
-              </InputGroup>
-            </HStack>
-            {subdecks.length > 0 && totalCardsCount > data.terms.length && (
-              <Text fontSize="xs" color={secondaryColor}>
-                {(totalCardsCount - data.terms.length).toLocaleString()} other
-                cards live inside the {subdecks.length} subdecks above — click
-                any subdeck to browse its cards, or click &ldquo;Study
-                Now&rdquo; to review all {totalCardsCount.toLocaleString()}{" "}
-                cards together.
-              </Text>
-            )}
-          </Stack>
-
-          {visibleCards.length === 0 && (
-            <Card
-              bg={cardBg}
-              borderWidth="2px"
-              borderStyle="dashed"
-              borderColor={borderColor}
-              rounded="2xl"
-              p={8}
-              textAlign="center"
-            >
-              <Stack spacing={3} align="center">
-                <Text fontWeight={700}>
-                  {searchQuery
-                    ? "No matching cards found"
-                    : subdecks.length > 0
-                      ? "No cards directly in this parent deck"
-                      : "No cards in this deck yet"}
-                </Text>
-                {!searchQuery && subdecks.length > 0 && (
-                  <Text fontSize="sm" color={secondaryColor}>
-                    All cards are inside the subdecks above. Click Study Now to
-                    study them together.
-                  </Text>
-                )}
-                {isOwner && !searchQuery && (
-                  <Button
-                    size="sm"
-                    colorScheme="blue"
-                    leftIcon={<IconPlus size={15} />}
-                    onClick={() => {
-                      setEditingCard(null);
-                      setIsCardModalOpen(true);
-                    }}
-                  >
-                    Add First Card
-                  </Button>
-                )}
-              </Stack>
-            </Card>
-          )}
-
-          <Stack spacing={3}>
-            {visibleCards.map((term, index) => {
-              const safeFront = sanitizeAnkiHtml(term.word).html;
-              const safeBack = sanitizeAnkiHtml(term.definition).html;
-              const frontAudios = extractAnkiAudioSources(safeFront);
-              const backAudios = extractAnkiAudioSources(safeBack);
-
-              return (
-                <Card
-                  key={term.id}
-                  bg={cardBg}
-                  borderWidth="1px"
-                  borderColor={borderColor}
-                  rounded="xl"
-                  p={{ base: 3.5, md: 4 }}
-                  sx={{
-                    overflowWrap: "anywhere",
-                    ".anki-cloze": {
-                      bg: "orange.100",
-                      color: "orange.800",
-                      _dark: {
-                        bg: "orange.900",
-                        color: "orange.200",
-                      },
-                      fontWeight: "bold",
-                      px: 1,
-                      rounded: "sm",
-                    },
-                    ".anki-img, img": {
-                      maxH: "140px",
-                      objectFit: "contain",
-                      my: 1,
-                      rounded: "md",
-                    },
-                  }}
-                >
-                  <Stack spacing={3}>
-                    <HStack justify="space-between" align="center">
-                      <Badge colorScheme="purple" rounded="md" fontSize="2xs">
-                        Card #{index + 1}
-                      </Badge>
-                      {isOwner && (
-                        <HStack spacing={1}>
-                          <IconButton
-                            aria-label="Edit card"
-                            icon={<IconEdit size={16} />}
-                            size="xs"
-                            variant="ghost"
-                            onClick={() => {
-                              setEditingCard({
-                                termId: term.id,
-                                word: term.word,
-                                definition: term.definition,
-                                wordRichText: term.wordRichText,
-                                assetUrl: term.assetUrl,
-                              });
-                              setIsCardModalOpen(true);
-                            }}
-                          />
-                          <IconButton
-                            aria-label="Delete card"
-                            icon={<IconTrash size={16} />}
-                            size="xs"
-                            variant="ghost"
-                            colorScheme="red"
-                            onClick={() => setDeletingTermId(term.id)}
-                          />
-                        </HStack>
-                      )}
-                    </HStack>
-
-                    <HStack
-                      justify="space-between"
-                      align="flex-start"
-                      spacing={4}
-                      wrap={{ base: "wrap", md: "nowrap" }}
-                    >
-                      <Box flex="1" minW={{ base: "100%", md: "45%" }}>
-                        <Text
-                          fontSize="xs"
-                          fontWeight="bold"
-                          color="purple.500"
-                          mb={1}
-                        >
-                          Front
-                        </Text>
-                        <Box
-                          fontSize="md"
-                          fontWeight={500}
-                          dangerouslySetInnerHTML={{ __html: safeFront }}
-                        />
-                        {frontAudios.length > 0 && (
-                          <Wrap spacing={1.5} mt={2}>
-                            {frontAudios.map((src, aIdx) => (
-                              <WrapItem key={`hub-f-${term.id}-${aIdx}`}>
-                                <AnkiAudioPlayer
-                                  src={src}
-                                  label={
-                                    frontAudios.length > 1
-                                      ? `Audio ${aIdx + 1}`
-                                      : "Audio"
-                                  }
-                                  compact
-                                />
-                              </WrapItem>
-                            ))}
-                          </Wrap>
-                        )}
-                      </Box>
-
-                      <Box flex="1" minW={{ base: "100%", md: "45%" }}>
-                        <Text
-                          fontSize="xs"
-                          fontWeight="bold"
-                          color="blue.500"
-                          mb={1}
-                        >
-                          Back (Answer / Definition)
-                        </Text>
-                        <Box
-                          fontSize="sm"
-                          color={secondaryColor}
-                          dangerouslySetInnerHTML={{ __html: safeBack }}
-                        />
-                        {backAudios.length > 0 && (
-                          <Wrap spacing={1.5} mt={2}>
-                            {backAudios.map((src, aIdx) => (
-                              <WrapItem key={`hub-b-${term.id}-${aIdx}`}>
-                                <AnkiAudioPlayer
-                                  src={src}
-                                  label={
-                                    backAudios.length > 1
-                                      ? `Audio ${aIdx + 1}`
-                                      : "Audio"
-                                  }
-                                  compact
-                                />
-                              </WrapItem>
-                            ))}
-                          </Wrap>
-                        )}
-                      </Box>
-                    </HStack>
-                  </Stack>
-                </Card>
-              );
-            })}
-          </Stack>
-
-          {/* Progressive Load Controls */}
-          {displayCount < filteredCards.length && (
-            <HStack justify="space-between" pt={2} wrap="wrap" gap={3}>
-              <Text fontSize="sm" color={secondaryColor}>
-                Showing {visibleCards.length} / {filteredCards.length} cards
-              </Text>
-              <HStack spacing={2}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setDisplayCount((prev) =>
-                      Math.min(prev + 20, filteredCards.length),
-                    )
-                  }
-                >
-                  Load more (
-                  {Math.min(20, filteredCards.length - displayCount)})
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setDisplayCount(filteredCards.length)}
-                >
-                  Show all ({filteredCards.length})
-                </Button>
-              </HStack>
-            </HStack>
-          )}
-        </Stack>
+        {/* Full Card Browser (parent + all subdecks) */}
+        <AnkiCardBrowser
+          rootStudySetId={data.id}
+          rootTitle={data.title}
+          subdecks={subdecks}
+          isOwner={isOwner}
+          onAddCard={() => {
+            setEditingCard(null);
+            setIsCardModalOpen(true);
+          }}
+          onEditCard={(card) => {
+            setEditingCard(card);
+            setIsCardModalOpen(true);
+          }}
+        />
       </Stack>
 
       {/* Modals */}
@@ -950,7 +665,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             setIsCardModalOpen(false);
             setEditingCard(null);
           }}
-          studySetId={data.id}
+          studySetId={editingCard?.studySetId ?? data.id}
           deckTemplate={deckTemplate}
           card={editingCard}
         />
@@ -1059,24 +774,6 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         actionText="Delete Deck"
         isLoading={deleteDeckMutation.isLoading}
         onConfirm={() => deleteDeckMutation.mutate({ studySetId: data.id })}
-        destructive
-      />
-
-      <ConfirmModal
-        isOpen={Boolean(deletingTermId)}
-        onClose={() => setDeletingTermId(null)}
-        heading="Delete this card?"
-        body={<Text>This card and its SRS schedule will be removed.</Text>}
-        actionText="Delete Card"
-        isLoading={deleteCardMutation.isLoading}
-        onConfirm={() => {
-          if (deletingTermId) {
-            deleteCardMutation.mutate({
-              studySetId: data.id,
-              termId: deletingTermId,
-            });
-          }
-        }}
         destructive
       />
     </Container>
