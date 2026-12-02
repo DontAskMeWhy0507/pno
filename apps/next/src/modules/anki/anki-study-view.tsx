@@ -240,6 +240,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     >
   >(new Map());
   const lastLoadedUpdatedAtRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
+  const hasReviewedRef = useRef<boolean>(false);
   const cardScrollRef = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
 
@@ -249,11 +251,29 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   );
 
   const utils = api.useContext();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (hasReviewedRef.current) {
+        void Promise.all([
+          utils.anki.getReviewQueue.invalidate({ studySetId }),
+          utils.anki.getDeckTree.invalidate(),
+          utils.anki.browseCards.invalidate(),
+          utils.anki.getStats.invalidate(),
+          utils.studySets.invalidate(),
+        ]);
+      }
+    };
+  }, [studySetId, utils]);
+
   const queueQuery = api.anki.getReviewQueue.useQuery(
     { studySetId, timezoneOffsetMinutes, ignoreDailyLimit },
     {
       refetchOnWindowFocus: false,
-      staleTime: 60000,
+      staleTime: 0,
+      refetchOnMount: "always",
     },
   );
 
@@ -340,6 +360,15 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           duration: 4000,
           isClosable: true,
         });
+      }
+      if (!isMountedRef.current) {
+        void Promise.all([
+          utils.anki.getReviewQueue.invalidate({ studySetId }),
+          utils.anki.getDeckTree.invalidate(),
+          utils.anki.browseCards.invalidate(),
+          utils.anki.getStats.invalidate(),
+          utils.studySets.invalidate(),
+        ]);
       }
     },
     onError: (err, variables) => {
@@ -436,6 +465,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         return;
       }
       const ratedCard = currentCard;
+      hasReviewedRef.current = true;
       inFlightTermsRef.current.add(ratedCard.termId);
 
       const now = new Date();
@@ -1120,6 +1150,14 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             queueQuery.data?.dailyStats?.reviewsStudiedToday ?? 0
           }
           hasSubdecks={Boolean(queueQuery.data?.subdecks?.length)}
+          onSaved={() => {
+            setSessionInitialized(false);
+            setActiveCard(null);
+            setRemainingCards([]);
+            setIsAnswerShown(false);
+            setSessionCounts(null);
+            lastLoadedUpdatedAtRef.current = 0;
+          }}
         />
       )}
 

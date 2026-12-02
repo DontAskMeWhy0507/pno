@@ -129,14 +129,15 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const timezoneOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), []);
   const queueQuery = api.anki.getReviewQueue.useQuery(
     { studySetId: data.id, timezoneOffsetMinutes },
-    { staleTime: 30000, enabled: status === "authenticated" },
+    { staleTime: 0, refetchOnMount: "always", enabled: status === "authenticated" },
   );
 
   const hasAncestors = data.title.includes("::");
   const deckTreeQuery = api.anki.getDeckTree.useQuery(
     { timezoneOffsetMinutes },
     {
-      staleTime: 30000,
+      staleTime: 0,
+      refetchOnMount: "always",
       enabled: status === "authenticated" && isOwner && hasAncestors,
     },
   );

@@ -252,6 +252,11 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     const data = browseQuery.data;
     if (!data) return;
     const incoming = data.items as AnkiBrowserItem[];
+    setDrawerCard((prev) => {
+      if (!prev) return prev;
+      const updated = incoming.find((x) => x.id === prev.id);
+      return updated ?? prev;
+    });
     if (data.page <= 1) {
       setLoadedItems(incoming);
       return;

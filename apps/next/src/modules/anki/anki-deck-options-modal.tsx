@@ -61,6 +61,7 @@ export interface AnkiDeckOptionsModalProps {
   newStudiedToday?: number;
   reviewsStudiedToday?: number;
   hasSubdecks?: boolean;
+  onSaved?: () => void;
 }
 
 export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
@@ -72,6 +73,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
   newStudiedToday = 0,
   reviewsStudiedToday = 0,
   hasSubdecks = false,
+  onSaved,
 }) => {
   const toast = useToast();
   const utils = api.useUtils();
@@ -136,6 +138,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
         status: "success",
         duration: 2000,
       });
+      onSaved?.();
       onClose();
     },
     onError: (err) => {

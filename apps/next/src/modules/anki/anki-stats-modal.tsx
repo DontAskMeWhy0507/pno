@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Box,
@@ -58,6 +58,13 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   const utils = api.useUtils();
   const [rangeDays, setRangeDays] = useState<number>(30);
   const [reviewsMode, setReviewsMode] = useState<"count" | "time">("count");
+  const [suspendedLimit, setSuspendedLimit] = useState<number>(20);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSuspendedLimit(20);
+    }
+  }, [isOpen]);
 
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
@@ -77,9 +84,10 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   const setSuspendedMutation = api.anki.setCardSuspended.useMutation({
     onSuccess: async () => {
       await Promise.all([
-        utils.anki.getStats.invalidate({ studySetId }),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.getStats.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
         utils.anki.getDeckTree.invalidate(),
+        utils.anki.browseCards.invalidate(),
       ]);
       toast({ title: "Card unsuspended", status: "success", duration: 1800 });
     },
@@ -769,7 +777,7 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                     </Heading>
                     <Divider mb={3} />
                     <Stack spacing={2}>
-                      {suspendedCards.map((c) => (
+                      {suspendedCards.slice(0, suspendedLimit).map((c) => (
                         <HStack
                           key={c.termId}
                           justify="space-between"
@@ -805,6 +813,17 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                         </HStack>
                       ))}
                     </Stack>
+                    {suspendedCards.length > suspendedLimit && (
+                      <Button
+                        mt={3}
+                        size="sm"
+                        variant="outline"
+                        w="full"
+                        onClick={() => setSuspendedLimit((prev) => prev + 20)}
+                      >
+                        Show 20 more ({suspendedCards.length - suspendedLimit} remaining)
+                      </Button>
+                    )}
                   </CardBody>
                 </Card>
               )}
