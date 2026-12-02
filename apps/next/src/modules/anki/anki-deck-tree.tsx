@@ -502,9 +502,9 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
           >
             Deck
           </Text>
-          <HStack spacing={{ base: 2, sm: 4 }} flexShrink={0}>
+          <HStack spacing={{ base: 1.5, sm: 4 }} flexShrink={0}>
             <Text
-              w={{ base: "36px", sm: "48px" }}
+              w={{ base: "28px", sm: "48px" }}
               textAlign="right"
               fontSize="xs"
               fontWeight={700}
@@ -514,7 +514,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
               New
             </Text>
             <Text
-              w={{ base: "36px", sm: "48px" }}
+              w={{ base: "28px", sm: "48px" }}
               textAlign="right"
               fontSize="xs"
               fontWeight={700}
@@ -524,7 +524,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
               Learn
             </Text>
             <Text
-              w={{ base: "36px", sm: "48px" }}
+              w={{ base: "28px", sm: "48px" }}
               textAlign="right"
               fontSize="xs"
               fontWeight={700}
@@ -533,7 +533,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
             >
               Due
             </Text>
-            <Box w={isOwner ? "64px" : "32px"} />
+            <Box w={isOwner ? { base: "72px", sm: "64px" } : { base: "36px", sm: "32px" }} />
           </HStack>
         </HStack>
 
@@ -574,16 +574,16 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                         )
                       }
                       size="xs"
-                      w="20px"
-                      h="20px"
-                      minW="20px"
+                      w={{ base: "28px", sm: "20px" }}
+                      h={{ base: "28px", sm: "20px" }}
+                      minW={{ base: "28px", sm: "20px" }}
                       rounded="md"
                       variant="ghost"
                       bg={toggleBg}
                       onClick={() => toggleCollapse(node.id)}
                     />
                   ) : (
-                    <Box w="20px" flexShrink={0} />
+                    <Box w={{ base: "28px", sm: "20px" }} flexShrink={0} />
                   )}
 
                   <Box
@@ -611,9 +611,9 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                 </HStack>
 
                 {/* Anki Counts + Quick Actions */}
-                <HStack spacing={{ base: 2, sm: 4 }} flexShrink={0}>
+                <HStack spacing={{ base: 1.5, sm: 4 }} flexShrink={0}>
                   <Text
-                    w={{ base: "36px", sm: "48px" }}
+                    w={{ base: "28px", sm: "48px" }}
                     textAlign="right"
                     fontSize={{ base: "sm", sm: "md" }}
                     fontWeight={node.newCount > 0 ? 700 : 500}
@@ -623,7 +623,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                     {node.newCount}
                   </Text>
                   <Text
-                    w={{ base: "36px", sm: "48px" }}
+                    w={{ base: "28px", sm: "48px" }}
                     textAlign="right"
                     fontSize={{ base: "sm", sm: "md" }}
                     fontWeight={node.learnCount > 0 ? 700 : 500}
@@ -633,7 +633,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                     {node.learnCount}
                   </Text>
                   <Text
-                    w={{ base: "36px", sm: "48px" }}
+                    w={{ base: "28px", sm: "48px" }}
                     textAlign="right"
                     fontSize={{ base: "sm", sm: "md" }}
                     fontWeight={node.reviewCount > 0 ? 700 : 500}
@@ -645,7 +645,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
 
                   <HStack
                     spacing={1}
-                    w={isOwner ? "64px" : "32px"}
+                    w={isOwner ? { base: "72px", sm: "64px" } : { base: "36px", sm: "32px" }}
                     justify="flex-end"
                   >
                     <Tooltip
@@ -658,11 +658,12 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                       <IconButton
                         aria-label={`Study ${node.shortName}`}
                         icon={<IconPlayerPlay size={15} />}
-                        size="xs"
+                        size={{ base: "sm", sm: "xs" }}
                         rounded="lg"
                         colorScheme={totalDue > 0 ? "orange" : "gray"}
                         variant={totalDue > 0 ? "solid" : "ghost"}
                         onMouseEnter={() => prefetchDeckStudy(node.id)}
+                        onMouseDown={() => prefetchDeckStudy(node.id)}
                         onClick={() => {
                           prefetchDeckStudy(node.id);
                           navigateOnce(`/${node.id}/anki`);
@@ -676,7 +677,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                           as={IconButton}
                           aria-label={`Deck actions for ${node.shortName}`}
                           icon={<Icon as={IconSettings} boxSize={4} />}
-                          size="xs"
+                          size={{ base: "sm", sm: "xs" }}
                           variant="ghost"
                           rounded="lg"
                           color={mutedText}

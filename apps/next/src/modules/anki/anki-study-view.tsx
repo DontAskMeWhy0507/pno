@@ -10,6 +10,10 @@ import {
   Heading,
   Icon,
   IconButton,
+  Menu,
+  MenuButton,
+  MenuItem,
+  MenuList,
   Spinner,
   Stack,
   Text,
@@ -22,6 +26,7 @@ import {
   IconArrowLeft,
   IconChartBar,
   IconClock,
+  IconDotsVertical,
   IconEdit,
   IconRefresh,
   IconSettings,
@@ -1179,31 +1184,31 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         </HStack>
 
         {/* Anki Review Counters + Replay/Edit */}
-        <HStack spacing={{ base: 1.5, sm: 2.5 }}>
+        <HStack spacing={{ base: 1, sm: 2.5 }} flexWrap="wrap" justify="flex-end">
           <Badge
             colorScheme="blue"
-            px={{ base: 2, sm: 2.5 }}
+            px={{ base: 1.5, sm: 2.5 }}
             py={1}
             rounded="md"
-            fontSize={{ base: "xs", sm: "sm" }}
+            fontSize={{ base: "2xs", sm: "sm" }}
           >
             New: {counts.new}
           </Badge>
           <Badge
             colorScheme="red"
-            px={{ base: 2, sm: 2.5 }}
+            px={{ base: 1.5, sm: 2.5 }}
             py={1}
             rounded="md"
-            fontSize={{ base: "xs", sm: "sm" }}
+            fontSize={{ base: "2xs", sm: "sm" }}
           >
             Learn: {counts.learn}
           </Badge>
           <Badge
             colorScheme="green"
-            px={{ base: 2, sm: 2.5 }}
+            px={{ base: 1.5, sm: 2.5 }}
             py={1}
             rounded="md"
-            fontSize={{ base: "xs", sm: "sm" }}
+            fontSize={{ base: "2xs", sm: "sm" }}
           >
             Review: {counts.review}
           </Badge>
@@ -1221,6 +1226,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               size="sm"
               variant="ghost"
               rounded="lg"
+              display={{ base: "none", sm: "inline-flex" }}
               onClick={() => setStatsModalOpen(true)}
             />
           </Tooltip>
@@ -1233,6 +1239,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 size="sm"
                 variant="ghost"
                 rounded="lg"
+                display={{ base: "none", sm: "inline-flex" }}
                 onClick={() => setOptionsModalOpen(true)}
               />
             </Tooltip>
@@ -1270,10 +1277,47 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 size="sm"
                 variant="outline"
                 rounded="lg"
+                display={{ base: "none", sm: "inline-flex" }}
                 onClick={() => setEditModalOpen(true)}
               />
             </Tooltip>
           )}
+
+          <Menu placement="bottom-end" isLazy>
+            <MenuButton
+              as={IconButton}
+              aria-label="More study actions"
+              icon={<IconDotsVertical size={17} />}
+              size="sm"
+              variant="ghost"
+              rounded="lg"
+              display={{ base: "inline-flex", sm: "none" }}
+            />
+            <MenuList fontSize="sm" zIndex={30}>
+              <MenuItem
+                icon={<IconChartBar size={15} />}
+                onClick={() => setStatsModalOpen(true)}
+              >
+                Statistics
+              </MenuItem>
+              {isOwner && (
+                <MenuItem
+                  icon={<IconSettings size={15} />}
+                  onClick={() => setOptionsModalOpen(true)}
+                >
+                  Deck Options
+                </MenuItem>
+              )}
+              {isOwner && currentCard && (
+                <MenuItem
+                  icon={<IconEdit size={15} />}
+                  onClick={() => setEditModalOpen(true)}
+                >
+                  Edit Card
+                </MenuItem>
+              )}
+            </MenuList>
+          </Menu>
         </HStack>
       </HStack>
 

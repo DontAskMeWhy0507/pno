@@ -94,10 +94,10 @@ export const AnkiBackgroundSyncPill: React.FC = () => {
             <Stack spacing={0} minW={0}>
               <Text fontSize="xs" fontWeight={700} noOfLines={1}>
                 {state.phase === "done"
-                  ? "Đã đồng bộ xong media!"
+                  ? "Media sync complete!"
                   : state.phase === "error"
-                    ? "Lỗi đồng bộ media"
-                    : "Đang tải ngầm âm thanh & ảnh..."}
+                    ? "Media sync error"
+                    : "Syncing audio & images..."}
               </Text>
               <Text fontSize="2xs" color={mutedText} noOfLines={1}>
                 {state.deckTitle}
@@ -120,7 +120,7 @@ export const AnkiBackgroundSyncPill: React.FC = () => {
             />
             <HStack justify="space-between" fontSize="2xs" color={mutedText}>
               <Text>
-                Gói {state.packsUploaded}/{state.totalPacks} ({pct}%)
+                Pack {state.packsUploaded}/{state.totalPacks} ({pct}%)
               </Text>
               <Text>
                 {(state.bytesUploaded / (1024 * 1024)).toFixed(1)} MB
@@ -132,15 +132,15 @@ export const AnkiBackgroundSyncPill: React.FC = () => {
 
         {state.phase === "done" && (
           <Text fontSize="xs" color="green.500">
-            {state.totalFiles.toLocaleString()} file ({state.totalPacks} gói ·{" "}
-            {state.mbPerSec.toFixed(1)} MB/s) đã sẵn sàng trên mọi thiết bị.
+            {state.totalFiles.toLocaleString()} files ({state.totalPacks} packs ·{" "}
+            {state.mbPerSec.toFixed(1)} MB/s) are now ready on all devices.
           </Text>
         )}
 
         {state.phase === "error" && (
           <Stack spacing={1.5}>
             <Text fontSize="xs" color="red.400">
-              {state.errorMessage || "Không thể tải media lên cloud."}
+              {state.errorMessage || "Unable to upload media to cloud."}
             </Text>
             {state.retryAvailable && (
               <Button
@@ -149,7 +149,7 @@ export const AnkiBackgroundSyncPill: React.FC = () => {
                 onClick={retryLastAnkiPackUpload}
                 alignSelf="flex-start"
               >
-                Thử lại tải media
+                Retry media sync
               </Button>
             )}
           </Stack>

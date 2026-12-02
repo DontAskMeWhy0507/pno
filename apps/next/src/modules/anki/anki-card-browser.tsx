@@ -270,7 +270,7 @@ const BrowserTableRow = React.memo<BrowserTableRowProps>(
             </Text>
           )}
         </Td>
-        <Td>
+        <Td display={{ base: "none", sm: "table-cell" }}>
           <Badge
             colorScheme="purple"
             variant="subtle"
@@ -591,6 +591,13 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+
+  // Default to vertical Cards layout on mobile screens without SSR hydration mismatch
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setViewMode("cards");
+    }
+  }, []);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [subdeckId, setSubdeckId] = useState<string>("all");
@@ -1814,7 +1821,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                       </Th>
                     )}
                     <Th>Card / Front</Th>
-                    <Th>Deck</Th>
+                    <Th display={{ base: "none", sm: "table-cell" }}>Deck</Th>
                     <Th>State</Th>
                     <Th>Due</Th>
                     <Th isNumeric display={{ base: "none", md: "table-cell" }}>

@@ -135,7 +135,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       toast({
         title: `Imported ${data.termsCount} cards${progressSummary}`,
         description: queuedPackJob
-          ? "Bạn có thể học ngay — âm thanh & hình ảnh đang tự đồng bộ ngầm ở góc dưới phải."
+          ? "You can start studying now — audio & images are syncing in the background at the bottom right."
           : undefined,
         status: "success",
         duration: 5000,
@@ -1132,7 +1132,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                 isDisabled={loading}
               >
                 <Text fontSize="sm" fontWeight={600}>
-                  Include scheduling &amp; review history (tiến trình học)
+                  Include scheduling &amp; review history
                 </Text>
               </Checkbox>
               <Text fontSize="xs" color={secondaryText} pl={6} mt={0.5}>
