@@ -2,6 +2,7 @@ import {
   computeDueDaysFromNow,
   extractMediaFilenamesFromHtml,
   mapAnkiConnectCardToSchedule,
+  mapAnkiConnectDeckConfigToOptions,
   normalizeFrontMatchKey,
   shouldPullAnkiSchedule,
   shouldPushPnoSchedule,
@@ -10,8 +11,9 @@ import {
 const DAY_MS = 86_400_000;
 
 describe("AnkiConnect sync helpers", () => {
-  test("mapAnkiConnectCardToSchedule maps New, Learning, Review, DayLearn, and Suspended queues", () => {
-    const nowMs = Date.UTC(2026, 5, 1, 12, 0, 0);
+  test("mapAnkiConnectCardToSchedule maps New, Learning, Review, DayLearn, Suspended, and Buried queues", () => {
+    const dayStartMs = Date.UTC(2026, 5, 1, 0, 0, 0);
+    const nowMs = dayStartMs + 12 * 3600_000;
 
     const newCard = mapAnkiConnectCardToSchedule(
       {
@@ -24,12 +26,13 @@ describe("AnkiConnect sync helpers", () => {
         due: 12,
         mod: 0,
       },
-      nowMs,
+      { nowMs, dayStartMs },
     );
     expect(newCard.queue).toBe("New");
     expect(newCard.easeFactor).toBe(2500);
     expect(newCard.lastReviewedAt).toBeNull();
     expect(newCard.due.getTime()).toBe(nowMs);
+    expect(newCard.createdAt.getTime()).toBe(dayStartMs - DAY_MS);
 
     const learningDueSec = Math.floor((nowMs + 600_000) / 1000);
     const learningCard = mapAnkiConnectCardToSchedule(
@@ -43,14 +46,15 @@ describe("AnkiConnect sync helpers", () => {
         due: learningDueSec,
         mod: Math.floor(nowMs / 1000),
       },
-      nowMs,
+      { nowMs, dayStartMs, introducedToday: true },
     );
     expect(learningCard.queue).toBe("Learning");
     expect(learningCard.due.getTime()).toBe(learningDueSec * 1000);
+    expect(learningCard.createdAt.getTime()).toBe(nowMs);
     expect(learningCard.lastReviewedAt?.getTime()).toBe(nowMs);
 
     const modSec = Math.floor(Date.UTC(2026, 4, 20, 8, 0, 0) / 1000);
-    const reviewCard = mapAnkiConnectCardToSchedule(
+    const reviewCardFallback = mapAnkiConnectCardToSchedule(
       {
         queue: 2,
         type: 2,
@@ -61,28 +65,12 @@ describe("AnkiConnect sync helpers", () => {
         due: 500,
         mod: modSec,
       },
-      nowMs,
+      { nowMs, dayStartMs },
     );
-    expect(reviewCard.queue).toBe("Review");
-    expect(reviewCard.interval).toBe(14);
-    expect(reviewCard.easeFactor).toBe(2650);
-    expect(reviewCard.due.getTime()).toBe(modSec * 1000 + 14 * DAY_MS);
-
-    const dayLearnCard = mapAnkiConnectCardToSchedule(
-      {
-        queue: 3,
-        type: 1,
-        interval: 1,
-        factor: 2300,
-        reps: 2,
-        lapses: 0,
-        due: 3,
-        mod: modSec,
-      },
-      nowMs,
-    );
-    expect(dayLearnCard.queue).toBe("DayLearn");
-    expect(dayLearnCard.due.getTime()).toBe(nowMs);
+    expect(reviewCardFallback.queue).toBe("Review");
+    expect(reviewCardFallback.interval).toBe(14);
+    expect(reviewCardFallback.easeFactor).toBe(2650);
+    expect(reviewCardFallback.due.getTime()).toBe(modSec * 1000 + 14 * DAY_MS);
 
     const suspendedCard = mapAnkiConnectCardToSchedule(
       {
@@ -95,10 +83,144 @@ describe("AnkiConnect sync helpers", () => {
         due: 100,
         mod: modSec,
       },
-      nowMs,
+      { nowMs, dayStartMs },
     );
     expect(suspendedCard.queue).toBe("Suspended");
     expect(suspendedCard.easeFactor).toBe(5000);
+
+    const buriedReview = mapAnkiConnectCardToSchedule(
+      {
+        queue: -2,
+        type: 2,
+        interval: 10,
+        factor: 2500,
+        reps: 4,
+        lapses: 0,
+        due: 100,
+        mod: modSec,
+      },
+      { nowMs, dayStartMs, ankiToday: 105 },
+    );
+    expect(buriedReview.queue).toBe("Review");
+    expect(buriedReview.due.getTime()).toBe(dayStartMs + DAY_MS);
+
+    const autoBuriedLearning = mapAnkiConnectCardToSchedule(
+      {
+        queue: -3,
+        type: 1,
+        interval: 0,
+        factor: 2500,
+        reps: 1,
+        lapses: 0,
+        due: learningDueSec,
+        mod: modSec,
+      },
+      { nowMs, dayStartMs, ankiToday: 105 },
+    );
+    expect(autoBuriedLearning.queue).toBe("Learning");
+    expect(autoBuriedLearning.due.getTime()).toBe(dayStartMs + DAY_MS);
+  });
+
+  test("mapAnkiConnectCardToSchedule computes exact ankiToday due dates and today review guards", () => {
+    const dayStartMs = Date.UTC(2026, 5, 1, 0, 0, 0);
+    const nowMs = dayStartMs + 10 * 3600_000;
+    const ankiToday = 500;
+    const editedTodayModSec = Math.floor((dayStartMs + 3600_000) / 1000);
+
+    // Overdue review card
+    const overdue = mapAnkiConnectCardToSchedule(
+      {
+        queue: 2,
+        type: 2,
+        interval: 10,
+        factor: 2500,
+        reps: 5,
+        lapses: 0,
+        due: 495,
+        mod: editedTodayModSec,
+      },
+      { nowMs, dayStartMs, ankiToday, ratedToday: false },
+    );
+    expect(overdue.due.getTime()).toBe(dayStartMs);
+    expect(overdue.createdAt.getTime()).toBe(dayStartMs - DAY_MS);
+    expect(overdue.lastReviewedAt!.getTime()).toBeLessThan(dayStartMs);
+
+    // Due in +7 days
+    const futureReview = mapAnkiConnectCardToSchedule(
+      {
+        queue: 2,
+        type: 2,
+        interval: 21,
+        factor: 2500,
+        reps: 8,
+        lapses: 0,
+        due: 507,
+        mod: editedTodayModSec,
+      },
+      { nowMs, dayStartMs, ankiToday, ratedToday: true },
+    );
+    expect(futureReview.due.getTime()).toBe(dayStartMs + 7 * DAY_MS);
+    expect(futureReview.lastReviewedAt!.getTime()).toBe(nowMs);
+
+    // DayLearn due today
+    const dayLearnToday = mapAnkiConnectCardToSchedule(
+      {
+        queue: 3,
+        type: 1,
+        interval: 1,
+        factor: 2500,
+        reps: 2,
+        lapses: 0,
+        due: 500,
+        mod: editedTodayModSec,
+      },
+      { nowMs, dayStartMs, ankiToday, ratedToday: false },
+    );
+    expect(dayLearnToday.queue).toBe("DayLearn");
+    expect(dayLearnToday.due.getTime()).toBe(dayStartMs);
+  });
+
+  test("mapAnkiConnectDeckConfigToOptions maps limits, steps, and intervals cleanly", () => {
+    const mapped = mapAnkiConnectDeckConfigToOptions({
+      new: {
+        perDay: 35,
+        delays: [1, 10, 60],
+        ints: [2, 5],
+        initialFactor: 2600,
+      },
+      rev: {
+        perDay: 300,
+        maxIvl: 18250,
+        ivlFct: 1.1,
+        ease4: 1.4,
+        hardFactor: 1.25,
+      },
+      lapse: {
+        delays: [15],
+        mult: 0.25,
+        minInt: 2,
+        leechFails: 6,
+        leechAction: 1,
+      },
+    });
+
+    expect(mapped).toEqual({
+      newCardsPerDay: 35,
+      learningStepsMinutes: [1, 10, 60],
+      graduatingIntervalDays: 2,
+      easyIntervalDays: 5,
+      startingEaseFactor: 2600,
+      maxReviewsPerDay: 300,
+      maxIntervalDays: 18250,
+      intervalModifier: 1.1,
+      easyIntervalBonus: 1.4,
+      hardIntervalMultiplier: 1.25,
+      relearningStepsMinutes: [15],
+      lapseNewIntervalMultiplier: 0.25,
+      minimumLapseIntervalDays: 2,
+      leechThreshold: 6,
+      leechAction: "tag_only",
+    });
   });
 
   test("computeDueDaysFromNow clamps past due dates to 0 and rounds future days", () => {
@@ -155,24 +277,25 @@ describe("AnkiConnect sync helpers", () => {
       ),
     ).toBe(false);
 
-    // PNO has more reps -> push, do not pull unless forced
+    // Newer mod on Anki pulls even if PNO has equal/higher reps
     expect(
       shouldPullAnkiSchedule(
         { reps: 5, lastReviewedAt: new Date(t1Sec * 1000) },
         { reps: 3, mod: t2Sec },
+      ),
+    ).toBe(true);
+    // Older mod and fewer reps on Anki does not pull unless forced
+    expect(
+      shouldPullAnkiSchedule(
+        { reps: 5, lastReviewedAt: new Date(t2Sec * 1000) },
+        { reps: 3, mod: t1Sec },
       ),
     ).toBe(false);
     expect(
       shouldPullAnkiSchedule(
-        { reps: 5, lastReviewedAt: new Date(t1Sec * 1000) },
-        { reps: 3, mod: t2Sec },
+        { reps: 5, lastReviewedAt: new Date(t2Sec * 1000) },
+        { reps: 3, mod: t1Sec },
         true,
-      ),
-    ).toBe(true);
-    expect(
-      shouldPushPnoSchedule(
-        { reps: 5, lastReviewedAt: new Date(t1Sec * 1000), queue: "Review" },
-        { reps: 3, mod: t2Sec, queue: 2 },
       ),
     ).toBe(true);
 

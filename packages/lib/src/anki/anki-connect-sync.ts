@@ -1,4 +1,4 @@
-import type { AnkiQueue } from "./srs";
+import type { AnkiDeckOptions, AnkiQueue } from "./srs";
 
 const DAY_MS = 86_400_000;
 
@@ -21,6 +21,31 @@ export interface AnkiConnectCardInfo {
   mod: number;
 }
 
+export interface AnkiConnectDeckConfig {
+  id?: number;
+  name?: string;
+  new?: {
+    perDay?: number;
+    delays?: number[];
+    ints?: number[];
+    initialFactor?: number;
+  };
+  rev?: {
+    perDay?: number;
+    maxIvl?: number;
+    ivlFct?: number;
+    ease4?: number;
+    hardFactor?: number;
+  };
+  lapse?: {
+    delays?: number[];
+    mult?: number;
+    minInt?: number;
+    leechFails?: number;
+    leechAction?: number;
+  };
+}
+
 export interface MappedAnkiConnectSchedule {
   queue: AnkiQueue;
   step: number;
@@ -30,6 +55,91 @@ export interface MappedAnkiConnectSchedule {
   lapses: number;
   due: Date;
   lastReviewedAt: Date | null;
+  createdAt: Date;
+}
+
+export interface MapAnkiConnectScheduleOptions {
+  nowMs?: number;
+  dayStartMs?: number;
+  ankiToday?: number | null;
+  introducedToday?: boolean;
+  ratedToday?: boolean;
+}
+
+/**
+ * Converts an AnkiConnect `getDeckConfig` payload into partial PNO `AnkiDeckOptions`.
+ */
+export function mapAnkiConnectDeckConfigToOptions(
+  cfg: AnkiConnectDeckConfig | null | undefined,
+): Partial<AnkiDeckOptions> {
+  if (!cfg || typeof cfg !== "object") return {};
+  const out: Partial<AnkiDeckOptions> = {};
+
+  if (typeof cfg.new?.perDay === "number" && Number.isFinite(cfg.new.perDay)) {
+    out.newCardsPerDay = Math.max(0, Math.min(9999, Math.trunc(cfg.new.perDay)));
+  }
+  if (
+    Array.isArray(cfg.new?.delays) &&
+    cfg.new.delays.length > 0 &&
+    cfg.new.delays.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
+  ) {
+    out.learningStepsMinutes = cfg.new.delays.map((n) => Number(n));
+  }
+  if (Array.isArray(cfg.new?.ints)) {
+    if (typeof cfg.new.ints[0] === "number" && cfg.new.ints[0] > 0) {
+      out.graduatingIntervalDays = Math.trunc(cfg.new.ints[0]);
+    }
+    if (typeof cfg.new.ints[1] === "number" && cfg.new.ints[1] > 0) {
+      out.easyIntervalDays = Math.trunc(cfg.new.ints[1]);
+    }
+  }
+  if (
+    typeof cfg.new?.initialFactor === "number" &&
+    cfg.new.initialFactor >= 1300
+  ) {
+    out.startingEaseFactor = Math.min(5000, Math.trunc(cfg.new.initialFactor));
+  }
+
+  if (typeof cfg.rev?.perDay === "number" && Number.isFinite(cfg.rev.perDay)) {
+    out.maxReviewsPerDay = Math.max(
+      0,
+      Math.min(9999, Math.trunc(cfg.rev.perDay)),
+    );
+  }
+  if (typeof cfg.rev?.maxIvl === "number" && cfg.rev.maxIvl > 0) {
+    out.maxIntervalDays = Math.trunc(cfg.rev.maxIvl);
+  }
+  if (typeof cfg.rev?.ivlFct === "number" && cfg.rev.ivlFct > 0) {
+    out.intervalModifier = Number(cfg.rev.ivlFct);
+  }
+  if (typeof cfg.rev?.ease4 === "number" && cfg.rev.ease4 > 0) {
+    out.easyIntervalBonus = Number(cfg.rev.ease4);
+  }
+  if (typeof cfg.rev?.hardFactor === "number" && cfg.rev.hardFactor > 0) {
+    out.hardIntervalMultiplier = Number(cfg.rev.hardFactor);
+  }
+
+  if (
+    Array.isArray(cfg.lapse?.delays) &&
+    cfg.lapse.delays.length > 0 &&
+    cfg.lapse.delays.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
+  ) {
+    out.relearningStepsMinutes = cfg.lapse.delays.map((n) => Number(n));
+  }
+  if (typeof cfg.lapse?.mult === "number" && cfg.lapse.mult >= 0) {
+    out.lapseNewIntervalMultiplier = Number(cfg.lapse.mult);
+  }
+  if (typeof cfg.lapse?.minInt === "number" && cfg.lapse.minInt > 0) {
+    out.minimumLapseIntervalDays = Math.trunc(cfg.lapse.minInt);
+  }
+  if (typeof cfg.lapse?.leechFails === "number" && cfg.lapse.leechFails > 0) {
+    out.leechThreshold = Math.trunc(cfg.lapse.leechFails);
+  }
+  if (typeof cfg.lapse?.leechAction === "number") {
+    out.leechAction = cfg.lapse.leechAction === 1 ? "tag_only" : "suspend";
+  }
+
+  return out;
 }
 
 /**
@@ -40,30 +150,47 @@ export function mapAnkiConnectCardToSchedule(
     AnkiConnectCardInfo,
     "queue" | "type" | "interval" | "factor" | "reps" | "lapses" | "due" | "mod"
   >,
-  nowMs = Date.now(),
+  nowOrOptions: number | MapAnkiConnectScheduleOptions = Date.now(),
 ): MappedAnkiConnectSchedule {
+  const opts: MapAnkiConnectScheduleOptions =
+    typeof nowOrOptions === "number" ? { nowMs: nowOrOptions } : nowOrOptions;
+  const nowMs = opts.nowMs ?? Date.now();
+  const dayStartMs = opts.dayStartMs ?? nowMs - (nowMs % DAY_MS);
+  const ankiToday =
+    typeof opts.ankiToday === "number" && Number.isFinite(opts.ankiToday)
+      ? Math.trunc(opts.ankiToday)
+      : null;
+
+  const isBuried = card.queue === -2 || card.queue === -3;
+
   let queue: AnkiQueue = "New";
-  switch (card.queue) {
-    case -1:
-      queue = "Suspended";
-      break;
-    case 0:
-      queue = "New";
-      break;
-    case 1:
-      queue = "Learning";
-      break;
-    case 2:
-      queue = "Review";
-      break;
-    case 3:
-      queue = "DayLearn";
-      break;
-    default:
-      if (card.type === 2) queue = "Review";
-      else if (card.type === 1 || card.type === 3) queue = "Learning";
-      else queue = "New";
-      break;
+  if (isBuried) {
+    if (card.type === 2) queue = "Review";
+    else if (card.type === 1 || card.type === 3) queue = "Learning";
+    else queue = "New";
+  } else {
+    switch (card.queue) {
+      case -1:
+        queue = "Suspended";
+        break;
+      case 0:
+        queue = "New";
+        break;
+      case 1:
+        queue = "Learning";
+        break;
+      case 2:
+        queue = "Review";
+        break;
+      case 3:
+        queue = "DayLearn";
+        break;
+      default:
+        if (card.type === 2) queue = "Review";
+        else if (card.type === 1 || card.type === 3) queue = "Learning";
+        else queue = "New";
+        break;
+    }
   }
 
   const easeFactor =
@@ -73,13 +200,27 @@ export function mapAnkiConnectCardToSchedule(
   const lapses = Math.max(0, Math.trunc(card.lapses || 0));
 
   let due: Date;
-  if (queue === "Learning" || queue === "DayLearn") {
+  if (isBuried) {
+    // Postpone buried cards to tomorrow so PNO does not count them as due today
+    due = new Date(dayStartMs + DAY_MS);
+  } else if (queue === "Learning") {
     due =
       card.due > 1_000_000_000
         ? new Date(card.due * 1000)
         : new Date(nowMs);
-  } else if (queue === "Review") {
-    if (card.mod > 0 && interval > 0) {
+  } else if (queue === "Review" || queue === "DayLearn") {
+    if (ankiToday !== null) {
+      const daysFromToday = card.due - ankiToday;
+      due =
+        daysFromToday <= 0
+          ? new Date(dayStartMs)
+          : new Date(dayStartMs + daysFromToday * DAY_MS);
+    } else if (queue === "DayLearn") {
+      due =
+        card.due > 1_000_000_000
+          ? new Date(card.due * 1000)
+          : new Date(nowMs);
+    } else if (card.mod > 0 && interval > 0) {
       due = new Date(card.mod * 1000 + interval * DAY_MS);
     } else {
       due = new Date(nowMs + Math.max(0, interval) * DAY_MS);
@@ -88,8 +229,21 @@ export function mapAnkiConnectCardToSchedule(
     due = new Date(nowMs);
   }
 
-  const lastReviewedAt =
-    reps > 0 && card.mod > 0 ? new Date(card.mod * 1000) : null;
+  const createdAt =
+    opts.introducedToday === true
+      ? new Date(nowMs)
+      : new Date(dayStartMs - DAY_MS);
+
+  let lastReviewedAt: Date | null = null;
+  if (opts.ratedToday === true || opts.introducedToday === true) {
+    lastReviewedAt = new Date(nowMs);
+  } else if (reps > 0 && card.mod > 0) {
+    const modMs = card.mod * 1000;
+    lastReviewedAt =
+      opts.ratedToday === false
+        ? new Date(Math.min(modMs, dayStartMs - 1000))
+        : new Date(modMs);
+  }
 
   return {
     queue,
@@ -100,6 +254,7 @@ export function mapAnkiConnectCardToSchedule(
     lapses,
     due,
     lastReviewedAt,
+    createdAt,
   };
 }
 
@@ -185,7 +340,6 @@ export function shouldPullAnkiSchedule(
 ): boolean {
   if (forceOverwrite || !existing) return true;
   if (incoming.reps > existing.reps) return true;
-  if (incoming.reps < existing.reps) return false;
   const existingModSec = existing.lastReviewedAt
     ? Math.floor(existing.lastReviewedAt.getTime() / 1000)
     : 0;

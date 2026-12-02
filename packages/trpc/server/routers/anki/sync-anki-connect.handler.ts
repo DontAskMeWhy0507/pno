@@ -8,6 +8,14 @@ import {
 } from "@pno/lib/src/anki/anki-connect-sync";
 import { normalizeDeckName } from "@pno/lib/src/anki/deck-tree";
 import {
+  getAnkiPreset,
+  parseAnkiDeckTemplate,
+} from "@pno/lib/src/anki/presets";
+import {
+  getAnkiDayStart,
+  resolveDeckOptions,
+} from "@pno/lib/src/anki/srs";
+import {
   sanitizeAnkiHtml,
   stripFrontSidePrefix,
 } from "@pno/lib/src/anki/template";
@@ -82,6 +90,63 @@ function extractFirstImageAssetUrl(
   return null;
 }
 
+function buildMergedAnkiTemplate(params: {
+  existingRaw: unknown;
+  incomingTemplate?: {
+    fields: string[];
+    qfmt: string;
+    afmt: string;
+    css: string;
+    isCloze: boolean;
+  };
+  incomingOptions?: Record<string, unknown>;
+}): Prisma.InputJsonValue | undefined {
+  const existingParsed = parseAnkiDeckTemplate(params.existingRaw);
+  const hasIncomingTpl = Boolean(params.incomingTemplate);
+  const hasIncomingOpts = Boolean(
+    params.incomingOptions && Object.keys(params.incomingOptions).length > 0,
+  );
+
+  if (!hasIncomingTpl && !hasIncomingOpts) {
+    return undefined;
+  }
+
+  const baseTpl =
+    existingParsed ??
+    (hasIncomingTpl
+      ? {
+          presetId: "custom" as const,
+          fields:
+            params.incomingTemplate!.fields.length > 0
+              ? params.incomingTemplate!.fields
+              : ["Front", "Back"],
+          qfmt: params.incomingTemplate!.qfmt || "{{Front}}",
+          afmt:
+            params.incomingTemplate!.afmt ||
+            "{{FrontSide}}<hr id=answer>{{Back}}",
+          css: params.incomingTemplate!.css,
+          isCloze: params.incomingTemplate!.isCloze,
+        }
+      : getAnkiPreset("basic"));
+
+  const mergedOptions = hasIncomingOpts
+    ? {
+        ...(existingParsed?.options ?? {}),
+        ...params.incomingOptions,
+      }
+    : existingParsed?.options;
+
+  return {
+    presetId: existingParsed?.presetId ?? baseTpl.presetId,
+    fields: baseTpl.fields,
+    qfmt: baseTpl.qfmt,
+    afmt: baseTpl.afmt,
+    css: baseTpl.css,
+    isCloze: baseTpl.isCloze,
+    ...(mergedOptions ? { options: mergedOptions } : {}),
+  } as Prisma.InputJsonValue;
+}
+
 export const pullFromAnkiConnectHandler = async ({
   ctx,
   input,
@@ -101,24 +166,31 @@ export const pullFromAnkiConnectHandler = async ({
 
   const resolvedMediaPrefix = input.mediaBase ?? "/api/anki/media";
   const hasTemplatePayload = Boolean(
-    input.qfmt || input.afmt || input.css || (input.fields && input.fields.length > 0),
+    input.qfmt ||
+      input.afmt ||
+      input.css ||
+      (input.fields && input.fields.length > 0),
   );
-  const templateJson: Prisma.InputJsonValue | undefined = hasTemplatePayload
-    ? ({
-        presetId: "ankiconnect",
+  const incomingTemplate = hasTemplatePayload
+    ? {
         fields: input.fields ?? [],
         qfmt: input.qfmt ?? "",
         afmt: input.afmt ?? "",
         css: input.css ?? "",
         isCloze: Boolean(input.isCloze),
-      } as Prisma.InputJsonValue)
+      }
     : undefined;
+
+  const ancestorTemplateJson = buildMergedAnkiTemplate({
+    existingRaw: null,
+    incomingTemplate,
+  });
 
   await ensureAncestorDecks(
     ctx.prisma,
     userId,
     normalizedDeckName,
-    templateJson,
+    ancestorTemplateJson,
   );
 
   // Locate or create the target Anki StudySet
@@ -140,6 +212,12 @@ export const pullFromAnkiConnectHandler = async ({
   let targetSet = candidateSets.find((s) => isAnkiStudySet(s)) ?? null;
   const now = new Date();
 
+  const mergedTemplateJson = buildMergedAnkiTemplate({
+    existingRaw: targetSet?.ankiTemplate ?? null,
+    incomingTemplate,
+    incomingOptions: input.deckOptions,
+  });
+
   if (!targetSet) {
     const created = await ctx.prisma.studySet.create({
       data: {
@@ -148,7 +226,7 @@ export const pullFromAnkiConnectHandler = async ({
         userId,
         created: true,
         tags: ["anki"],
-        ...(templateJson ? { ankiTemplate: templateJson } : {}),
+        ...(mergedTemplateJson ? { ankiTemplate: mergedTemplateJson } : {}),
       },
       select: {
         id: true,
@@ -167,14 +245,25 @@ export const pullFromAnkiConnectHandler = async ({
       },
     });
     targetSet = created;
-  } else if (templateJson && !targetSet.ankiTemplate) {
+  } else if (mergedTemplateJson) {
     await ctx.prisma.studySet.update({
       where: { id: targetSet.id },
-      data: { ankiTemplate: templateJson },
+      data: { ankiTemplate: mergedTemplateJson },
     });
+    targetSet = { ...targetSet, ankiTemplate: mergedTemplateJson as Prisma.JsonValue };
   }
 
   const studySetId = targetSet.id;
+
+  if (input.cards.length === 0) {
+    return {
+      studySetId,
+      deckName: normalizedDeckName,
+      createdCount: 0,
+      updatedCount: 0,
+      schedulesUpdated: 0,
+    };
+  }
 
   const existingTerms = await ctx.prisma.term.findMany({
     where: { studySetId, ephemeral: false },
@@ -390,22 +479,52 @@ export const pullFromAnkiConnectHandler = async ({
       mapped: ReturnType<typeof mapAnkiConnectCardToSchedule>;
     }> = [];
 
+    const parsedTpl = parseAnkiDeckTemplate(targetSet.ankiTemplate);
+    const resolvedOpts = resolveDeckOptions(parsedTpl?.options);
     const nowMs = now.getTime();
+    const dayStartMs = getAnkiDayStart(
+      now,
+      resolvedOpts.rolloverHour,
+      input.timezoneOffsetMinutes,
+    ).getTime();
+
+    const buildScheduleInput = (
+      card: TPullFromAnkiConnectSchema["cards"][number],
+    ) =>
+      mapAnkiConnectCardToSchedule(
+        {
+          queue: card.queue,
+          type: card.type,
+          interval: card.interval,
+          factor: card.easeFactor,
+          reps: card.reps,
+          lapses: card.lapses,
+          due: card.due,
+          mod: card.mod,
+        },
+        {
+          nowMs,
+          dayStartMs,
+          ankiToday: input.ankiToday ?? null,
+          introducedToday: card.introducedToday,
+          ratedToday: card.ratedToday,
+        },
+      );
 
     for (const { item, rank } of newItems) {
       const termId = createdTermByRank.get(rank);
       if (!termId) continue;
-      if (item.card.queue === 0 && item.card.reps === 0) continue;
-      const mapped = mapAnkiConnectCardToSchedule(
-        { ...item.card, factor: item.card.easeFactor },
-        nowMs,
-      );
+      const isPureNew =
+        item.card.queue === 0 &&
+        item.card.reps === 0 &&
+        !item.card.introducedToday;
+      if (isPureNew) continue;
+      const mapped = buildScheduleInput(item.card);
       schedulesToCreate.push({
         userId,
         termId,
         studySetId,
         ...mapped,
-        createdAt: now,
       });
     }
 
@@ -420,20 +539,20 @@ export const pullFromAnkiConnectHandler = async ({
       ) {
         continue;
       }
-      if (!existing && item.card.queue === 0 && item.card.reps === 0) {
+      const isPureNew =
+        item.card.queue === 0 &&
+        item.card.reps === 0 &&
+        !item.card.introducedToday;
+      if (!existing && isPureNew) {
         continue;
       }
-      const mapped = mapAnkiConnectCardToSchedule(
-        { ...item.card, factor: item.card.easeFactor },
-        nowMs,
-      );
+      const mapped = buildScheduleInput(item.card);
       if (!existing) {
         schedulesToCreate.push({
           userId,
           termId,
           studySetId,
           ...mapped,
-          createdAt: now,
         });
       } else {
         schedulesToUpdate.push({ termId, mapped });
@@ -462,6 +581,7 @@ export const pullFromAnkiConnectHandler = async ({
           lapses: mapped.lapses,
           due: mapped.due,
           lastReviewedAt: mapped.lastReviewedAt,
+          createdAt: mapped.createdAt,
         },
       });
       schedulesUpdated += 1;
@@ -485,8 +605,12 @@ export const getDeckSyncSnapshotHandler = async ({
   input: TGetDeckSyncSnapshotSchema;
 }) => {
   const userId = ctx.session.user.id;
-  let studySet: { id: string; title: string; tags: Prisma.JsonValue; description: string } | null =
-    null;
+  let studySet: {
+    id: string;
+    title: string;
+    tags: Prisma.JsonValue;
+    description: string;
+  } | null = null;
 
   if (input.studySetId) {
     studySet = await ctx.prisma.studySet.findFirst({

@@ -4,6 +4,7 @@ import { useSession } from "next-auth/react";
 import {
   computeDueDaysFromNow,
   extractMediaFilenamesFromHtml,
+  mapAnkiConnectDeckConfigToOptions,
   normalizeFrontMatchKey,
   shouldPushPnoSchedule,
   type AnkiConnectCardInfo,
@@ -64,12 +65,14 @@ import {
   createDeck,
   findCards,
   getAnkiConnectConfig,
+  getDeckConfig,
   getDeckNames,
   getDeckStats,
   invokeAnkiConnect,
   modelStyling,
   modelTemplates,
   notesInfo,
+  resolveAnkiToday,
   retrieveMediaFile,
   saveAnkiConnectConfig,
   setDueDate,
@@ -114,6 +117,20 @@ interface SyncSummary {
 
 function escapeAnkiDeckQuery(deckName: string): string {
   return deckName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function getDeckWithDescendants(
+  deckName: string,
+  allDeckNames: string[],
+): string[] {
+  const prefix = `${deckName}::`;
+  const result = [deckName];
+  for (const candidate of allDeckNames) {
+    if (candidate.startsWith(prefix)) {
+      result.push(candidate);
+    }
+  }
+  return result;
 }
 
 function buildFieldDisplayFrontBack(card: AnkiConnectCardInfo): {
@@ -361,20 +378,33 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
     void checkConnection(stored);
   }, [isOpen, checkConnection]);
 
+  const allKnownDeckNames = useMemo(() => {
+    const set = new Set<string>(ankiDeckNames);
+    for (const pno of pnoDecks) {
+      set.add(pno.title);
+    }
+    if (initialDeckName) set.add(initialDeckName);
+    return Array.from(set);
+  }, [ankiDeckNames, pnoDecks, initialDeckName]);
+
   useEffect(() => {
     if (!isOpen || didInitSelectionRef.current) return;
     if (initialDeckName) {
-      setSelectedDecks(new Set([initialDeckName]));
+      setSelectedDecks(
+        new Set(getDeckWithDescendants(initialDeckName, allKnownDeckNames)),
+      );
       didInitSelectionRef.current = true;
     } else if (ankiDeckNames.length > 0) {
       const firstNonDefault =
         ankiDeckNames.find((d) => d !== "Default") ?? ankiDeckNames[0];
       if (firstNonDefault) {
-        setSelectedDecks(new Set([firstNonDefault]));
+        setSelectedDecks(
+          new Set(getDeckWithDescendants(firstNonDefault, allKnownDeckNames)),
+        );
       }
       didInitSelectionRef.current = true;
     }
-  }, [isOpen, initialDeckName, ankiDeckNames]);
+  }, [isOpen, initialDeckName, ankiDeckNames, allKnownDeckNames]);
 
   const combinedDecks = useMemo<CombinedDeckRow[]>(() => {
     const map = new Map<string, CombinedDeckRow>();
@@ -435,10 +465,14 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
   ]);
 
   const toggleDeck = (name: string) => {
+    const group = getDeckWithDescendants(name, allKnownDeckNames);
     setSelectedDecks((prev) => {
       const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (next.has(name)) {
+        for (const d of group) next.delete(d);
+      } else {
+        for (const d of group) next.add(d);
+      }
       return next;
     });
   };
@@ -498,6 +532,22 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
     try {
       const sessionImportId = `ac_${Date.now().toString(36)}`;
 
+      let introducedTodaySet = new Set<number>();
+      let ratedTodaySet = new Set<number>();
+      let ankiToday: number | null = null;
+
+      if (syncMode === "pull" || syncMode === "two-way") {
+        setProgressLabel("Reading today's Anki study status...");
+        const [introIds, ratedIds, resolvedToday] = await Promise.all([
+          findCards("introduced:1", cfg).catch(() => [] as number[]),
+          findCards("rated:1", cfg).catch(() => [] as number[]),
+          resolveAnkiToday([], cfg),
+        ]);
+        introducedTodaySet = new Set(introIds);
+        ratedTodaySet = new Set(ratedIds);
+        ankiToday = resolvedToday;
+      }
+
       for (let deckIdx = 0; deckIdx < targets.length; deckIdx++) {
         const deckName = targets[deckIdx]!;
         const basePct = Math.round((deckIdx / targets.length) * 85) + 5;
@@ -507,15 +557,36 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
 
         if (syncMode === "pull" || syncMode === "two-way") {
           setProgressPct(basePct);
-          setProgressLabel(`${deckPrefix}: Reading cards from Anki Desktop...`);
-          const cardIds = await findCards(
-            `deck:"${escapeAnkiDeckQuery(deckName)}"`,
-            cfg,
-          );
+          setProgressLabel(`${deckPrefix}: Reading deck options & cards...`);
+
+          const [rawDeckCfg, cardIds] = await Promise.all([
+            getDeckConfig(deckName, cfg).catch(() => null),
+            findCards(`deck:"${escapeAnkiDeckQuery(deckName)}"`, cfg),
+          ]);
+          const deckOptions = rawDeckCfg
+            ? (mapAnkiConnectDeckConfigToOptions(rawDeckCfg) as Record<
+                string,
+                unknown
+              >)
+            : undefined;
+
           const fetchedInfos = await cardsInfo(cardIds, cfg);
           latestAnkiCards = fetchedInfos.filter((c) => c.deckName === deckName);
 
-          if (latestAnkiCards.length > 0) {
+          if (latestAnkiCards.length === 0) {
+            await pullMutation.mutateAsync({
+              deckName,
+              deckOptions,
+              ankiToday,
+              timezoneOffsetMinutes,
+              syncProgress,
+              forceOverwriteProgress,
+              cards: [],
+            });
+          } else {
+            if (ankiToday === null) {
+              ankiToday = await resolveAnkiToday(latestAnkiCards, cfg);
+            }
             const firstCard = latestAnkiCards[0]!;
             const modelName = firstCard.modelName;
             let tpl = modelCache.get(modelName);
@@ -601,6 +672,9 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 afmt: tpl?.afmt,
                 fields: firstFields,
                 isCloze: tpl?.isCloze,
+                deckOptions,
+                ankiToday,
+                timezoneOffsetMinutes,
                 mediaBase,
                 syncProgress,
                 forceOverwriteProgress,
@@ -620,6 +694,8 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     lapses: c.lapses,
                     due: c.due,
                     mod: c.mod,
+                    introducedToday: introducedTodaySet.has(c.cardId),
+                    ratedToday: ratedTodaySet.has(c.cardId),
                   };
                 }),
               });
@@ -1060,7 +1136,14 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                       px={3}
                       variant={active ? "solid" : "outline"}
                       colorScheme={active ? "purple" : "gray"}
-                      onClick={() => setSyncMode(mode.id)}
+                      onClick={() => {
+                        setSyncMode(mode.id);
+                        if (mode.id === "pull") {
+                          setForceOverwriteProgress(true);
+                        } else if (mode.id === "two-way") {
+                          setForceOverwriteProgress(false);
+                        }
+                      }}
                       isDisabled={isSyncing}
                       justifyContent="flex-start"
                     >
@@ -1140,10 +1223,14 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 ) : (
                   combinedDecks.map((deck) => {
                     const checked = selectedDecks.has(deck.name);
+                    const depth = deck.name.split("::").length - 1;
+                    const shortLabel =
+                      depth > 0 ? deck.name.split("::").pop() : deck.name;
                     return (
                       <HStack
                         key={deck.name}
-                        px={3}
+                        pl={3 + Math.min(depth, 4) * 5}
+                        pr={3}
                         py={2}
                         spacing={3}
                         cursor={isSyncing ? "default" : "pointer"}
@@ -1168,7 +1255,7 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                           noOfLines={1}
                           title={deck.name}
                         >
-                          {deck.name}
+                          {shortLabel}
                         </Text>
                         <HStack spacing={1.5} flexShrink={0}>
                           {deck.ankiTotal !== null && (

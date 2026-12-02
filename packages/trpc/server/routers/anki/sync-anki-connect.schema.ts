@@ -14,6 +14,8 @@ export const ZAnkiConnectCardPayloadSchema = z.object({
   lapses: z.number().int(),
   due: z.number().int(),
   mod: z.number().int(),
+  introducedToday: z.boolean().optional(),
+  ratedToday: z.boolean().optional(),
 });
 
 export const ZPullFromAnkiConnectSchema = z.object({
@@ -23,6 +25,9 @@ export const ZPullFromAnkiConnectSchema = z.object({
   afmt: z.string().optional(),
   fields: z.array(z.string()).optional(),
   isCloze: z.boolean().optional(),
+  deckOptions: z.record(z.unknown()).optional(),
+  ankiToday: z.number().int().nullable().optional(),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).default(0),
   mediaBase: z.string().nullable().optional(),
   syncProgress: z.boolean().default(true),
   forceOverwriteProgress: z.boolean().default(false),

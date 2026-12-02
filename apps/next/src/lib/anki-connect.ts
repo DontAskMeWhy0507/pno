@@ -1,4 +1,7 @@
-import type { AnkiConnectCardInfo } from "@pno/lib/src/anki/anki-connect-sync";
+import type {
+  AnkiConnectCardInfo,
+  AnkiConnectDeckConfig,
+} from "@pno/lib/src/anki/anki-connect-sync";
 
 export const DEFAULT_ANKICONNECT_URL = "http://127.0.0.1:8765";
 const STORAGE_URL_KEY = "pno_ankiconnect_url";
@@ -325,4 +328,71 @@ export async function triggerAnkiWebSync(
     ...config,
     timeoutMs: 60_000,
   });
+}
+
+export async function getDeckConfig(
+  deck: string,
+  config?: AnkiConnectConfig,
+): Promise<AnkiConnectDeckConfig> {
+  return invokeAnkiConnect<AnkiConnectDeckConfig>(
+    "getDeckConfig",
+    { deck },
+    config,
+  );
+}
+
+/**
+ * Resolves Anki's current collection day counter (`today`, days since collection creation)
+ * using `prop:due` on a review card.
+ */
+export async function resolveAnkiToday(
+  sampleReviewCards: Array<
+    Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue">
+  > = [],
+  config?: AnkiConnectConfig,
+): Promise<number | null> {
+  try {
+    const dueZeroIds = await findCards("prop:due=0 is:review", config);
+    if (dueZeroIds.length > 0) {
+      const info = await cardsInfo([dueZeroIds[0]!], config);
+      if (info[0] && Number.isFinite(info[0].due)) {
+        return info[0].due;
+      }
+    }
+
+    let sample = sampleReviewCards.find((c) => c.queue === 2) ?? null;
+    if (!sample) {
+      const reviewIds = await findCards("is:review", config);
+      if (reviewIds.length === 0) return null;
+      const info = await cardsInfo([reviewIds[0]!], config);
+      sample = info[0] ?? null;
+    }
+    if (!sample) return null;
+
+    const matchesLe = async (k: number) => {
+      const hits = await findCards(
+        `cid:${sample!.cardId} prop:due<=${k}`,
+        config,
+      );
+      return hits.length > 0;
+    };
+
+    let lo = -10_000;
+    let hi = 10_000;
+    if (!(await matchesLe(hi))) return null;
+    if (await matchesLe(lo)) return null;
+
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (await matchesLe(mid)) {
+        hi = mid;
+      } else {
+        lo = mid + 1;
+      }
+    }
+
+    return sample.due - lo;
+  } catch {
+    return null;
+  }
 }
