@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Box,
@@ -28,6 +28,7 @@ import {
   Select,
   SimpleGrid,
   Skeleton,
+  Spinner,
   Stack,
   Table,
   Tbody,
@@ -44,8 +45,6 @@ import {
 } from "@chakra-ui/react";
 import {
   IconChevronDown,
-  IconChevronLeft,
-  IconChevronRight,
   IconEdit,
   IconFolderSymlink,
   IconLayoutList,
@@ -196,6 +195,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   const headerBg = useColorModeValue("gray.50", "gray.900");
   const bulkBarBg = useColorModeValue("purple.50", "purple.900");
 
+  const PAGE_SIZE = 15;
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -203,6 +203,8 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   const [stateFilter, setStateFilter] = useState<CardStateFilter>("all");
   const [sortBy, setSortBy] = useState<SortByOption>("order");
   const [page, setPage] = useState(1);
+  const [loadedItems, setLoadedItems] = useState<AnkiBrowserItem[]>([]);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedMap, setSelectedMap] = useState<
     Map<string, { termId: string; studySetId: string }>
@@ -214,14 +216,20 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setDebouncedSearch(searchInput);
-      setPage(1);
+      setDebouncedSearch((prev) => {
+        if (prev !== searchInput) {
+          setPage(1);
+          setLoadedItems([]);
+        }
+        return searchInput;
+      });
     }, 250);
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
   useEffect(() => {
     setPage(1);
+    setLoadedItems([]);
     setSelectedMap(new Map());
   }, [rootStudySetId, subdeckId, stateFilter, sortBy]);
 
@@ -233,14 +241,68 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       state: stateFilter,
       sortBy,
       page,
-      pageSize: 50,
+      pageSize: PAGE_SIZE,
     },
     {
       keepPreviousData: true,
     },
   );
 
+  useEffect(() => {
+    const data = browseQuery.data;
+    if (!data) return;
+    const incoming = data.items as AnkiBrowserItem[];
+    if (data.page <= 1) {
+      setLoadedItems(incoming);
+      return;
+    }
+    setLoadedItems((prev) => {
+      const seen = new Set(prev.map((x) => x.id));
+      const next = [...prev];
+      for (const item of incoming) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          next.push(item);
+        }
+      }
+      return next;
+    });
+  }, [browseQuery.data]);
+
+  const totalCount = browseQuery.data?.totalCount ?? 0;
+  const totalSubtreeCards = browseQuery.data?.totalSubtreeCards ?? 0;
+  const totalPages = browseQuery.data?.totalPages ?? 1;
+  const subdeckOptions = browseQuery.data?.subdeckOptions ?? [];
+  const stateCounts = browseQuery.data?.stateCounts ?? {
+    all: 0,
+    new: 0,
+    learning: 0,
+    young: 0,
+    mature: 0,
+    suspended: 0,
+  };
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (
+          entries[0]?.isIntersecting &&
+          page < totalPages &&
+          !browseQuery.isFetching
+        ) {
+          setPage((p) => p + 1);
+        }
+      },
+      { rootMargin: "250px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [page, totalPages, browseQuery.isFetching]);
+
   const refreshAfterMutation = async () => {
+    setPage(1);
     await Promise.all([
       utils.anki.browseCards.invalidate({ studySetId: rootStudySetId }),
       utils.anki.getReviewQueue.invalidate({ studySetId: rootStudySetId }),
@@ -329,32 +391,19 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     },
   });
 
-  const items = (browseQuery.data?.items ?? []) as AnkiBrowserItem[];
-  const totalCount = browseQuery.data?.totalCount ?? 0;
-  const totalSubtreeCards = browseQuery.data?.totalSubtreeCards ?? 0;
-  const totalPages = browseQuery.data?.totalPages ?? 1;
-  const subdeckOptions = browseQuery.data?.subdeckOptions ?? [];
-  const stateCounts = browseQuery.data?.stateCounts ?? {
-    all: 0,
-    new: 0,
-    learning: 0,
-    young: 0,
-    mature: 0,
-    suspended: 0,
-  };
-
   const allPageSelected =
-    items.length > 0 && items.every((item) => selectedMap.has(item.id));
+    loadedItems.length > 0 &&
+    loadedItems.every((item) => selectedMap.has(item.id));
   const somePageSelected =
-    items.some((item) => selectedMap.has(item.id)) && !allPageSelected;
+    loadedItems.some((item) => selectedMap.has(item.id)) && !allPageSelected;
 
   const toggleSelectAllOnPage = () => {
     setSelectedMap((prev) => {
       const next = new Map(prev);
       if (allPageSelected) {
-        items.forEach((item) => next.delete(item.id));
+        loadedItems.forEach((item) => next.delete(item.id));
       } else {
-        items.forEach((item) =>
+        loadedItems.forEach((item) =>
           next.set(item.id, { termId: item.id, studySetId: item.studySetId }),
         );
       }
@@ -386,8 +435,6 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   };
 
   const selectedArray = Array.from(selectedMap.values());
-  const rangeStart = totalCount === 0 ? 0 : (page - 1) * 50 + 1;
-  const rangeEnd = Math.min(totalCount, page * 50);
 
   return (
     <Stack spacing={4} pt={2}>
@@ -631,7 +678,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       )}
 
       {/* Loading Skeleton */}
-      {browseQuery.isLoading && items.length === 0 && (
+      {browseQuery.isLoading && loadedItems.length === 0 && (
         <Stack spacing={2}>
           <Skeleton h="38px" rounded="lg" />
           <Skeleton h="38px" rounded="lg" />
@@ -641,7 +688,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       )}
 
       {/* Empty State */}
-      {!browseQuery.isLoading && items.length === 0 && (
+      {!browseQuery.isLoading && loadedItems.length === 0 && (
         <Card
           bg={cardBg}
           borderWidth="2px"
@@ -676,7 +723,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       )}
 
       {/* Table View (Default) */}
-      {items.length > 0 && viewMode === "table" && (
+      {loadedItems.length > 0 && viewMode === "table" && (
         <Box
           bg={cardBg}
           borderWidth="1px"
@@ -707,7 +754,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               </Tr>
             </Thead>
             <Tbody>
-              {items.map((item) => {
+              {loadedItems.map((item) => {
                 const meta = STATE_META[item.state];
                 const isSelected = selectedMap.has(item.id);
                 return (
@@ -857,9 +904,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       )}
 
       {/* Card List View */}
-      {items.length > 0 && viewMode === "cards" && (
+      {loadedItems.length > 0 && viewMode === "cards" && (
         <Stack spacing={3}>
-          {items.map((item, index) => {
+          {loadedItems.map((item, index) => {
             const meta = STATE_META[item.state];
             const safeFront = sanitizeAnkiHtml(item.word).html;
             const safeBack = sanitizeAnkiHtml(item.definition).html;
@@ -903,7 +950,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                         />
                       )}
                       <Badge colorScheme="purple" rounded="md" fontSize="2xs">
-                        #{rangeStart + index}
+                        #{index + 1}
                       </Badge>
                       <Badge variant="subtle" colorScheme="gray" fontSize="2xs">
                         {item.deckShortName}
@@ -1042,37 +1089,33 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         </Stack>
       )}
 
-      {/* Server Pagination Footer */}
+      {/* Infinite Scroll Footer */}
       {totalCount > 0 && (
-        <HStack justify="space-between" pt={1} wrap="wrap" gap={2}>
-          <Text fontSize="xs" color={secondaryColor}>
-            Showing {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()} of{" "}
-            {totalCount.toLocaleString()} card{totalCount > 1 ? "s" : ""}
-          </Text>
-          <HStack spacing={2}>
-            <Button
-              size="xs"
-              variant="outline"
-              leftIcon={<IconChevronLeft size={14} />}
-              isDisabled={page <= 1 || browseQuery.isFetching}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </Button>
-            <Text fontSize="xs" fontWeight={600}>
-              Page {page} / {totalPages}
+        <Stack spacing={2} pt={1} align="center">
+          <Box ref={loadMoreRef} h="1px" w="full" />
+          <HStack justify="space-between" w="full" wrap="wrap" gap={2}>
+            <Text fontSize="xs" color={secondaryColor}>
+              Showing {loadedItems.length.toLocaleString()} of{" "}
+              {totalCount.toLocaleString()} card{totalCount > 1 ? "s" : ""}
             </Text>
-            <Button
-              size="xs"
-              variant="outline"
-              rightIcon={<IconChevronRight size={14} />}
-              isDisabled={page >= totalPages || browseQuery.isFetching}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            >
-              Next
-            </Button>
+            {browseQuery.isFetching && page > 1 ? (
+              <HStack spacing={2} color={secondaryColor} fontSize="xs">
+                <Spinner size="xs" />
+                <Text>Loading next {PAGE_SIZE} cards...</Text>
+              </HStack>
+            ) : (
+              page < totalPages && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Load {Math.min(PAGE_SIZE, totalCount - loadedItems.length)} more
+                </Button>
+              )
+            )}
           </HStack>
-        </HStack>
+        </Stack>
       )}
 
       {/* Card Detail Drawer */}

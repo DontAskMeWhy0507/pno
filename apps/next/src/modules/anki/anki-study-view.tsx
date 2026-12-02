@@ -28,6 +28,7 @@ import {
   IconTrophy,
   IconVolume,
 } from "@tabler/icons-react";
+import { getDeckShortName } from "@pno/lib/src/anki/deck-tree";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
   calculateNextSchedule,
@@ -197,9 +198,17 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [elapsedSecs, setElapsedSecs] = useState(0);
   const [replaySignal, setReplaySignal] = useState(0);
+  const [sessionCounts, setSessionCounts] = useState<{
+    new: number;
+    learn: number;
+    review: number;
+  } | null>(null);
+  const [inFlightSubmitCount, setInFlightSubmitCount] = useState(0);
   const [undoStack, setUndoStack] = useState<
     Array<{
       ratedCard: SessionCard;
+      prevBucket: "new" | "learn" | "review";
+      addedLearn: boolean;
       undoData: {
         termId: string;
         studySetId: string;
@@ -220,7 +229,16 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   >([]);
   const cardShownAtRef = useRef<number>(Date.now());
   const inFlightTermsRef = useRef<Set<string>>(new Set());
-  const pendingUndoCardRef = useRef<Map<string, SessionCard>>(new Map());
+  const pendingUndoCardRef = useRef<
+    Map<
+      string,
+      {
+        ratedCard: SessionCard;
+        prevBucket: "new" | "learn" | "review";
+        addedLearn: boolean;
+      }
+    >
+  >(new Map());
   const lastLoadedUpdatedAtRef = useRef<number>(0);
   const cardScrollRef = useRef<HTMLDivElement>(null);
   const answerRef = useRef<HTMLDivElement>(null);
@@ -258,6 +276,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     setRemainingCards([]);
     setSessionInitialized(false);
     setIgnoreDailyLimit(false);
+    setSessionCounts(null);
+    setInFlightSubmitCount(0);
     setUndoStack([]);
     pendingUndoCardRef.current.clear();
     inFlightTermsRef.current.clear();
@@ -281,6 +301,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       );
       setActiveCard(picked.active);
       setRemainingCards(picked.remaining);
+      setSessionCounts({
+        new: queueQuery.data.counts.new,
+        learn: queueQuery.data.counts.learn,
+        review: queueQuery.data.counts.review,
+      });
       setSessionInitialized(true);
     }
   }, [
@@ -293,12 +318,18 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const submitReviewMutation = api.anki.submitReview.useMutation({
     onSuccess: (res, variables) => {
       inFlightTermsRef.current.delete(variables.termId);
-      const pendingCard = pendingUndoCardRef.current.get(variables.termId);
+      setInFlightSubmitCount((c) => Math.max(0, c - 1));
+      const pendingMeta = pendingUndoCardRef.current.get(variables.termId);
       pendingUndoCardRef.current.delete(variables.termId);
-      if (pendingCard && res.undoData) {
+      if (pendingMeta && res.undoData) {
         setUndoStack((prev) => [
           ...prev.slice(-19),
-          { ratedCard: pendingCard, undoData: res.undoData },
+          {
+            ratedCard: pendingMeta.ratedCard,
+            prevBucket: pendingMeta.prevBucket,
+            addedLearn: pendingMeta.addedLearn,
+            undoData: res.undoData,
+          },
         ]);
       }
       if (res.schedule?.queue === "Suspended") {
@@ -313,6 +344,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     },
     onError: (err, variables) => {
       inFlightTermsRef.current.delete(variables.termId);
+      setInFlightSubmitCount((c) => Math.max(0, c - 1));
       pendingUndoCardRef.current.delete(variables.termId);
       toast({
         title: "Could not save review",
@@ -336,8 +368,31 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   });
 
   const currentCard = activeCard;
+  const counts = useMemo(
+    () => sessionCounts ?? countPool(activeCard, remainingCards),
+    [sessionCounts, activeCard, remainingCards],
+  );
+  const totalRemainingSession = counts.new + counts.learn + counts.review;
+  const isRefilling =
+    sessionInitialized && currentCard === null && totalRemainingSession > 0;
   const isFinished =
-    !queueQuery.isLoading && sessionInitialized && currentCard === null;
+    !queueQuery.isLoading &&
+    !queueQuery.isFetching &&
+    sessionInitialized &&
+    currentCard === null &&
+    totalRemainingSession === 0;
+
+  useEffect(() => {
+    if (
+      isRefilling &&
+      inFlightSubmitCount === 0 &&
+      !queueQuery.isFetching
+    ) {
+      lastLoadedUpdatedAtRef.current = 0;
+      setSessionInitialized(false);
+      void queueQuery.refetch();
+    }
+  }, [isRefilling, inFlightSubmitCount, queueQuery]);
 
   // Track answer timing per card (capped by deckOptions.capAnswerTimeSecs)
   useEffect(() => {
@@ -389,15 +444,6 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         deckOptions.capAnswerTimeSecs * 1000,
       );
 
-      pendingUndoCardRef.current.set(ratedCard.termId, ratedCard);
-      submitReviewMutation.mutate({
-        studySetId: ratedCard.studySetId ?? studySetId,
-        termId: ratedCard.termId,
-        rating,
-        takenMillis,
-        timezoneOffsetMinutes,
-      });
-
       setIsAnswerShown(false);
 
       const prevState: CardScheduleState = {
@@ -417,6 +463,40 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       );
       const nextState = calculateNextSchedule(prevState, rating, now, schedCfg);
       const stayInIntradaySession = nextState.queue === "Learning";
+      const prevBucket: "new" | "learn" | "review" =
+        prevState.queue === "New"
+          ? "new"
+          : prevState.queue === "Review"
+            ? "review"
+            : "learn";
+
+      pendingUndoCardRef.current.set(ratedCard.termId, {
+        ratedCard,
+        prevBucket,
+        addedLearn: stayInIntradaySession,
+      });
+      setInFlightSubmitCount((c) => c + 1);
+      submitReviewMutation.mutate({
+        studySetId: ratedCard.studySetId ?? studySetId,
+        termId: ratedCard.termId,
+        rating,
+        takenMillis,
+        timezoneOffsetMinutes,
+      });
+
+      setSessionCounts((prev) => {
+        if (!prev) return prev;
+        return {
+          new: Math.max(0, prev.new - (prevBucket === "new" ? 1 : 0)),
+          review: Math.max(0, prev.review - (prevBucket === "review" ? 1 : 0)),
+          learn: Math.max(
+            0,
+            prev.learn -
+              (prevBucket === "learn" ? 1 : 0) +
+              (stayInIntradaySession ? 1 : 0),
+          ),
+        };
+      });
 
       const nextPool = stayInIntradaySession
         ? [
@@ -467,6 +547,19 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       return filtered;
     });
     setActiveCard(entry.ratedCard);
+    setSessionCounts((prev) => {
+      if (!prev) return prev;
+      return {
+        new: prev.new + (entry.prevBucket === "new" ? 1 : 0),
+        review: prev.review + (entry.prevBucket === "review" ? 1 : 0),
+        learn: Math.max(
+          0,
+          prev.learn +
+            (entry.prevBucket === "learn" ? 1 : 0) -
+            (entry.addedLearn ? 1 : 0),
+        ),
+      };
+    });
     setIsAnswerShown(false);
     setReviewStepCount((prev) => Math.max(0, prev - 1));
     cardShownAtRef.current = Date.now();
@@ -578,10 +671,6 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     "rgba(23, 25, 35, 0.86)",
   );
   const barBorderColor = useColorModeValue("gray.200", "gray.700");
-  const counts = useMemo(
-    () => countPool(activeCard, remainingCards),
-    [activeCard, remainingCards],
-  );
 
   // Reset card scroll position when advancing to a new card or switching decks
   useEffect(() => {
@@ -611,12 +700,14 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     };
   }, [isAnswerShown, reviewStepCount]);
 
-  if (queueQuery.isLoading) {
+  if (queueQuery.isLoading || isRefilling) {
     return (
       <Container maxW="3xl" py={20} textAlign="center">
         <Spinner size="xl" color="orange.400" />
         <Text mt={4} color={secondaryText}>
-          Loading Anki review queue...
+          {isRefilling
+            ? "Loading next cards..."
+            : "Loading Anki review queue..."}
         </Text>
       </Container>
     );
@@ -682,7 +773,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               leftIcon={<IconRefresh size={18} />}
               isLoading={queueQuery.isFetching}
               onClick={() => {
-                lastLoadedUpdatedAtRef.current = queueQuery.dataUpdatedAt;
+                lastLoadedUpdatedAtRef.current = 0;
+                setSessionCounts(null);
                 setReviewStepCount(0);
                 setActiveCard(null);
                 setRemainingCards([]);
@@ -700,6 +792,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 isLoading={queueQuery.isFetching}
                 onClick={() => {
                   lastLoadedUpdatedAtRef.current = 0;
+                  setSessionCounts(null);
                   setIgnoreDailyLimit(true);
                   setReviewStepCount(0);
                   setActiveCard(null);
@@ -764,18 +857,36 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           {currentCard?.studySetId &&
             currentCard.studySetId !== studySetId &&
             currentCard.deckName && (
-              <Badge
-                colorScheme="purple"
-                variant="subtle"
-                px={2}
-                py={0.5}
-                rounded="md"
-                fontSize="xs"
-                maxW="180px"
-                noOfLines={1}
-              >
-                {currentCard.deckName}
-              </Badge>
+              <HStack spacing={1.5} minW={0} maxW={{ base: "220px", sm: "360px" }}>
+                {deckInfo?.title && (
+                  <>
+                    <Text
+                      fontSize="xs"
+                      fontWeight={600}
+                      color={secondaryText}
+                      noOfLines={1}
+                    >
+                      {getDeckShortName(deckInfo.title)}
+                    </Text>
+                    <Text fontSize="xs" color={secondaryText}>
+                      ›
+                    </Text>
+                  </>
+                )}
+                <Badge
+                  colorScheme="purple"
+                  variant="subtle"
+                  px={2}
+                  py={0.5}
+                  rounded="md"
+                  fontSize="xs"
+                  maxW="180px"
+                  noOfLines={1}
+                  flexShrink={0}
+                >
+                  {currentCard.deckName}
+                </Badge>
+              </HStack>
             )}
         </HStack>
 
