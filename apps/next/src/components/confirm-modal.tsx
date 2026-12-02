@@ -44,6 +44,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       isCentered
+      motionPreset="none"
       finalFocusRef={finalFocusRef}
     >
       <Modal.Overlay />

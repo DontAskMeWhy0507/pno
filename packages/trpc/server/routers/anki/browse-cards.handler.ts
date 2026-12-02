@@ -7,7 +7,7 @@ import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import { resolveDeckOptions } from "@pno/lib/src/anki/srs";
 
 import type { NonNullableUserContext } from "../../lib/types";
-import { assertStudySetReadable } from "./access";
+import { assertStudySetRowReadable } from "./access";
 import type { TBrowseAnkiCardsSchema } from "./browse-cards.schema";
 import { getAnkiDeckSubtree } from "./subtree";
 
@@ -26,7 +26,6 @@ export const browseCardsHandler = async ({
   input: TBrowseAnkiCardsSchema;
 }) => {
   const userId = ctx.session.user.id;
-  await assertStudySetReadable(ctx, input.studySetId);
 
   const studySet = await ctx.prisma.studySet.findUnique({
     where: { id: input.studySetId },
@@ -35,6 +34,8 @@ export const browseCardsHandler = async ({
       title: true,
       description: true,
       userId: true,
+      created: true,
+      visibility: true,
       tags: true,
       ankiTemplate: true,
       _count: {
@@ -44,6 +45,8 @@ export const browseCardsHandler = async ({
       },
     },
   });
+
+  await assertStudySetRowReadable(ctx, studySet);
 
   if (!studySet) {
     return {
@@ -132,15 +135,36 @@ export const browseCardsHandler = async ({
     };
   }
 
-  const needle = foldAnkiSearchText(input.search.trim());
+  const rawSearch = input.search.trim();
+  const needle = foldAnkiSearchText(rawSearch);
   const needsSearch = needle.length > 0;
   const needsAlphaSort =
     input.sortBy === "alpha_asc" || input.sortBy === "alpha_desc";
 
+  // Push ASCII text search down to MySQL when no deck shortName matches,
+  // avoiding transferring thousands of HTML blobs over the wire.
+  const canPushSearchToDb =
+    needsSearch &&
+    /^[a-zA-Z0-9_-]{2,}$/.test(rawSearch) &&
+    !queryDeckIds.some((id) =>
+      foldAnkiSearchText(deckMetaById.get(id)?.shortName ?? "").includes(needle),
+    );
+
   // Step 1: Lightweight scalar scan (avoid wordRichText/assetUrl and avoid HTML-stripping unless searching/alpha-sorting)
   const [terms, schedules] = await Promise.all([
     ctx.prisma.term.findMany({
-      where: { studySetId: { in: queryDeckIds }, ephemeral: false },
+      where: {
+        studySetId: { in: queryDeckIds },
+        ephemeral: false,
+        ...(canPushSearchToDb
+          ? {
+              OR: [
+                { word: { contains: rawSearch } },
+                { definition: { contains: rawSearch } },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ rank: "asc" }],
       select: {
         id: true,

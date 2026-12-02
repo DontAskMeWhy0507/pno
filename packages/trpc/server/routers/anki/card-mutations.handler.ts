@@ -120,7 +120,13 @@ export const addCardHandler = async ({
   ctx: NonNullableUserContext;
   input: TAddAnkiCardSchema;
 }) => {
-  const studySet = await assertDeckOwner(ctx, input.studySetId);
+  const [studySet, maxRankRow] = await Promise.all([
+    assertDeckOwner(ctx, input.studySetId),
+    ctx.prisma.term.aggregate({
+      where: { studySetId: input.studySetId, ephemeral: false },
+      _max: { rank: true },
+    }),
+  ]);
   const deckTemplate = parseAnkiDeckTemplate(studySet.ankiTemplate);
   const payload = buildCardPayload(input, deckTemplate);
 
@@ -131,10 +137,6 @@ export const addCardHandler = async ({
     });
   }
 
-  const maxRankRow = await ctx.prisma.term.aggregate({
-    where: { studySetId: input.studySetId, ephemeral: false },
-    _max: { rank: true },
-  });
   const nextRank = (maxRankRow._max.rank ?? -1) + 1;
 
   return await ctx.prisma.term.create({
@@ -170,46 +172,42 @@ export const updateCardHandler = async ({
   const deckTemplate = parseAnkiDeckTemplate(studySet.ankiTemplate);
   const payload = buildCardPayload(input, deckTemplate);
 
-  const existing = await ctx.prisma.term.findUnique({
-    where: {
-      id_studySetId: {
-        id: input.termId,
-        studySetId: input.studySetId,
+  try {
+    return await ctx.prisma.term.update({
+      where: {
+        id_studySetId: {
+          id: input.termId,
+          studySetId: input.studySetId,
+        },
       },
-    },
-    select: { id: true },
-  });
-
-  if (!existing) {
-    throw new TRPCError({
-      code: "NOT_FOUND",
-      message: "Card not found in this deck.",
+      data: {
+        word: payload.word,
+        definition: payload.definition,
+        wordRichText: payload.wordRichText,
+        assetUrl: payload.assetUrl,
+      },
+      select: {
+        id: true,
+        rank: true,
+        word: true,
+        definition: true,
+        wordRichText: true,
+        assetUrl: true,
+        studySetId: true,
+      },
     });
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2025"
+    ) {
+      throw new TRPCError({
+        code: "NOT_FOUND",
+        message: "Card not found in this deck.",
+      });
+    }
+    throw err;
   }
-
-  return await ctx.prisma.term.update({
-    where: {
-      id_studySetId: {
-        id: input.termId,
-        studySetId: input.studySetId,
-      },
-    },
-    data: {
-      word: payload.word,
-      definition: payload.definition,
-      wordRichText: payload.wordRichText,
-      assetUrl: payload.assetUrl,
-    },
-    select: {
-      id: true,
-      rank: true,
-      word: true,
-      definition: true,
-      wordRichText: true,
-      assetUrl: true,
-      studySetId: true,
-    },
-  });
 };
 
 export const deleteCardHandler = async ({
@@ -219,16 +217,40 @@ export const deleteCardHandler = async ({
   ctx: NonNullableUserContext;
   input: TDeleteAnkiCardSchema;
 }) => {
-  await assertDeckOwner(ctx, input.studySetId);
+  const userId = ctx.session.user.id;
 
-  await ctx.prisma.term.delete({
-    where: {
-      id_studySetId: {
-        id: input.termId,
-        studySetId: input.studySetId,
-      },
-    },
-  });
+  // Enforce deck ownership and delete Term + AnkiCardSchedule in 1 atomic RTT
+  // (avoids sequential assertDeckOwner + Prisma's 5-table JS cascade emulation).
+  const [deletedTerms] = await Promise.all([
+    ctx.prisma.$executeRaw`
+      DELETE t FROM Term t
+      INNER JOIN StudySet s ON t.studySetId = s.id
+      WHERE t.id = ${input.termId}
+        AND t.studySetId = ${input.studySetId}
+        AND s.userId = ${userId}
+    `,
+    ctx.prisma.$executeRaw`
+      DELETE a FROM AnkiCardSchedule a
+      INNER JOIN StudySet s ON a.studySetId = s.id
+      WHERE a.termId = ${input.termId}
+        AND a.studySetId = ${input.studySetId}
+        AND s.userId = ${userId}
+    `,
+  ]);
+
+  if (deletedTerms === 0) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Anki deck or card not found, or you do not have permission to edit it.",
+    });
+  }
+
+  void Promise.all([
+    ctx.prisma.ankiReviewLog.deleteMany({ where: { termId: input.termId } }),
+    ctx.prisma.starredTerm.deleteMany({ where: { termId: input.termId } }),
+    ctx.prisma.studiableTerm.deleteMany({ where: { termId: input.termId } }),
+    ctx.prisma.distractor.deleteMany({ where: { termId: input.termId } }),
+  ]).catch(() => undefined);
 
   return { deletedId: input.termId };
 };
@@ -240,18 +262,20 @@ export const setCardSuspendedHandler = async ({
   ctx: NonNullableUserContext;
   input: TSetCardSuspendedSchema;
 }) => {
-  await assertStudySetReadable(ctx, input.studySetId);
   const userId = ctx.session.user.id;
   const now = new Date();
 
-  const existing = await ctx.prisma.ankiCardSchedule.findUnique({
-    where: {
-      userId_termId: {
-        userId,
-        termId: input.termId,
+  const [, existing] = await Promise.all([
+    assertStudySetReadable(ctx, input.studySetId),
+    ctx.prisma.ankiCardSchedule.findUnique({
+      where: {
+        userId_termId: {
+          userId,
+          termId: input.termId,
+        },
       },
-    },
-  });
+    }),
+  ]);
 
   if (input.suspended) {
     const schedule = await ctx.prisma.ankiCardSchedule.upsert({

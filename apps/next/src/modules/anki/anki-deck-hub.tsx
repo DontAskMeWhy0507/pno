@@ -246,8 +246,27 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
       ignoreDailyLimit: false,
       includeCards: false,
     },
-    { staleTime: 0, refetchOnMount: "always", enabled: status === "authenticated" },
+    { staleTime: 10_000, enabled: status === "authenticated" },
   );
+
+  // Idle-prefetch the Study route bundle and review queue after the Hub settles
+  // so clicking "Study Now" (e.g. after Options/Stats) enters immediately without contention.
+  useEffect(() => {
+    if (status !== "authenticated" || !queueQuery.data) return;
+    const timer = window.setTimeout(() => {
+      void router.prefetch(`/${data.id}/anki`);
+      const studyInput = {
+        studySetId: data.id,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        limit: 100,
+      };
+      if (!utils.anki.getReviewQueue.getData(studyInput)) {
+        void utils.anki.getReviewQueue.prefetch(studyInput);
+      }
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [status, queueQuery.data, data.id, timezoneOffsetMinutes, router, utils]);
 
   const ancestorBreadcrumbs = useMemo(() => {
     if (queueQuery.data?.ancestors) {
@@ -482,7 +501,23 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                     size={{ base: "md", md: "lg" }}
                     colorScheme="orange"
                     leftIcon={<IconPlayerPlay size={18} />}
-                    onClick={() => navigateOnce(`/${data.id}/anki`)}
+                    onMouseEnter={() => {
+                      void utils.anki.getReviewQueue.prefetch({
+                        studySetId: data.id,
+                        timezoneOffsetMinutes,
+                        ignoreDailyLimit: false,
+                        limit: 100,
+                      });
+                    }}
+                    onClick={() => {
+                      void utils.anki.getReviewQueue.prefetch({
+                        studySetId: data.id,
+                        timezoneOffsetMinutes,
+                        ignoreDailyLimit: false,
+                        limit: 100,
+                      });
+                      navigateOnce(`/${data.id}/anki`);
+                    }}
                     fontSize="md"
                     px={{ base: 6, md: 8 }}
                     h={{ base: "44px", md: "52px" }}

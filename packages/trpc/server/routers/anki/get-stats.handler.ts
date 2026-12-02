@@ -7,7 +7,7 @@ import {
 } from "@pno/lib/src/anki/stats";
 
 import type { NonNullableUserContext } from "../../lib/types";
-import { assertStudySetReadable } from "./access";
+import { assertStudySetRowReadable } from "./access";
 import type { TGetAnkiStatsSchema } from "./get-stats.schema";
 import { getAnkiDeckSubtree, isAnkiStudySet } from "./subtree";
 
@@ -26,12 +26,19 @@ export const getStatsHandler = async ({
   let subtreeDeckIds: string[] = [];
 
   if (input.studySetId) {
-    await assertStudySetReadable(ctx, input.studySetId);
-
     const studySet = await ctx.prisma.studySet.findUnique({
       where: { id: input.studySetId },
-      select: { id: true, title: true, userId: true, ankiTemplate: true },
+      select: {
+        id: true,
+        title: true,
+        userId: true,
+        created: true,
+        visibility: true,
+        ankiTemplate: true,
+      },
     });
+    await assertStudySetRowReadable(ctx, studySet);
+
     deckTitle = studySet?.title ?? "";
     studySetTemplate = studySet?.ankiTemplate ?? null;
 

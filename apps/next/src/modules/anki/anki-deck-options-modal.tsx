@@ -137,10 +137,15 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
       onSaved?.();
       onClose();
       void Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getDeckTree.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
-        utils.anki.getStats.invalidate({ studySetId }),
+        utils.anki.getDeckTree.invalidate(undefined, { refetchType: "none" }),
+        utils.anki.getReviewQueue.invalidate(
+          { studySetId },
+          { refetchType: "active" },
+        ),
+        utils.anki.getStats.invalidate(
+          { studySetId },
+          { refetchType: "active" },
+        ),
       ]);
     },
     onError: (err) => {
@@ -254,6 +259,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
       onClose={onClose}
       size={{ base: "full", md: "2xl" }}
       scrollBehavior="inside"
+      motionPreset="none"
     >
       <ModalOverlay />
       <ModalContent>

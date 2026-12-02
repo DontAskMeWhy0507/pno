@@ -2,21 +2,19 @@ import { TRPCError } from "@trpc/server";
 
 import type { NonNullableUserContext } from "../../lib/types";
 
-export async function assertStudySetReadable(
+export async function assertStudySetRowReadable(
   ctx: NonNullableUserContext,
-  studySetId: string,
+  studySet: {
+    id: string;
+    userId: string;
+    created: boolean;
+    visibility: string;
+  } | null,
 ): Promise<void> {
-  const studySet = await ctx.prisma.studySet.findUnique({
-    where: { id: studySetId },
-    select: {
-      id: true,
-      userId: true,
-      created: true,
-      visibility: true,
-    },
-  });
-
-  if (!studySet || (!studySet.created && studySet.userId !== ctx.session.user.id)) {
+  if (
+    !studySet ||
+    (!studySet.created && studySet.userId !== ctx.session.user.id)
+  ) {
     throw new TRPCError({
       code: "NOT_FOUND",
       message: "Study set not found",
@@ -39,7 +37,7 @@ export async function assertStudySetReadable(
   ) {
     const allowed = await ctx.prisma.allowedClassesOnStudySets.findFirst({
       where: {
-        studySetId,
+        studySetId: studySet.id,
         class: {
           members: {
             some: {
@@ -58,4 +56,21 @@ export async function assertStudySetReadable(
       });
     }
   }
+}
+
+export async function assertStudySetReadable(
+  ctx: NonNullableUserContext,
+  studySetId: string,
+): Promise<void> {
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: studySetId },
+    select: {
+      id: true,
+      userId: true,
+      created: true,
+      visibility: true,
+    },
+  });
+
+  await assertStudySetRowReadable(ctx, studySet);
 }

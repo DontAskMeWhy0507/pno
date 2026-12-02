@@ -6,9 +6,57 @@ import { env } from "@pno/env/server";
 import { USERNAME_REPLACE_REGEXP } from "@pno/lib/constants/characters";
 import type { PrismaClient, UserType } from "@pno/prisma/client";
 
+const SESSION_CACHE_TTL_MS = 60_000;
+const SESSION_CACHE_MAX_ENTRIES = 500;
+
 export function CustomPrismaAdapter(p: PrismaClient): Adapter {
+  const baseAdapter = PrismaAdapter(p);
+  const sessionCache = new Map<
+    string,
+    {
+      value: Awaited<ReturnType<NonNullable<Adapter["getSessionAndUser"]>>>;
+      cachedAt: number;
+    }
+  >();
+
   return {
-    ...PrismaAdapter(p),
+    ...baseAdapter,
+    getSessionAndUser: async (sessionToken) => {
+      const now = Date.now();
+      const cached = sessionCache.get(sessionToken);
+      if (cached && now - cached.cachedAt < SESSION_CACHE_TTL_MS) {
+        if (cached.value && cached.value.session.expires.getTime() > now) {
+          return cached.value;
+        }
+        sessionCache.delete(sessionToken);
+      }
+
+      const result = await baseAdapter.getSessionAndUser!(sessionToken);
+      if (result && result.session.expires.getTime() > now) {
+        if (sessionCache.size >= SESSION_CACHE_MAX_ENTRIES) {
+          const oldestKey = sessionCache.keys().next().value;
+          if (oldestKey !== undefined) sessionCache.delete(oldestKey);
+        }
+        sessionCache.set(sessionToken, { value: result, cachedAt: now });
+      }
+      return result;
+    },
+    updateSession: async (data) => {
+      sessionCache.delete(data.sessionToken);
+      return baseAdapter.updateSession!(data);
+    },
+    deleteSession: async (sessionToken) => {
+      sessionCache.delete(sessionToken);
+      await baseAdapter.deleteSession!(sessionToken);
+    },
+    updateUser: async (data) => {
+      for (const [token, entry] of Array.from(sessionCache.entries())) {
+        if (entry.value?.user?.id === data.id) {
+          sessionCache.delete(token);
+        }
+      }
+      return baseAdapter.updateUser!(data);
+    },
     createUser: async (data) => {
       const name = data.name;
 

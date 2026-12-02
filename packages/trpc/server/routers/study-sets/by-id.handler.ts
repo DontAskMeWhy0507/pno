@@ -30,18 +30,34 @@ type WidenedReturn = Widen<Widened> & {
 type WidenedTerm = Widen<Widened["terms"][number]>;
 
 export const byIdHandler = async ({ ctx, input }: ByIdOptions) => {
-  let studySet = (
+  const userId = ctx.session.user.id;
+  const containerKey = {
+    userId,
+    entityId: input.studySetId,
+    type: "StudySet" as const,
+  };
+
+  const [initialStudySet, existingContainer] = await Promise.all([
     input.withDistractors
-      ? await getWithDistractors(input.studySetId)
+      ? getWithDistractors(input.studySetId)
       : input.withCollab
-        ? await getWithCollab(input.studySetId, ctx.session.user.id)
-        : await get(input.studySetId)
-  ) as WidenedReturn;
+        ? getWithCollab(input.studySetId, userId)
+        : get(input.studySetId),
+    ctx.prisma.container.findUnique({
+      where: { userId_entityId_type: containerKey },
+      include: {
+        starredTerms: true,
+        studiableTerms: true,
+      },
+    }),
+  ]);
+
+  let studySet = initialStudySet as WidenedReturn;
 
   if (!input.withDistractors && !input.withCollab && studySet?.type === "Collab") {
     studySet = (await getWithCollab(
       input.studySetId,
-      ctx.session.user.id,
+      userId,
     )) as WidenedReturn;
   }
 
@@ -54,7 +70,7 @@ export const byIdHandler = async ({ ctx, input }: ByIdOptions) => {
   if (!studySet.created) {
     throw new TRPCError({
       code:
-        ctx.session.user.id === studySet.userId
+        userId === studySet.userId
           ? "PRECONDITION_FAILED"
           : "NOT_FOUND",
     });
@@ -81,7 +97,7 @@ export const byIdHandler = async ({ ctx, input }: ByIdOptions) => {
           class: {
             members: {
               some: {
-                userId: ctx.session.user.id,
+                userId,
                 deletedAt: null,
               },
             },
@@ -120,58 +136,61 @@ export const byIdHandler = async ({ ctx, input }: ByIdOptions) => {
     }
   }
 
-  const container = await ctx.prisma.container.upsert({
-    where: {
-      userId_entityId_type: {
-        userId: ctx.session.user.id,
+  const now = new Date();
+  let container = existingContainer;
+  if (!container) {
+    container = await ctx.prisma.container.upsert({
+      where: { userId_entityId_type: containerKey },
+      create: {
         entityId: input.studySetId,
+        userId,
+        viewedAt: now,
         type: "StudySet",
       },
-    },
-    create: {
-      entityId: input.studySetId,
-      userId: ctx.session.user.id,
-      viewedAt: new Date(),
-      type: "StudySet",
-    },
-    update: {
-      viewedAt: new Date(),
-    },
-    include: {
-      starredTerms: true,
-      studiableTerms: true,
-    },
-  });
+      update: {
+        viewedAt: now,
+      },
+      include: {
+        starredTerms: true,
+        studiableTerms: true,
+      },
+    });
+  } else {
+    const shouldResetStarred =
+      !container.starredTerms.length &&
+      (container.studyStarred ||
+        container.cardsStudyStarred ||
+        container.matchStudyStarred);
+    if (shouldResetStarred) {
+      container.studyStarred = false;
+      container.cardsStudyStarred = false;
+      container.matchStudyStarred = false;
+    }
+    const elapsedSinceViewedMs = now.getTime() - container.viewedAt.getTime();
+    if (shouldResetStarred || elapsedSinceViewedMs > 10_000) {
+      container.viewedAt = now;
+      void ctx.prisma.container
+        .update({
+          where: { userId_entityId_type: containerKey },
+          data: {
+            viewedAt: now,
+            ...(shouldResetStarred
+              ? {
+                  studyStarred: false,
+                  cardsStudyStarred: false,
+                  matchStudyStarred: false,
+                }
+              : {}),
+          },
+        })
+        .catch(() => undefined);
+    }
+  }
 
   if (!container) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
     });
-  }
-
-  if (
-    !container.starredTerms.length &&
-    (container.studyStarred ||
-      container.cardsStudyStarred ||
-      container.matchStudyStarred)
-  ) {
-    await ctx.prisma.container.update({
-      where: {
-        userId_entityId_type: {
-          userId: ctx.session.user.id,
-          entityId: input.studySetId,
-          type: "StudySet",
-        },
-      },
-      data: {
-        studyStarred: false,
-        cardsStudyStarred: false,
-        matchStudyStarred: false,
-      },
-    });
-    container.studyStarred = false;
-    container.cardsStudyStarred = false;
-    container.matchStudyStarred = false;
   }
 
   const shouldShowAssignment =

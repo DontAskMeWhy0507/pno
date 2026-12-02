@@ -16,7 +16,7 @@ import {
 } from "@pno/lib/src/anki/srs";
 
 import type { NonNullableUserContext } from "../../lib/types";
-import { assertStudySetReadable } from "./access";
+import { assertStudySetRowReadable } from "./access";
 import type { TGetReviewQueueSchema } from "./get-review-queue.schema";
 import {
   buildDeckCountInputs,
@@ -48,8 +48,6 @@ export const getReviewQueueHandler = async ({
   const tzOffset = input.timezoneOffsetMinutes ?? 0;
   const includeCards = input.includeCards ?? true;
 
-  await assertStudySetReadable(ctx, input.studySetId);
-
   const studySet = await ctx.prisma.studySet.findUnique({
     where: { id: input.studySetId },
     select: {
@@ -57,17 +55,14 @@ export const getReviewQueueHandler = async ({
       title: true,
       description: true,
       userId: true,
+      created: true,
+      visibility: true,
       tags: true,
       ankiTemplate: true,
-      _count: {
-        select: {
-          terms: {
-            where: { ephemeral: false },
-          },
-        },
-      },
     },
   });
+
+  await assertStudySetRowReadable(ctx, studySet);
 
   if (!studySet) {
     const parsedTemplate = parseAnkiDeckTemplate(null);
@@ -104,9 +99,37 @@ export const getReviewQueueHandler = async ({
 
   const isOwner = studySet.userId === userId;
   const ancestorNames = getAncestorDeckNames(studySet.title);
-  const subtreeDecks: SubtreeDeckRow[] = isOwner
-    ? await getAnkiDeckSubtree(ctx.prisma, studySet)
-    : [studySet];
+  const [subtreeDecks, ancestorRows]: [
+    SubtreeDeckRow[],
+    Array<{ id: string; title: string; tags: unknown; description: string }>,
+  ] = await Promise.all([
+    isOwner
+      ? getAnkiDeckSubtree(ctx.prisma, studySet, { includeCounts: false })
+      : Promise.resolve([
+          {
+            ...studySet,
+            _count:
+              (studySet as { _count?: { terms: number } })._count ?? {
+                terms: 0,
+              },
+          },
+        ]),
+    isOwner && ancestorNames.length > 0
+      ? ctx.prisma.studySet.findMany({
+          where: {
+            userId,
+            created: true,
+            title: { in: ancestorNames },
+          },
+          select: {
+            id: true,
+            title: true,
+            tags: true,
+            description: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const subtreeDeckIds = subtreeDecks.map((d) => d.id);
   const deckById = new Map(subtreeDecks.map((d) => [d.id, d]));
@@ -121,13 +144,26 @@ export const getReviewQueueHandler = async ({
     }
   }
 
-  const [terms, existingSchedules, todayReviewLogs, ancestorRows] =
+  const [terms, termCounts, existingSchedules, todayReviewLogs] =
     await Promise.all([
-      ctx.prisma.term.findMany({
-        where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
-        orderBy: { rank: "asc" },
-        select: { id: true, rank: true, studySetId: true },
-      }),
+      includeCards
+        ? ctx.prisma.term.findMany({
+            where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
+            orderBy: { rank: "asc" },
+            select: { id: true, rank: true, studySetId: true },
+          })
+        : Promise.resolve(
+            [] as Array<{ id: string; rank: number; studySetId: string }>,
+          ),
+      !includeCards && typeof ctx.prisma.term.groupBy === "function"
+        ? ctx.prisma.term.groupBy({
+            by: ["studySetId"],
+            where: { studySetId: { in: subtreeDeckIds }, ephemeral: false },
+            _count: { _all: true },
+          })
+        : Promise.resolve(
+            [] as Array<{ studySetId: string; _count: { _all: number } }>,
+          ),
       ctx.prisma.ankiCardSchedule.findMany({
         where: {
           userId,
@@ -142,22 +178,12 @@ export const getReviewQueueHandler = async ({
         },
         select: { studySetId: true, termId: true, kind: true, reviewedAt: true },
       }),
-      isOwner && ancestorNames.length > 0
-        ? ctx.prisma.studySet.findMany({
-            where: {
-              userId,
-              created: true,
-              title: { in: ancestorNames },
-            },
-            select: {
-              id: true,
-              title: true,
-              tags: true,
-              description: true,
-            },
-          })
-        : Promise.resolve([]),
     ]);
+
+  const termCountByDeckId = new Map<string, number>();
+  for (const row of termCounts) {
+    termCountByDeckId.set(row.studySetId, row._count._all);
+  }
 
   const ancestorIdByTitle = new Map<string, string>();
   for (const row of ancestorRows) {
@@ -184,7 +210,10 @@ export const getReviewQueueHandler = async ({
       title: d.title,
       description: d.description,
       ankiTemplate: d.ankiTemplate,
-      totalOwnCards: termsByDeckId.get(d.id)?.length ?? d._count.terms,
+      totalOwnCards:
+        termsByDeckId.get(d.id)?.length ??
+        termCountByDeckId.get(d.id) ??
+        d._count.terms,
     })),
     schedules: existingSchedules,
     revlogs: todayReviewLogs,
@@ -198,6 +227,72 @@ export const getReviewQueueHandler = async ({
   const options = rootMeta.options;
 
   const quotas = computeSubtreeCardQuotas(rootTreeNode, input.ignoreDailyLimit);
+
+  // Fast path for Deck Hub (includeCards=false): counts & quotas are already computed from _count + schedules
+  if (!includeCards) {
+    let totalSuspendedCount = 0;
+    let totalAvailableNew = 0;
+    let totalAvailableReview = 0;
+    let reviewCount = 0;
+    let newCount = 0;
+
+    const inputByDeckId = new Map(inputs.map((i) => [i.id, i]));
+    for (const quota of quotas) {
+      const deckMeta = metaByDeckId.get(quota.id);
+      if (deckMeta) {
+        totalSuspendedCount += deckMeta.suspendedCount;
+      }
+      const deckInput = inputByDeckId.get(quota.id);
+      if (deckInput) {
+        totalAvailableNew += deckInput.ownUnseenNew;
+        totalAvailableReview += deckInput.ownDueReview;
+      }
+      reviewCount += quota.reviewQuota;
+      newCount += quota.newQuota;
+    }
+
+    const learnCount = rootTreeNode.learnCount;
+
+    return {
+      deck: {
+        id: studySet.id,
+        title: studySet.title,
+        userId: studySet.userId,
+        isOwner,
+        ankiTemplate: studySet.ankiTemplate ?? null,
+        options,
+      },
+      cards: [],
+      counts: {
+        learn: learnCount,
+        review: reviewCount,
+        new: newCount,
+        totalDue: learnCount + reviewCount + newCount,
+      },
+      dailyStats: {
+        dayKey: rootMeta.dayKey,
+        newStudiedToday: rootTreeNode.subtreeNewStudiedToday,
+        newLimit: rootMeta.effectiveNewLimit,
+        baseNewLimit: options.newCardsPerDay,
+        reviewsStudiedToday: rootTreeNode.subtreeReviewsStudiedToday,
+        reviewLimit: rootMeta.effectiveReviewLimit,
+        baseReviewLimit: options.maxReviewsPerDay,
+        hasTodayOverride: options.todayOverride?.dayKey === rootMeta.dayKey,
+        remainingNewAvailable: Math.max(0, totalAvailableNew - newCount),
+        remainingReviewAvailable: Math.max(
+          0,
+          totalAvailableReview - reviewCount,
+        ),
+        suspendedCount: totalSuspendedCount,
+        learnAheadMinutes: options.learnAheadMinutes,
+      },
+      templatesByDeckId: {} as Record<string, unknown>,
+      subdecks: rootTreeNode.children,
+      totalCards: rootTreeNode.totalCards,
+      directCardsCount: rootTreeNode.totalOwnCards,
+      ancestors,
+    };
+  }
 
   type LightweightCard = {
     termId: string;

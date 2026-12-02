@@ -23,54 +23,44 @@ export const getRecentFolders = async (
   const entityIds = recentContainers.map((e) => e.entityId);
   if (entityIds.length === 0) return [];
 
-  return (
-    await prisma.folder.findMany({
+  const [folders, folderSetCounts] = await Promise.all([
+    prisma.folder.findMany({
       where: {
         id: {
           in: entityIds,
         },
       },
       include: {
-        user: true,
-        _count: {
+        user: {
           select: {
-            studySets: {
-              where: {
-                studySet: {
-                  OR: [
-                    { visibility: "Public" },
-                    { visibility: "Unlisted" },
-                    {
-                      AND: [
-                        { visibility: "Class" },
-                        {
-                          classesWithAccess: {
-                            some: {
-                              class: {
-                                members: {
-                                  some: {
-                                    userId,
-                                    deletedAt: null,
-                                  },
-                                },
-                              },
-                            },
-                          },
-                        },
-                      ],
-                    },
-                    { userId },
-                  ],
-                },
-              },
-            },
+            username: true,
+            image: true,
           },
         },
       },
-    })
-  ).map((x) => ({
+    }),
+    prisma.studySetsOnFolders.groupBy({
+      by: ["folderId"],
+      where: {
+        folderId: { in: entityIds },
+      },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const viewedAtById = new Map(
+    recentContainers.map((e) => [e.entityId, e.viewedAt]),
+  );
+  const countByFolderId = new Map(
+    folderSetCounts.map((row) => [row.folderId, row._count._all]),
+  );
+
+  return folders.map((x) => ({
     ...x,
-    viewedAt: recentContainers.find((e) => e.entityId === x.id)!.viewedAt,
+    _count: {
+      studySets: countByFolderId.get(x.id) ?? 0,
+    },
+    viewedAt: viewedAtById.get(x.id)!,
     user: {
       username: x.user.username!,
       image: x.user.image,

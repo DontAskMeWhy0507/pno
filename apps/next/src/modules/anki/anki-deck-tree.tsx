@@ -310,6 +310,35 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
     };
   }, [router.events]);
 
+  const prefetchDeckHub = useCallback(
+    (deckId: string) => {
+      void utils.studySets.byId.prefetch({
+        studySetId: deckId,
+        withDistractors: false,
+        withCollab: false,
+      });
+      void utils.anki.getReviewQueue.prefetch({
+        studySetId: deckId,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        includeCards: false,
+      });
+    },
+    [utils, timezoneOffsetMinutes],
+  );
+
+  const prefetchDeckStudy = useCallback(
+    (deckId: string) => {
+      void utils.anki.getReviewQueue.prefetch({
+        studySetId: deckId,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        limit: 100,
+      });
+    },
+    [utils, timezoneOffsetMinutes],
+  );
+
   const navigateOnce = useCallback(
     (targetUrl: string) => {
       if (navigatingRef.current) return;
@@ -563,7 +592,11 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                     textAlign="left"
                     minW={0}
                     flex="1"
-                    onClick={() => navigateOnce(`/${node.id}`)}
+                    onMouseEnter={() => prefetchDeckHub(node.id)}
+                    onClick={() => {
+                      prefetchDeckHub(node.id);
+                      navigateOnce(`/${node.id}`);
+                    }}
                     _hover={{ textDecoration: "underline", color: "purple.500" }}
                     cursor="pointer"
                   >
@@ -629,7 +662,11 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                         rounded="lg"
                         colorScheme={totalDue > 0 ? "orange" : "gray"}
                         variant={totalDue > 0 ? "solid" : "ghost"}
-                        onClick={() => navigateOnce(`/${node.id}/anki`)}
+                        onMouseEnter={() => prefetchDeckStudy(node.id)}
+                        onClick={() => {
+                          prefetchDeckStudy(node.id);
+                          navigateOnce(`/${node.id}/anki`);
+                        }}
                       />
                     </Tooltip>
 

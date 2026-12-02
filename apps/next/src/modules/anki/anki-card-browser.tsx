@@ -630,11 +630,15 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     hasScrolledSincePageOpenRef.current = false;
   }, [rootStudySetId]);
 
-  // StrictMode-safe search debounce
+  // StrictMode-safe search debounce (immediate on clear)
   useEffect(() => {
+    if (searchInput === "") {
+      setDebouncedSearch("");
+      return;
+    }
     const t = window.setTimeout(() => {
       setDebouncedSearch(searchInput);
-    }, 250);
+    }, 150);
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
@@ -893,15 +897,71 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     [currentPage, totalPages],
   );
 
-  const invalidateAfterMutation = useCallback(async () => {
-    await Promise.all([
-      utils.anki.browseCards.invalidate({ studySetId: rootStudySetId }),
-      utils.anki.getReviewQueue.invalidate({ studySetId: rootStudySetId }),
-      utils.anki.getDeckTree.invalidate(),
-      utils.studySets.invalidate(),
-    ]);
-    onCardsMutated?.();
-  }, [utils, rootStudySetId, onCardsMutated]);
+  // Prefetch next page's initial 5-card batch once current page is expanded so Next -> Page N+1 is instant
+  useEffect(() => {
+    if (
+      !isExpanded ||
+      !hasLoadedFullPage ||
+      headQuery.isPreviousData ||
+      isStaleFilterTransition ||
+      currentPage >= totalPages
+    ) {
+      return;
+    }
+    const nextPage = currentPage + 1;
+    const nextPageOffset = (nextPage - 1) * ANKI_BROWSER_PAGE_SIZE;
+    const nextHeadInput = {
+      studySetId: rootStudySetId,
+      search: debouncedSearch,
+      subdeckId,
+      state: stateFilter,
+      sortBy,
+      page: nextPage,
+      pageSize: ANKI_BROWSER_PAGE_SIZE,
+      offset: nextPageOffset,
+      limit: ANKI_BROWSER_INITIAL_BATCH,
+    };
+    if (!utils.anki.browseCards.getData(nextHeadInput)) {
+      void utils.anki.browseCards.prefetch(nextHeadInput);
+    }
+  }, [
+    isExpanded,
+    hasLoadedFullPage,
+    headQuery.isPreviousData,
+    isStaleFilterTransition,
+    currentPage,
+    totalPages,
+    rootStudySetId,
+    debouncedSearch,
+    subdeckId,
+    stateFilter,
+    sortBy,
+    utils,
+  ]);
+
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
+
+  const invalidateAfterMutation = useCallback(
+    async (opts?: { refetchBrowse?: boolean }) => {
+      const refetchBrowse = opts?.refetchBrowse ?? true;
+      await Promise.all([
+        utils.anki.browseCards.invalidate(
+          { studySetId: rootStudySetId },
+          { refetchType: refetchBrowse ? "active" : "none" },
+        ),
+        utils.anki.getReviewQueue.invalidate(
+          { studySetId: rootStudySetId },
+          { refetchType: "active" },
+        ),
+        utils.anki.getDeckTree.invalidate(undefined, { refetchType: "none" }),
+      ]);
+      onCardsMutated?.();
+    },
+    [utils, rootStudySetId, onCardsMutated],
+  );
 
   type BrowseCacheData = ReturnType<typeof utils.anki.browseCards.getData>;
 
@@ -1170,10 +1230,10 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 3000,
       });
     },
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
       pendingTermIdsRef.current.delete(vars.termId);
       setPendingTermIds(new Set(pendingTermIdsRef.current));
-      void invalidateAfterMutation();
+      void invalidateAfterMutation({ refetchBrowse: Boolean(err) });
     },
   });
 
@@ -1190,12 +1250,33 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         return next;
       });
 
+      const hubQueueInput = {
+        studySetId: rootStudySetId,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        includeCards: false,
+      };
+
       await Promise.all([
         utils.anki.browseCards.cancel(headInput),
         utils.anki.browseCards.cancel(tailInput),
+        utils.anki.getReviewQueue.cancel(hubQueueInput),
       ]);
       const prevHead = utils.anki.browseCards.getData(headInput);
       const prevTail = utils.anki.browseCards.getData(tailInput);
+      const prevQueue = utils.anki.getReviewQueue.getData(hubQueueInput);
+
+      utils.anki.getReviewQueue.setData(hubQueueInput, (prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          totalCards: Math.max(0, prev.totalCards - 1),
+          directCardsCount:
+            vars.studySetId === rootStudySetId
+              ? Math.max(0, prev.directCardsCount - 1)
+              : prev.directCardsCount,
+        };
+      });
 
       patchBrowseCaches((prev) => {
         let removed = false;
@@ -1222,7 +1303,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         };
       });
 
-      return { prevHead, prevTail };
+      return { prevHead, prevTail, prevQueue, hubQueueInput };
     },
     onSuccess: () => {
       toast({ title: "Card deleted", status: "info", duration: 1800 });
@@ -1234,6 +1315,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       if (ctx?.prevTail !== undefined) {
         utils.anki.browseCards.setData(tailInput, ctx.prevTail);
       }
+      if (ctx?.prevQueue !== undefined && ctx?.hubQueueInput) {
+        utils.anki.getReviewQueue.setData(ctx.hubQueueInput, ctx.prevQueue);
+      }
       toast({
         title: "Failed to delete card",
         description: err.message,
@@ -1241,10 +1325,10 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 3000,
       });
     },
-    onSettled: (_data, _err, vars) => {
+    onSettled: (_data, err, vars) => {
       pendingTermIdsRef.current.delete(vars.termId);
       setPendingTermIds(new Set(pendingTermIdsRef.current));
-      void invalidateAfterMutation();
+      void invalidateAfterMutation({ refetchBrowse: Boolean(err) });
     },
   });
 
@@ -1871,14 +1955,15 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       )}
 
       {/* Card Detail Drawer */}
-      <Drawer
-        isOpen={Boolean(drawerCard)}
-        placement="right"
-        size="lg"
-        onClose={() => setDrawerCard(null)}
-      >
-        <DrawerOverlay />
-        <DrawerContent>
+      {drawerCard && (
+        <Drawer
+          isOpen
+          placement="right"
+          size="lg"
+          onClose={() => setDrawerCard(null)}
+        >
+          <DrawerOverlay />
+          <DrawerContent motionProps={{ initial: false, transition: { duration: 0 } }}>
           <DrawerCloseButton />
           <DrawerHeader borderBottomWidth="1px" borderColor={borderColor}>
             <HStack spacing={2} pr={6} flexWrap="wrap">
@@ -2079,7 +2164,11 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                 size="sm"
                 leftIcon={<IconEdit size={15} />}
                 colorScheme="blue"
-                onClick={() => openEditorForItem(drawerCard)}
+                onClick={() => {
+                  const target = drawerCard;
+                  setDrawerCard(null);
+                  openEditorForItem(target);
+                }}
               >
                 Edit
               </Button>
@@ -2110,8 +2199,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               </Button>
             </DrawerFooter>
           )}
-        </DrawerContent>
-      </Drawer>
+          </DrawerContent>
+        </Drawer>
+      )}
 
       {/* Bulk Delete Confirm Modal */}
       <ConfirmModal

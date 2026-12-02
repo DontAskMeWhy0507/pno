@@ -1,4 +1,9 @@
+import React, { useEffect, useMemo } from "react";
+import { useRouter } from "next/router";
+import { useSession } from "next-auth/react";
 import { Container, Stack } from "@chakra-ui/react";
+
+import { api } from "@pno/trpc";
 
 import { EditorGlobalStyles } from "../common/editor-global-styles";
 import HydrateSetData from "../modules/hydrate-set-data";
@@ -57,6 +62,50 @@ const InternalSetContent: React.FC<InternalSetProps> = ({ collab }) => {
 };
 
 const InternalSet: React.FC<InternalSetProps> = ({ collab }) => {
+  const router = useRouter();
+  const { status } = useSession();
+  const utils = api.useUtils();
+  const id = typeof router.query.id === "string" ? router.query.id : "";
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
+
+  // Eliminate the studySets.byId -> anki.getReviewQueue waterfall for known Anki decks
+  useEffect(() => {
+    if (status !== "authenticated" || !id) return;
+    const recent = utils.recent.get.getData();
+    const recentMatch = recent?.sets.find((s) => s.id === id);
+    const isKnownAnkiFromRecent =
+      recentMatch &&
+      ((Array.isArray(recentMatch.tags) && recentMatch.tags.includes("anki")) ||
+        (typeof recentMatch.tags === "string" &&
+          recentMatch.tags.includes("anki")));
+
+    const deckTree = utils.anki.getDeckTree.getData({ timezoneOffsetMinutes });
+    const hasInTree = (
+      nodes: NonNullable<typeof deckTree>["tree"] | undefined,
+    ): boolean => {
+      if (!nodes) return false;
+      for (const n of nodes) {
+        if (n.id === id || hasInTree(n.children)) return true;
+      }
+      return false;
+    };
+
+    if (isKnownAnkiFromRecent || hasInTree(deckTree?.tree)) {
+      const queueInput = {
+        studySetId: id,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        includeCards: false,
+      };
+      if (!utils.anki.getReviewQueue.getData(queueInput)) {
+        void utils.anki.getReviewQueue.prefetch(queueInput);
+      }
+    }
+  }, [id, status, timezoneOffsetMinutes, utils]);
+
   return (
     <PhotoViewProvider>
       <HydrateSetData

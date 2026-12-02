@@ -49,6 +49,79 @@ function formatDuration(ms: number): string {
   return `${hrs}h ${remMins}m`;
 }
 
+interface SuspendedCardItem {
+  termId: string;
+  studySetId?: string;
+  wordPreview: string;
+  lapses: number;
+  interval: number;
+}
+
+const SuspendedCardsSection = React.memo<{
+  suspendedCards: SuspendedCardItem[];
+  cardBg: string;
+  barTrackBg: string;
+  mutedText: string;
+  pendingTermIds: Set<string>;
+  onUnsuspend: (card: SuspendedCardItem) => void;
+}>(({ suspendedCards, cardBg, barTrackBg, mutedText, pendingTermIds, onUnsuspend }) => {
+  const [suspendedLimit, setSuspendedLimit] = useState<number>(20);
+
+  if (suspendedCards.length === 0) return null;
+
+  return (
+    <Card bg={cardBg} borderWidth="1px" borderColor="yellow.400" rounded="xl">
+      <CardBody>
+        <Heading size="sm" mb={2}>
+          Suspended / Leech Cards ({suspendedCards.length})
+        </Heading>
+        <Divider mb={3} />
+        <Stack spacing={2}>
+          {suspendedCards.slice(0, suspendedLimit).map((c) => (
+            <HStack
+              key={c.termId}
+              justify="space-between"
+              p={2}
+              rounded="lg"
+              bg={barTrackBg}
+            >
+              <Stack spacing={0} minW={0}>
+                <Text fontSize="sm" fontWeight={600} noOfLines={1}>
+                  {c.wordPreview}
+                </Text>
+                <Text fontSize="xs" color={mutedText}>
+                  Lapses: {c.lapses} • Interval: {c.interval}d
+                </Text>
+              </Stack>
+              <Button
+                size="xs"
+                colorScheme="orange"
+                isLoading={pendingTermIds.has(c.termId)}
+                isDisabled={pendingTermIds.has(c.termId)}
+                onClick={() => onUnsuspend(c)}
+              >
+                Unsuspend
+              </Button>
+            </HStack>
+          ))}
+        </Stack>
+        {suspendedCards.length > suspendedLimit && (
+          <Button
+            mt={3}
+            size="sm"
+            variant="outline"
+            w="full"
+            onClick={() => setSuspendedLimit((prev) => prev + 20)}
+          >
+            Show 20 more ({suspendedCards.length - suspendedLimit} remaining)
+          </Button>
+        )}
+      </CardBody>
+    </Card>
+  );
+});
+SuspendedCardsSection.displayName = "SuspendedCardsSection";
+
 export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   isOpen,
   onClose,
@@ -58,13 +131,6 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   const utils = api.useUtils();
   const [rangeDays, setRangeDays] = useState<number>(30);
   const [reviewsMode, setReviewsMode] = useState<"count" | "time">("count");
-  const [suspendedLimit, setSuspendedLimit] = useState<number>(20);
-
-  useEffect(() => {
-    if (isOpen) {
-      setSuspendedLimit(20);
-    }
-  }, [isOpen]);
 
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
@@ -142,6 +208,22 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
       ]);
     },
   });
+
+  const handleUnsuspend = React.useCallback(
+    (c: SuspendedCardItem) => {
+      if (pendingTermIdsRef.current.has(c.termId)) {
+        return;
+      }
+      pendingTermIdsRef.current.add(c.termId);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      setSuspendedMutation.mutate({
+        studySetId: c.studySetId ?? studySetId ?? "",
+        termId: c.termId,
+        suspended: false,
+      });
+    },
+    [setSuspendedMutation, studySetId],
+  );
 
   const stats = statsQuery.data?.stats;
   const suspendedCards = statsQuery.data?.suspendedCards ?? [];
@@ -820,70 +902,14 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
 
               {/* Suspended / Leech Cards */}
               {suspendedCards.length > 0 && (
-                <Card bg={cardBg} borderWidth="1px" borderColor="yellow.400" rounded="xl">
-                  <CardBody>
-                    <Heading size="sm" mb={2}>
-                      Suspended / Leech Cards ({suspendedCards.length})
-                    </Heading>
-                    <Divider mb={3} />
-                    <Stack spacing={2}>
-                      {suspendedCards.slice(0, suspendedLimit).map((c) => (
-                        <HStack
-                          key={c.termId}
-                          justify="space-between"
-                          p={2}
-                          rounded="lg"
-                          bg={barTrackBg}
-                        >
-                          <Stack spacing={0} minW={0}>
-                            <Text fontSize="sm" fontWeight={600} noOfLines={1}>
-                              {c.wordPreview}
-                            </Text>
-                            <Text fontSize="xs" color={mutedText}>
-                              Lapses: {c.lapses} • Interval: {c.interval}d
-                            </Text>
-                          </Stack>
-                          <Button
-                            size="xs"
-                            colorScheme="orange"
-                            isLoading={pendingTermIds.has(c.termId)}
-                            isDisabled={pendingTermIds.has(c.termId)}
-                            onClick={() => {
-                              if (pendingTermIdsRef.current.has(c.termId)) {
-                                return;
-                              }
-                              pendingTermIdsRef.current.add(c.termId);
-                              setPendingTermIds(
-                                new Set(pendingTermIdsRef.current),
-                              );
-                              setSuspendedMutation.mutate({
-                                studySetId:
-                                  (c as { studySetId?: string }).studySetId ??
-                                  studySetId ??
-                                  "",
-                                termId: c.termId,
-                                suspended: false,
-                              });
-                            }}
-                          >
-                            Unsuspend
-                          </Button>
-                        </HStack>
-                      ))}
-                    </Stack>
-                    {suspendedCards.length > suspendedLimit && (
-                      <Button
-                        mt={3}
-                        size="sm"
-                        variant="outline"
-                        w="full"
-                        onClick={() => setSuspendedLimit((prev) => prev + 20)}
-                      >
-                        Show 20 more ({suspendedCards.length - suspendedLimit} remaining)
-                      </Button>
-                    )}
-                  </CardBody>
-                </Card>
+                <SuspendedCardsSection
+                  suspendedCards={suspendedCards}
+                  cardBg={cardBg}
+                  barTrackBg={barTrackBg}
+                  mutedText={mutedText}
+                  pendingTermIds={pendingTermIds}
+                  onUnsuspend={handleUnsuspend}
+                />
               )}
             </Stack>
           )}

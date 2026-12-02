@@ -194,8 +194,8 @@ describe("Anki tRPC handlers (M1 optimizations)", () => {
       new: 3,
       totalDue: 3,
     });
-    // Only 1 scalar scan (no fullTerms query)
-    expect(termFindManyCalls).toHaveLength(1);
+    // Zero term.findMany queries on includeCards: false (uses _count + schedules only)
+    expect(termFindManyCalls).toHaveLength(0);
 
     const fullRes = await getReviewQueueHandler({
       ctx,
@@ -204,7 +204,7 @@ describe("Anki tRPC handlers (M1 optimizations)", () => {
     expect(fullRes.cards).toHaveLength(3);
     expect(fullRes.counts).toEqual(lightRes.counts);
     expect(Object.keys(fullRes.templatesByDeckId)).toContain("deck_sub");
-    expect(termFindManyCalls).toHaveLength(3);
+    expect(termFindManyCalls).toHaveLength(2);
   });
 
   test("browseCardsHandler slices 5 -> 10 with offset/limit, computes totalPages from pageSize, and fetches content only for sliced rows", async () => {

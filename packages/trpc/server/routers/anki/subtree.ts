@@ -41,10 +41,12 @@ export interface SubtreeDeckRow {
 export async function getAnkiDeckSubtree(
   prisma: PrismaClient,
   rootDeck: { id: string; title: string; userId: string },
+  opts?: { includeCounts?: boolean },
 ): Promise<SubtreeDeckRow[]> {
+  const includeCounts = opts?.includeCounts ?? true;
   const normTitle = normalizeDeckName(rootDeck.title) || rootDeck.title.trim();
 
-  const candidates = await prisma.studySet.findMany({
+  const rawCandidates = await prisma.studySet.findMany({
     where: {
       userId: rootDeck.userId,
       created: true,
@@ -63,15 +65,27 @@ export async function getAnkiDeckSubtree(
       userId: true,
       tags: true,
       ankiTemplate: true,
-      _count: {
-        select: {
-          terms: {
-            where: { ephemeral: false },
-          },
-        },
-      },
+      ...(includeCounts
+        ? {
+            _count: {
+              select: {
+                terms: {
+                  where: { ephemeral: false },
+                },
+              },
+            },
+          }
+        : {}),
     },
   });
+
+  const candidates: SubtreeDeckRow[] = rawCandidates.map((c) => ({
+    ...c,
+    _count:
+      (c as { _count?: { terms: number } })._count ?? {
+        terms: 0,
+      },
+  }));
 
   const matching = candidates.filter(
     (s) =>

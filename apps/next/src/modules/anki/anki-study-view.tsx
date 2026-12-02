@@ -307,11 +307,13 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       isMountedRef.current = false;
       if (hasReviewedRef.current) {
         void Promise.all([
-          utils.anki.getReviewQueue.invalidate({ studySetId }),
-          utils.anki.getDeckTree.invalidate(),
-          utils.anki.browseCards.invalidate(),
-          utils.anki.getStats.invalidate(),
-          utils.studySets.invalidate(),
+          utils.anki.getReviewQueue.invalidate(
+            { studySetId },
+            { refetchType: "active" },
+          ),
+          utils.anki.getDeckTree.invalidate(undefined, { refetchType: "none" }),
+          utils.anki.browseCards.invalidate(undefined, { refetchType: "none" }),
+          utils.anki.getStats.invalidate(undefined, { refetchType: "none" }),
         ]);
       }
     };
@@ -330,8 +332,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const queueQuery = api.anki.getReviewQueue.useQuery(queueQueryInput, {
     enabled: pendingSettled,
     refetchOnWindowFocus: false,
-    staleTime: 0,
-    refetchOnMount: "always",
+    staleTime: 15_000,
   });
 
   const deckInfo = queueQuery.data?.deck ?? null;
@@ -378,10 +379,10 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       ignoreDailyLimit: false,
       limit: 100,
     };
-    blockedCachedDataRef.current =
-      utils.anki.getReviewQueue.getData(baseInput) ?? undefined;
 
     if (hasPendingAnkiMutations(studySetId)) {
+      blockedCachedDataRef.current =
+        utils.anki.getReviewQueue.getData(baseInput) ?? undefined;
       setPendingSettled(false);
       void (async () => {
         await waitForPendingAnkiMutations(studySetId);
@@ -390,13 +391,17 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         }
         blockedCachedDataRef.current =
           utils.anki.getReviewQueue.getData(baseInput) ?? undefined;
-        await utils.anki.getReviewQueue.invalidate({ studySetId });
+        await utils.anki.getReviewQueue.invalidate(
+          { studySetId },
+          { refetchType: "active" },
+        );
         if (!isMountedRef.current || sessionEpochRef.current !== epoch) {
           return;
         }
         setPendingSettled(true);
       })();
     } else {
+      blockedCachedDataRef.current = undefined;
       setPendingSettled(true);
     }
   }, [studySetId, timezoneOffsetMinutes, utils]);

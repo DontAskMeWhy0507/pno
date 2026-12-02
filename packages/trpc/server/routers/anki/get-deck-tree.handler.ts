@@ -4,6 +4,10 @@ import { getAnkiDayStart, resolveDeckOptions } from "@pno/lib/src/anki/srs";
 
 import type { NonNullableUserContext } from "../../lib/types";
 import type { TGetDeckTreeSchema } from "./get-deck-tree.schema";
+import {
+  fetchUserAnkiSchedulesCoalesced,
+  fetchUserRecentReviewLogsCoalesced,
+} from "./schedule-coalescer";
 import { buildDeckCountInputs, isAnkiStudySet } from "./subtree";
 
 export const getDeckTreeHandler = async ({
@@ -15,28 +19,33 @@ export const getDeckTreeHandler = async ({
 }) => {
   const userId = ctx.session.user.id;
   const now = new Date();
+  const revlogWindowStart = new Date(now.getTime() - 48 * 60 * 60 * 1000);
 
-  const allSets = await ctx.prisma.studySet.findMany({
-    where: {
-      userId,
-      created: true,
-    },
-    select: {
-      id: true,
-      title: true,
-      description: true,
-      tags: true,
-      ankiTemplate: true,
-      _count: {
-        select: {
-          terms: {
-            where: { ephemeral: false },
+  const [allSets, allSchedules, recentRevlogs] = await Promise.all([
+    ctx.prisma.studySet.findMany({
+      where: {
+        userId,
+        created: true,
+      },
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        tags: true,
+        ankiTemplate: true,
+        _count: {
+          select: {
+            terms: {
+              where: { ephemeral: false },
+            },
           },
         },
       },
-    },
-    orderBy: { savedAt: "desc" },
-  });
+      orderBy: { savedAt: "desc" },
+    }),
+    fetchUserAnkiSchedulesCoalesced(ctx.prisma, userId),
+    fetchUserRecentReviewLogsCoalesced(ctx.prisma, userId, revlogWindowStart),
+  ]);
 
   const ankiSets = allSets.filter(isAnkiStudySet);
   if (ankiSets.length === 0) {
@@ -46,7 +55,7 @@ export const getDeckTreeHandler = async ({
     };
   }
 
-  const ankiSetIds = ankiSets.map((s) => s.id);
+  const ankiSetIdSet = new Set(ankiSets.map((s) => s.id));
   let minDayStart = now;
   for (const set of ankiSets) {
     const parsed = parseAnkiDeckTemplate(set.ankiTemplate);
@@ -61,41 +70,10 @@ export const getDeckTreeHandler = async ({
     }
   }
 
-  const [schedules, revlogs] = await Promise.all([
-    ctx.prisma.ankiCardSchedule.findMany({
-      where: {
-        userId,
-        studySetId: { in: ankiSetIds },
-      },
-      select: {
-        studySetId: true,
-        termId: true,
-        queue: true,
-        step: true,
-        interval: true,
-        easeFactor: true,
-        reps: true,
-        lapses: true,
-        due: true,
-        createdAt: true,
-        lastReviewedAt: true,
-      },
-    }),
-    ctx.prisma.ankiReviewLog.findMany({
-      where: {
-        userId,
-        studySetId: { in: ankiSetIds },
-        kind: "Review",
-        reviewedAt: { gte: minDayStart },
-      },
-      select: {
-        studySetId: true,
-        termId: true,
-        kind: true,
-        reviewedAt: true,
-      },
-    }),
-  ]);
+  const schedules = allSchedules.filter((s) => ankiSetIdSet.has(s.studySetId));
+  const revlogs = recentRevlogs.filter(
+    (r) => ankiSetIdSet.has(r.studySetId) && r.reviewedAt >= minDayStart,
+  );
 
   const { inputs } = buildDeckCountInputs({
     decks: ankiSets.map((s) => ({

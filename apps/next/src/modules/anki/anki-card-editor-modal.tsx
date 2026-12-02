@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
+import { stripAnkiHtmlToPlainText } from "@pno/lib/src/anki/card-browser";
 import {
   type AnkiDeckTemplate,
   getAnkiPreset,
@@ -443,12 +445,14 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
 }) => {
   const toast = useToast();
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const isEditing = Boolean(card);
   const resolvedTemplate = useMemo(
     () => deckTemplate ?? getAnkiPreset("vocab_pro"),
     [deckTemplate],
   );
 
+  const [activeTab, setActiveTab] = useState(0);
   const [editorMode, setEditorMode] = useState<"fields" | "html">("fields");
   const [fieldsState, setFieldsState] = useState<Record<string, string>>({});
   const [frontText, setFrontText] = useState("");
@@ -512,24 +516,132 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
   }, [isOpen, card, deckTemplate, resolvedTemplate]);
 
   const saveInFlightRef = useRef(false);
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
 
-  const invalidateAfterCardSave = () =>
+  const patchQueueTotalCards = (targetDeckId: string, delta: number) => {
+    const hubQueueInput = {
+      studySetId: targetDeckId,
+      timezoneOffsetMinutes,
+      ignoreDailyLimit: false,
+      includeCards: false,
+    };
+    utils.anki.getReviewQueue.setData(hubQueueInput, (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        totalCards: Math.max(0, prev.totalCards + delta),
+        directCardsCount:
+          targetDeckId === studySetId
+            ? Math.max(0, prev.directCardsCount + delta)
+            : prev.directCardsCount,
+      };
+    });
+  };
+
+  const invalidateAfterCardAdd = () =>
     Promise.all([
-      utils.studySets.invalidate(),
-      utils.anki.getReviewQueue.invalidate({ studySetId }),
+      utils.anki.getReviewQueue.invalidate(
+        { studySetId },
+        { refetchType: "active" },
+      ),
       ...(rootStudySetId && rootStudySetId !== studySetId
-        ? [utils.anki.getReviewQueue.invalidate({ studySetId: rootStudySetId })]
+        ? [
+            utils.anki.getReviewQueue.invalidate(
+              { studySetId: rootStudySetId },
+              { refetchType: "active" },
+            ),
+          ]
         : []),
-      utils.anki.getDeckTree.invalidate(),
-      utils.anki.browseCards.invalidate(),
+      utils.anki.getDeckTree.invalidate(undefined, { refetchType: "none" }),
+      utils.anki.browseCards.invalidate(
+        { studySetId: rootStudySetId ?? studySetId },
+        { refetchType: "active" },
+      ),
+    ]);
+
+  const patchUpdatedCardInBrowseCaches = (updated: {
+    id: string;
+    word: string;
+    definition: string;
+    wordRichText: unknown;
+    assetUrl: string | null;
+  }) => {
+    const frontPreview = stripAnkiHtmlToPlainText(updated.word) || "(Card)";
+    const backPreview = stripAnkiHtmlToPlainText(updated.definition);
+    queryClient.setQueriesData(
+      {
+        predicate: (query) =>
+          Array.isArray(query.queryKey[0]) &&
+          query.queryKey[0][0] === "anki" &&
+          query.queryKey[0][1] === "browseCards",
+      },
+      (prev: unknown) => {
+        if (!prev || typeof prev !== "object" || !("items" in prev)) {
+          return prev;
+        }
+        const data = prev as {
+          items: Array<{
+            id: string;
+            word: string;
+            definition: string;
+            wordRichText: unknown;
+            assetUrl: string | null;
+            frontPreview: string;
+            backPreview: string;
+          }>;
+        };
+        let changed = false;
+        const nextItems = data.items.map((item) => {
+          if (item.id !== updated.id) return item;
+          changed = true;
+          return {
+            ...item,
+            word: updated.word,
+            definition: updated.definition,
+            wordRichText: updated.wordRichText,
+            assetUrl: updated.assetUrl,
+            frontPreview,
+            backPreview,
+          };
+        });
+        return changed ? { ...data, items: nextItems } : prev;
+      },
+    );
+  };
+
+  const invalidateAfterCardUpdate = () =>
+    Promise.all([
+      utils.anki.browseCards.invalidate(
+        { studySetId: rootStudySetId ?? studySetId },
+        { refetchType: "none" },
+      ),
+      utils.anki.getReviewQueue.invalidate(
+        { studySetId },
+        { refetchType: "none" },
+      ),
+      ...(rootStudySetId && rootStudySetId !== studySetId
+        ? [
+            utils.anki.getReviewQueue.invalidate(
+              { studySetId: rootStudySetId },
+              { refetchType: "none" },
+            ),
+          ]
+        : []),
     ]);
 
   const addMutation = api.anki.addCard.useMutation({
     onSuccess: (created) => {
+      patchQueueTotalCards(studySetId, 1);
+      if (rootStudySetId && rootStudySetId !== studySetId) {
+        patchQueueTotalCards(rootStudySetId, 1);
+      }
       toast({ title: "Card added", status: "success", duration: 1800 });
       onSaved?.(created);
       onClose();
-      void invalidateAfterCardSave();
+      void invalidateAfterCardAdd();
     },
     onError: (err) => {
       toast({
@@ -546,10 +658,11 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
 
   const updateMutation = api.anki.updateCard.useMutation({
     onSuccess: (updated) => {
+      patchUpdatedCardInBrowseCaches(updated);
       toast({ title: "Card updated", status: "success", duration: 1800 });
       onSaved?.(updated);
       onClose();
-      void invalidateAfterCardSave();
+      void invalidateAfterCardUpdate();
     },
     onError: (err) => {
       toast({
@@ -565,6 +678,13 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
   });
 
   const previewHtml = useMemo(() => {
+    if (activeTab !== 1) {
+      return {
+        front: "",
+        back: "",
+        assetUrl: null as string | null,
+      };
+    }
     if (editorMode === "fields") {
       const rendered = renderAnkiCard({
         qfmt: resolvedTemplate.qfmt,
@@ -595,6 +715,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
       assetUrl: imageUrl || null,
     };
   }, [
+    activeTab,
     editorMode,
     resolvedTemplate,
     fieldsState,
@@ -744,6 +865,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
       size={{ base: "full", md: "3xl" }}
       scrollBehavior="inside"
       isCentered
+      motionPreset="none"
     >
       <ModalOverlay />
       <ModalContent>
@@ -762,7 +884,14 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
         <ModalCloseButton rounded="full" top={4} right={4} />
 
         <ModalBody px={{ base: 4, md: 6 }} py={2}>
-          <Tabs colorScheme="blue" variant="soft-rounded" size="sm">
+          <Tabs
+            colorScheme="blue"
+            variant="soft-rounded"
+            size="sm"
+            isLazy
+            index={activeTab}
+            onChange={setActiveTab}
+          >
             <TabList mb={4}>
               <Tab fontWeight={700}>Fields &amp; Media</Tab>
               <Tab fontWeight={700}>Live Preview</Tab>
