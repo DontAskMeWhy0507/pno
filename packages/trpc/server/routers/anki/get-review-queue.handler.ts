@@ -169,6 +169,19 @@ export const getReviewQueueHandler = async ({
           userId,
           studySetId: { in: subtreeDeckIds },
         },
+        select: {
+          termId: true,
+          studySetId: true,
+          queue: true,
+          step: true,
+          interval: true,
+          easeFactor: true,
+          reps: true,
+          lapses: true,
+          due: true,
+          createdAt: true,
+          lastReviewedAt: true,
+        },
       }),
       ctx.prisma.ankiReviewLog.findMany({
         where: {

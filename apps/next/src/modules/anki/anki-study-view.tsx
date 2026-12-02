@@ -324,7 +324,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       studySetId,
       timezoneOffsetMinutes,
       ignoreDailyLimit,
-      limit: 100,
+      limit: 25,
     }),
     [studySetId, timezoneOffsetMinutes, ignoreDailyLimit],
   );
@@ -377,7 +377,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       studySetId,
       timezoneOffsetMinutes,
       ignoreDailyLimit: false,
-      limit: 100,
+      limit: 25,
     };
 
     if (hasPendingAnkiMutations(studySetId)) {
@@ -411,11 +411,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       pendingSettled &&
       sessionStudySetIdRef.current === studySetId &&
       queueQuery.data &&
-      !queueQuery.isFetching &&
       queueQuery.dataUpdatedAt !== lastLoadedUpdatedAtRef.current &&
       !sessionInitialized &&
       (blockedCachedDataRef.current === undefined ||
-        queueQuery.data !== blockedCachedDataRef.current)
+        (!queueQuery.isFetching &&
+          queueQuery.data !== blockedCachedDataRef.current))
     ) {
       blockedCachedDataRef.current = undefined;
       lastLoadedUpdatedAtRef.current = queueQuery.dataUpdatedAt;
@@ -1066,7 +1066,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                       studySetId,
                       timezoneOffsetMinutes,
                       ignoreDailyLimit: true,
-                      limit: 100,
+                      limit: 25,
                     }) ?? undefined;
                   lastLoadedUpdatedAtRef.current = 0;
                   setSessionCounts(null);

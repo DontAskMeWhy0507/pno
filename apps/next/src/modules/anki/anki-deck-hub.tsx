@@ -259,7 +259,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         studySetId: data.id,
         timezoneOffsetMinutes,
         ignoreDailyLimit: false,
-        limit: 100,
+        limit: 25,
       };
       if (!utils.anki.getReviewQueue.getData(studyInput)) {
         void utils.anki.getReviewQueue.prefetch(studyInput);
@@ -506,7 +506,15 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                         studySetId: data.id,
                         timezoneOffsetMinutes,
                         ignoreDailyLimit: false,
-                        limit: 100,
+                        limit: 25,
+                      });
+                    }}
+                    onMouseDown={() => {
+                      void utils.anki.getReviewQueue.prefetch({
+                        studySetId: data.id,
+                        timezoneOffsetMinutes,
+                        ignoreDailyLimit: false,
+                        limit: 25,
                       });
                     }}
                     onClick={() => {
@@ -514,7 +522,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                         studySetId: data.id,
                         timezoneOffsetMinutes,
                         ignoreDailyLimit: false,
-                        limit: 100,
+                        limit: 25,
                       });
                       navigateOnce(`/${data.id}/anki`);
                     }}

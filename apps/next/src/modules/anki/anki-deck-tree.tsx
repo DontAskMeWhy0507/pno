@@ -333,7 +333,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
         studySetId: deckId,
         timezoneOffsetMinutes,
         ignoreDailyLimit: false,
-        limit: 100,
+        limit: 25,
       });
     },
     [utils, timezoneOffsetMinutes],
