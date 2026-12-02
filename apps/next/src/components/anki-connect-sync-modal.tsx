@@ -1,0 +1,1337 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+
+import {
+  computeDueDaysFromNow,
+  extractMediaFilenamesFromHtml,
+  normalizeFrontMatchKey,
+  shouldPushPnoSchedule,
+  type AnkiConnectCardInfo,
+} from "@pno/lib/src/anki/anki-connect-sync";
+import { flattenAnkiDeckTree } from "@pno/lib/src/anki/deck-tree";
+import { outfit } from "@pno/lib/chakra-theme";
+import { api } from "@pno/trpc";
+
+import {
+  Alert,
+  AlertDescription,
+  AlertIcon,
+  AlertTitle,
+  Badge,
+  Box,
+  Button,
+  Checkbox,
+  Code,
+  Collapse,
+  FormControl,
+  FormLabel,
+  HStack,
+  IconButton,
+  Input,
+  InputGroup,
+  InputLeftElement,
+  Modal,
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  ModalOverlay,
+  Progress,
+  SimpleGrid,
+  Spinner,
+  Stack,
+  Text,
+  useColorModeValue,
+  useToast,
+} from "@chakra-ui/react";
+import {
+  IconArrowDown,
+  IconArrowsExchange,
+  IconArrowUp,
+  IconCheck,
+  IconPlugConnected,
+  IconPlugOff,
+  IconRefresh,
+  IconSearch,
+  IconSettings,
+} from "@tabler/icons-react";
+
+import {
+  addNotes,
+  AnkiConnectError,
+  cardsInfo,
+  createDeck,
+  findCards,
+  getAnkiConnectConfig,
+  getDeckNames,
+  getDeckStats,
+  invokeAnkiConnect,
+  modelStyling,
+  modelTemplates,
+  notesInfo,
+  retrieveMediaFile,
+  saveAnkiConnectConfig,
+  setDueDate,
+  setEaseFactors,
+  suspendCards,
+  testAnkiConnect,
+  triggerAnkiWebSync,
+  unsuspendCards,
+  type AnkiConnectConfig,
+  type AnkiConnectDeckStat,
+} from "../lib/anki-connect";
+import { broadcastSync } from "../lib/sync-bus";
+
+export interface AnkiConnectSyncModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialDeckName?: string;
+}
+
+type SyncMode = "two-way" | "pull" | "push";
+type ConnectionState = "checking" | "connected" | "error";
+
+interface CombinedDeckRow {
+  name: string;
+  ankiTotal: number | null;
+  ankiDue: number | null;
+  pnoTotal: number | null;
+  pnoStudySetId: string | null;
+}
+
+interface SyncSummary {
+  decksProcessed: number;
+  cardsCreatedInPno: number;
+  cardsUpdatedInPno: number;
+  schedulesUpdatedInPno: number;
+  mediaUploaded: number;
+  progressPushedToAnki: number;
+  notesCreatedInAnki: number;
+  ankiWebSynced: boolean;
+  warnings: string[];
+}
+
+function escapeAnkiDeckQuery(deckName: string): string {
+  return deckName.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+}
+
+function buildFieldDisplayFrontBack(card: AnkiConnectCardInfo): {
+  front: string;
+  back: string;
+  fields: Record<string, string>;
+} {
+  const orderedEntries = Object.entries(card.fields ?? {}).sort(
+    (a, b) => (a[1]?.order ?? 0) - (b[1]?.order ?? 0),
+  );
+  const fieldsMap: Record<string, string> = {};
+  for (const [key, entry] of orderedEntries) {
+    fieldsMap[key] = entry?.value ?? "";
+  }
+  const front = card.question || orderedEntries[0]?.[1]?.value || "";
+  const back =
+    card.answer ||
+    orderedEntries
+      .slice(1)
+      .map(([, entry]) => entry?.value ?? "")
+      .filter(Boolean)
+      .join("<hr>") ||
+    "";
+  return { front, back, fields: fieldsMap };
+}
+
+async function resolvePushModelInfo(
+  config: AnkiConnectConfig,
+): Promise<{ modelName: string; frontField: string; backField: string }> {
+  const names = await invokeAnkiConnect<string[]>(
+    "modelNames",
+    undefined,
+    config,
+  );
+  if (names.includes("Basic")) {
+    return { modelName: "Basic", frontField: "Front", backField: "Back" };
+  }
+  for (const name of names) {
+    const fieldNames = await invokeAnkiConnect<string[]>(
+      "modelFieldNames",
+      { modelName: name },
+      config,
+    );
+    if (fieldNames.length >= 2) {
+      return {
+        modelName: name,
+        frontField: fieldNames[0]!,
+        backField: fieldNames[1]!,
+      };
+    }
+  }
+  const fallbackName = names[0] ?? "Basic";
+  return { modelName: fallbackName, frontField: "Front", backField: "Back" };
+}
+
+async function uploadMediaFilesFromAnki(params: {
+  filenames: string[];
+  config: AnkiConnectConfig;
+  importId: string;
+  onProgress: (done: number, total: number) => void;
+}): Promise<{ mediaBase: string | null; uploadedCount: number }> {
+  const { filenames, config, importId, onProgress } = params;
+  if (filenames.length === 0) return { mediaBase: null, uploadedCount: 0 };
+
+  const fetched: Array<{ name: string; base64: string }> = [];
+  let nextIdx = 0;
+  const total = filenames.length;
+
+  const workers = Array.from({ length: Math.min(4, total) }, async () => {
+    while (nextIdx < total) {
+      const idx = nextIdx++;
+      const name = filenames[idx];
+      if (!name) continue;
+      try {
+        const b64 = await retrieveMediaFile(name, config);
+        if (typeof b64 === "string" && b64.length > 0) {
+          fetched.push({ name, base64: b64 });
+        }
+      } catch {
+        // Skip missing or unreadable media files without blocking text sync
+      } finally {
+        onProgress(fetched.length, total);
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  if (fetched.length === 0) return { mediaBase: null, uploadedCount: 0 };
+
+  let mediaBase: string | null = null;
+  let currentBatch: Array<{ name: string; base64: string }> = [];
+  let currentBytes = 0;
+  let uploadedCount = 0;
+  const MAX_BATCH_FILES = 20;
+  const MAX_BATCH_BYTES = 1_400_000;
+
+  const flushBatch = async () => {
+    if (currentBatch.length === 0) return;
+    const batchToSend = currentBatch;
+    currentBatch = [];
+    currentBytes = 0;
+    const resp = await fetch("/api/anki/upload-media-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        importId,
+        files: batchToSend,
+      }),
+    });
+    if (!resp.ok) {
+      const errBody = (await resp.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+      throw new Error(
+        errBody?.error || `Media upload failed with HTTP ${resp.status}.`,
+      );
+    }
+    const json = (await resp.json()) as { mediaBase?: string | null };
+    if (json.mediaBase) mediaBase = json.mediaBase;
+    uploadedCount += batchToSend.length;
+  };
+
+  for (const item of fetched) {
+    const approxBytes = Math.ceil((item.base64.length * 3) / 4);
+    if (
+      currentBatch.length > 0 &&
+      (currentBatch.length >= MAX_BATCH_FILES ||
+        currentBytes + approxBytes > MAX_BATCH_BYTES)
+    ) {
+      await flushBatch();
+    }
+    currentBatch.push(item);
+    currentBytes += approxBytes;
+  }
+  await flushBatch();
+
+  return { mediaBase, uploadedCount };
+}
+
+export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
+  isOpen,
+  onClose,
+  initialDeckName,
+}) => {
+  const toast = useToast();
+  const utils = api.useUtils();
+  const { status: authStatus } = useSession();
+
+  const cardBg = useColorModeValue("gray.50", "gray.700");
+  const borderColor = useColorModeValue("gray.200", "gray.600");
+  const secondaryText = useColorModeValue("gray.600", "gray.300");
+  const selectedRowBg = useColorModeValue("purple.50", "purple.900");
+
+  const [connState, setConnState] = useState<ConnectionState>("checking");
+  const [connVersion, setConnVersion] = useState<number | null>(null);
+  const [connError, setConnError] = useState<string>("");
+  const [showSettings, setShowSettings] = useState(false);
+  const [urlInput, setUrlInput] = useState("http://127.0.0.1:8765");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+
+  const [syncMode, setSyncMode] = useState<SyncMode>("two-way");
+  const [deckSearch, setDeckSearch] = useState("");
+  const [ankiDeckNames, setAnkiDeckNames] = useState<string[]>([]);
+  const [ankiStatsByName, setAnkiStatsByName] = useState<
+    Record<string, AnkiConnectDeckStat>
+  >({});
+  const [selectedDecks, setSelectedDecks] = useState<Set<string>>(new Set());
+
+  const [syncProgress, setSyncProgress] = useState(true);
+  const [forceOverwriteProgress, setForceOverwriteProgress] = useState(false);
+  const [syncMedia, setSyncMedia] = useState(true);
+  const [syncAnkiWeb, setSyncAnkiWeb] = useState(true);
+
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [progressLabel, setProgressLabel] = useState("");
+  const [progressPct, setProgressPct] = useState(0);
+  const [summary, setSummary] = useState<SyncSummary | null>(null);
+
+  const didInitSelectionRef = useRef(false);
+
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
+  const deckTreeQuery = api.anki.getDeckTree.useQuery(
+    { timezoneOffsetMinutes },
+    { enabled: isOpen && authStatus === "authenticated" },
+  );
+
+  const pullMutation = api.anki.pullFromAnkiConnect.useMutation();
+  const linkIdsMutation = api.anki.linkAnkiConnectIds.useMutation();
+
+  const pnoDecks = useMemo(
+    () => flattenAnkiDeckTree(deckTreeQuery.data?.tree ?? []),
+    [deckTreeQuery.data?.tree],
+  );
+
+  const checkConnection = useCallback(
+    async (overrideConfig?: AnkiConnectConfig) => {
+      const cfg = overrideConfig ?? getAnkiConnectConfig();
+      setConnState("checking");
+      setConnError("");
+      try {
+        const version = await testAnkiConnect(cfg);
+        setConnVersion(version);
+        setConnState("connected");
+
+        const names = await getDeckNames(cfg);
+        setAnkiDeckNames(names);
+
+        try {
+          const stats = await getDeckStats(names, cfg);
+          const byName: Record<string, AnkiConnectDeckStat> = {};
+          for (const st of Object.values(stats)) {
+            if (st?.name) byName[st.name] = st;
+          }
+          setAnkiStatsByName(byName);
+        } catch {
+          // Optional stats enhancement; ignore if AnkiConnect stats call fails
+        }
+      } catch (err) {
+        setConnState("error");
+        setConnVersion(null);
+        setConnError(
+          err instanceof AnkiConnectError
+            ? err.message
+            : "Could not reach AnkiConnect on 127.0.0.1:8765.",
+        );
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!isOpen) {
+      didInitSelectionRef.current = false;
+      return;
+    }
+    const stored = getAnkiConnectConfig();
+    setUrlInput(stored.url);
+    setApiKeyInput(stored.apiKey ?? "");
+    setSummary(null);
+    setProgressLabel("");
+    setProgressPct(0);
+    void checkConnection(stored);
+  }, [isOpen, checkConnection]);
+
+  useEffect(() => {
+    if (!isOpen || didInitSelectionRef.current) return;
+    if (initialDeckName) {
+      setSelectedDecks(new Set([initialDeckName]));
+      didInitSelectionRef.current = true;
+    } else if (ankiDeckNames.length > 0) {
+      const firstNonDefault =
+        ankiDeckNames.find((d) => d !== "Default") ?? ankiDeckNames[0];
+      if (firstNonDefault) {
+        setSelectedDecks(new Set([firstNonDefault]));
+      }
+      didInitSelectionRef.current = true;
+    }
+  }, [isOpen, initialDeckName, ankiDeckNames]);
+
+  const combinedDecks = useMemo<CombinedDeckRow[]>(() => {
+    const map = new Map<string, CombinedDeckRow>();
+
+    for (const name of ankiDeckNames) {
+      const st = ankiStatsByName[name];
+      const ankiDue = st
+        ? (st.new_count ?? 0) + (st.learn_count ?? 0) + (st.review_count ?? 0)
+        : null;
+      map.set(name, {
+        name,
+        ankiTotal: st?.total_in_deck ?? null,
+        ankiDue,
+        pnoTotal: null,
+        pnoStudySetId: null,
+      });
+    }
+
+    if (syncMode !== "pull") {
+      for (const pno of pnoDecks) {
+        const existing = map.get(pno.title);
+        if (existing) {
+          existing.pnoTotal = pno.totalOwnCards;
+          existing.pnoStudySetId = pno.id;
+        } else {
+          map.set(pno.title, {
+            name: pno.title,
+            ankiTotal: null,
+            ankiDue: null,
+            pnoTotal: pno.totalOwnCards,
+            pnoStudySetId: pno.id,
+          });
+        }
+      }
+    }
+
+    if (initialDeckName && !map.has(initialDeckName)) {
+      map.set(initialDeckName, {
+        name: initialDeckName,
+        ankiTotal: null,
+        ankiDue: null,
+        pnoTotal: null,
+        pnoStudySetId: null,
+      });
+    }
+
+    const q = deckSearch.trim().toLowerCase();
+    return Array.from(map.values())
+      .filter((row) => !q || row.name.toLowerCase().includes(q))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [
+    ankiDeckNames,
+    ankiStatsByName,
+    pnoDecks,
+    syncMode,
+    deckSearch,
+    initialDeckName,
+  ]);
+
+  const toggleDeck = (name: string) => {
+    setSelectedDecks((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const handleSaveSettings = () => {
+    const cfg: AnkiConnectConfig = {
+      url: urlInput.trim() || "http://127.0.0.1:8765",
+      apiKey: apiKeyInput.trim() || null,
+    };
+    saveAnkiConnectConfig(cfg);
+    void checkConnection(cfg);
+  };
+
+  const handleStartSync = async () => {
+    const targets = Array.from(selectedDecks);
+    if (targets.length === 0) {
+      toast({
+        title: "Select at least one deck",
+        status: "warning",
+        duration: 2500,
+      });
+      return;
+    }
+
+    const cfg: AnkiConnectConfig = {
+      url: urlInput.trim() || "http://127.0.0.1:8765",
+      apiKey: apiKeyInput.trim() || null,
+    };
+
+    setIsSyncing(true);
+    setSummary(null);
+    setProgressPct(5);
+    setProgressLabel("Starting AnkiConnect sync...");
+
+    const resultSummary: SyncSummary = {
+      decksProcessed: targets.length,
+      cardsCreatedInPno: 0,
+      cardsUpdatedInPno: 0,
+      schedulesUpdatedInPno: 0,
+      mediaUploaded: 0,
+      progressPushedToAnki: 0,
+      notesCreatedInAnki: 0,
+      ankiWebSynced: false,
+      warnings: [],
+    };
+
+    const modelCache = new Map<
+      string,
+      { css: string; qfmt: string; afmt: string; isCloze: boolean }
+    >();
+    let cachedPushModel: {
+      modelName: string;
+      frontField: string;
+      backField: string;
+    } | null = null;
+
+    try {
+      const sessionImportId = `ac_${Date.now().toString(36)}`;
+
+      for (let deckIdx = 0; deckIdx < targets.length; deckIdx++) {
+        const deckName = targets[deckIdx]!;
+        const basePct = Math.round((deckIdx / targets.length) * 85) + 5;
+        const deckPrefix = `[${deckIdx + 1}/${targets.length}] ${deckName}`;
+
+        let latestAnkiCards: AnkiConnectCardInfo[] = [];
+
+        if (syncMode === "pull" || syncMode === "two-way") {
+          setProgressPct(basePct);
+          setProgressLabel(`${deckPrefix}: Reading cards from Anki Desktop...`);
+          const cardIds = await findCards(
+            `deck:"${escapeAnkiDeckQuery(deckName)}"`,
+            cfg,
+          );
+          const fetchedInfos = await cardsInfo(cardIds, cfg);
+          latestAnkiCards = fetchedInfos.filter((c) => c.deckName === deckName);
+
+          if (latestAnkiCards.length > 0) {
+            const firstCard = latestAnkiCards[0]!;
+            const modelName = firstCard.modelName;
+            let tpl = modelCache.get(modelName);
+            if (!tpl && modelName) {
+              try {
+                const [stylingRes, templatesRes] = await Promise.all([
+                  modelStyling(modelName, cfg),
+                  modelTemplates(modelName, cfg),
+                ]);
+                const firstTemplate = Object.values(templatesRes)[0];
+                const qfmt = firstTemplate?.Front ?? "";
+                const afmt = firstTemplate?.Back ?? "";
+                tpl = {
+                  css: stylingRes.css ?? "",
+                  qfmt,
+                  afmt,
+                  isCloze: /\{\{[^}]*cloze:/i.test(qfmt),
+                };
+                modelCache.set(modelName, tpl);
+              } catch {
+                tpl = undefined;
+              }
+            }
+
+            let mediaBase: string | null = null;
+            if (syncMedia) {
+              const mediaSet = new Set<string>();
+              for (const card of latestAnkiCards) {
+                for (const fname of extractMediaFilenamesFromHtml(
+                  card.question,
+                )) {
+                  mediaSet.add(fname);
+                }
+                for (const fname of extractMediaFilenamesFromHtml(card.answer)) {
+                  mediaSet.add(fname);
+                }
+                for (const f of Object.values(card.fields ?? {})) {
+                  for (const fname of extractMediaFilenamesFromHtml(
+                    f?.value ?? "",
+                  )) {
+                    mediaSet.add(fname);
+                  }
+                }
+              }
+
+              const filenames = Array.from(mediaSet);
+              if (filenames.length > 0) {
+                setProgressLabel(
+                  `${deckPrefix}: Syncing ${filenames.length} media files...`,
+                );
+                const mediaOutcome = await uploadMediaFilesFromAnki({
+                  filenames,
+                  config: cfg,
+                  importId: sessionImportId,
+                  onProgress: (done, total) => {
+                    setProgressLabel(
+                      `${deckPrefix}: Reading Anki media (${done}/${total})...`,
+                    );
+                  },
+                });
+                mediaBase = mediaOutcome.mediaBase;
+                resultSummary.mediaUploaded += mediaOutcome.uploadedCount;
+              }
+            }
+
+            const firstFields = Object.entries(firstCard.fields ?? {})
+              .sort((a, b) => (a[1]?.order ?? 0) - (b[1]?.order ?? 0))
+              .map(([k]) => k);
+
+            const PULL_CHUNK_SIZE = 250;
+            for (let i = 0; i < latestAnkiCards.length; i += PULL_CHUNK_SIZE) {
+              const chunk = latestAnkiCards.slice(i, i + PULL_CHUNK_SIZE);
+              setProgressLabel(
+                `${deckPrefix}: Saving ${Math.min(
+                  i + chunk.length,
+                  latestAnkiCards.length,
+                )}/${latestAnkiCards.length} cards to PNO...`,
+              );
+              const pullRes = await pullMutation.mutateAsync({
+                deckName,
+                css: tpl?.css,
+                qfmt: tpl?.qfmt,
+                afmt: tpl?.afmt,
+                fields: firstFields,
+                isCloze: tpl?.isCloze,
+                mediaBase,
+                syncProgress,
+                forceOverwriteProgress,
+                cards: chunk.map((c) => {
+                  const { front, back, fields } = buildFieldDisplayFrontBack(c);
+                  return {
+                    ankiCardId: c.cardId,
+                    ankiNoteId: c.note,
+                    front,
+                    back,
+                    fields,
+                    queue: c.queue,
+                    type: c.type,
+                    interval: c.interval,
+                    easeFactor: c.factor,
+                    reps: c.reps,
+                    lapses: c.lapses,
+                    due: c.due,
+                    mod: c.mod,
+                  };
+                }),
+              });
+              resultSummary.cardsCreatedInPno += pullRes.createdCount;
+              resultSummary.cardsUpdatedInPno += pullRes.updatedCount;
+              resultSummary.schedulesUpdatedInPno += pullRes.schedulesUpdated;
+            }
+          }
+        }
+
+        if (syncMode === "push" || syncMode === "two-way") {
+          setProgressLabel(`${deckPrefix}: Checking PNO cards to push...`);
+          const snapshot = await utils.anki.getDeckSyncSnapshot.fetch({
+            deckName,
+          });
+
+          if (snapshot && snapshot.cards.length > 0) {
+            await createDeck(deckName, cfg);
+
+            if (syncMode === "push" || latestAnkiCards.length === 0) {
+              const cardIds = await findCards(
+                `deck:"${escapeAnkiDeckQuery(deckName)}"`,
+                cfg,
+              );
+              const fetched = await cardsInfo(cardIds, cfg);
+              latestAnkiCards = fetched.filter((c) => c.deckName === deckName);
+            }
+
+            const ankiByCardId = new Map<number, AnkiConnectCardInfo>();
+            const ankiByFront = new Map<string, AnkiConnectCardInfo[]>();
+            for (const ac of latestAnkiCards) {
+              ankiByCardId.set(ac.cardId, ac);
+              const { front } = buildFieldDisplayFrontBack(ac);
+              const fk = normalizeFrontMatchKey(front);
+              if (fk) {
+                const list = ankiByFront.get(fk) ?? [];
+                list.push(ac);
+                ankiByFront.set(fk, list);
+              }
+            }
+
+            const toSuspend: number[] = [];
+            const toUnsuspend: number[] = [];
+            const easeCardIds: number[] = [];
+            const easeValues: number[] = [];
+            const dueGroups = new Map<string, number[]>();
+            const newCardsToAdd: typeof snapshot.cards = [];
+            const linksToSave: Array<{
+              termId: string;
+              ankiCardId: number;
+              ankiNoteId: number;
+            }> = [];
+
+            const nowMs = Date.now();
+            for (const card of snapshot.cards) {
+              let matched =
+                card.ankiCardId !== null
+                  ? (ankiByCardId.get(card.ankiCardId) ?? null)
+                  : null;
+              if (!matched) {
+                const fk = normalizeFrontMatchKey(card.word);
+                const cands = fk ? (ankiByFront.get(fk) ?? []) : [];
+                if (cands.length === 1) {
+                  matched = cands[0]!;
+                  linksToSave.push({
+                    termId: card.termId,
+                    ankiCardId: matched.cardId,
+                    ankiNoteId: matched.note,
+                  });
+                }
+              }
+
+              if (!matched) {
+                newCardsToAdd.push(card);
+                continue;
+              }
+
+              if (
+                syncProgress &&
+                card.schedule &&
+                shouldPushPnoSchedule(card.schedule, {
+                  reps: matched.reps,
+                  mod: matched.mod,
+                  queue: matched.queue,
+                })
+              ) {
+                const pnoSuspended = card.schedule.queue === "Suspended";
+                const ankiSuspended = matched.queue === -1;
+                if (pnoSuspended && !ankiSuspended) {
+                  toSuspend.push(matched.cardId);
+                } else if (!pnoSuspended && ankiSuspended) {
+                  toUnsuspend.push(matched.cardId);
+                }
+
+                if (card.schedule.queue === "Review") {
+                  const days = computeDueDaysFromNow(
+                    card.schedule.due,
+                    nowMs,
+                  );
+                  const key = `${days}!`;
+                  const arr = dueGroups.get(key) ?? [];
+                  arr.push(matched.cardId);
+                  dueGroups.set(key, arr);
+                } else if (
+                  card.schedule.queue === "Learning" ||
+                  card.schedule.queue === "DayLearn"
+                ) {
+                  const arr = dueGroups.get("0") ?? [];
+                  arr.push(matched.cardId);
+                  dueGroups.set("0", arr);
+                }
+
+                if (card.schedule.easeFactor >= 1300) {
+                  easeCardIds.push(matched.cardId);
+                  easeValues.push(card.schedule.easeFactor);
+                }
+                resultSummary.progressPushedToAnki += 1;
+              }
+            }
+
+            if (toSuspend.length > 0) await suspendCards(toSuspend, cfg);
+            if (toUnsuspend.length > 0) await unsuspendCards(toUnsuspend, cfg);
+            if (easeCardIds.length > 0) {
+              await setEaseFactors(easeCardIds, easeValues, cfg);
+            }
+            for (const [daysSpec, ids] of dueGroups.entries()) {
+              await setDueDate(ids, daysSpec, cfg);
+            }
+
+            if (newCardsToAdd.length > 0) {
+              setProgressLabel(
+                `${deckPrefix}: Pushing ${newCardsToAdd.length} new cards to Anki...`,
+              );
+              if (!cachedPushModel) {
+                cachedPushModel = await resolvePushModelInfo(cfg);
+              }
+              const { modelName, frontField, backField } = cachedPushModel;
+              const createdNoteIds = await addNotes(
+                newCardsToAdd.map((card) => ({
+                  deckName,
+                  modelName,
+                  fields: {
+                    [frontField]: card.word,
+                    [backField]: card.definition,
+                  },
+                  tags: ["pno-sync"],
+                  options: { allowDuplicate: true },
+                })),
+                cfg,
+              );
+
+              const validPairs: Array<{ termId: string; noteId: number }> = [];
+              createdNoteIds.forEach((noteId, idx) => {
+                if (typeof noteId === "number" && newCardsToAdd[idx]) {
+                  validPairs.push({
+                    termId: newCardsToAdd[idx]!.termId,
+                    noteId,
+                  });
+                }
+              });
+
+              if (validPairs.length > 0) {
+                resultSummary.notesCreatedInAnki += validPairs.length;
+                const noteDetails = await notesInfo(
+                  validPairs.map((p) => p.noteId),
+                  cfg,
+                );
+                const cardIdByNote = new Map<number, number>();
+                for (const nd of noteDetails) {
+                  if (nd.cards?.[0] !== undefined) {
+                    cardIdByNote.set(nd.noteId, nd.cards[0]);
+                  }
+                }
+                for (const pair of validPairs) {
+                  const firstCardId = cardIdByNote.get(pair.noteId);
+                  if (firstCardId !== undefined) {
+                    linksToSave.push({
+                      termId: pair.termId,
+                      ankiCardId: firstCardId,
+                      ankiNoteId: pair.noteId,
+                    });
+                  }
+                }
+              }
+            }
+
+            if (linksToSave.length > 0) {
+              for (let i = 0; i < linksToSave.length; i += 500) {
+                await linkIdsMutation.mutateAsync({
+                  studySetId: snapshot.studySetId,
+                  links: linksToSave.slice(i, i + 500),
+                });
+              }
+            }
+          }
+        }
+      }
+
+      if (syncAnkiWeb) {
+        setProgressPct(94);
+        setProgressLabel("Syncing Anki Desktop with AnkiWeb...");
+        try {
+          await triggerAnkiWebSync(cfg);
+          resultSummary.ankiWebSynced = true;
+        } catch (err) {
+          resultSummary.warnings.push(
+            err instanceof Error
+              ? `AnkiWeb sync skipped: ${err.message}`
+              : "AnkiWeb sync failed (check AnkiWeb login in Anki Desktop).",
+          );
+        }
+      }
+
+      setProgressPct(98);
+      setProgressLabel("Refreshing PNO decks...");
+      await Promise.all([
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
+        utils.anki.browseCards.invalidate(),
+        utils.recent.get.invalidate(),
+        utils.studySets.invalidate(),
+      ]);
+      broadcastSync("all");
+
+      setProgressPct(100);
+      setProgressLabel("Sync complete!");
+      setSummary(resultSummary);
+      toast({
+        title: "AnkiConnect sync complete",
+        status: "success",
+        duration: 3000,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Unexpected error during sync.";
+      toast({
+        title: "AnkiConnect sync failed",
+        description: msg,
+        status: "error",
+        duration: 5000,
+      });
+      setProgressLabel(`Sync failed: ${msg}`);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={isSyncing ? () => {} : onClose}
+      isCentered
+      size={{ base: "full", md: "xl" }}
+      scrollBehavior="inside"
+    >
+      <ModalOverlay />
+      <ModalContent>
+        <ModalHeader fontFamily={outfit.style.fontFamily} fontWeight={800}>
+          <HStack justify="space-between" pr={8}>
+            <HStack spacing={2.5}>
+              <IconArrowsExchange size={22} color="#805ad5" />
+              <Text>Sync with Anki Desktop</Text>
+            </HStack>
+            <IconButton
+              aria-label="Connection settings"
+              icon={<IconSettings size={16} />}
+              size="sm"
+              variant="ghost"
+              onClick={() => setShowSettings((prev) => !prev)}
+            />
+          </HStack>
+        </ModalHeader>
+        <ModalCloseButton rounded="full" top={4} right={4} isDisabled={isSyncing} />
+
+        <ModalBody pb={6}>
+          <Stack spacing={5}>
+            {/* Connection Status Banner */}
+            {connState === "checking" && (
+              <HStack
+                p={3}
+                rounded="xl"
+                bg={cardBg}
+                borderWidth="1px"
+                borderColor={borderColor}
+                spacing={3}
+              >
+                <Spinner size="sm" color="purple.500" />
+                <Text fontSize="sm" fontWeight={600}>
+                  Connecting to AnkiConnect ({urlInput})...
+                </Text>
+              </HStack>
+            )}
+
+            {connState === "connected" && (
+              <Alert status="success" rounded="xl" variant="subtle">
+                <IconPlugConnected size={18} />
+                <Box ml={3} flex={1}>
+                  <AlertTitle fontSize="sm">
+                    Connected · AnkiConnect v{connVersion ?? 6}
+                  </AlertTitle>
+                  <AlertDescription fontSize="xs">
+                    {ankiDeckNames.length} deck(s) available on Anki Desktop.
+                  </AlertDescription>
+                </Box>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  colorScheme="green"
+                  leftIcon={<IconRefresh size={13} />}
+                  onClick={() => void checkConnection()}
+                  isDisabled={isSyncing}
+                >
+                  Refresh
+                </Button>
+              </Alert>
+            )}
+
+            {connState === "error" && (
+              <Alert status="error" rounded="xl" alignItems="flex-start">
+                <IconPlugOff size={18} style={{ marginTop: 2 }} />
+                <Box ml={3} flex={1}>
+                  <AlertTitle fontSize="sm">AnkiConnect Not Connected</AlertTitle>
+                  <AlertDescription fontSize="xs" mt={1}>
+                    <Stack spacing={1.5}>
+                      <Text>{connError}</Text>
+                      <Text>
+                        1. Open <strong>Anki Desktop</strong> and install add-on{" "}
+                        <Code fontSize="xs">2055492159</Code>.
+                      </Text>
+                      <Text>
+                        2. In AnkiConnect Config, add{" "}
+                        <Code fontSize="xs">
+                          {typeof window !== "undefined"
+                            ? window.location.origin
+                            : "https://pno-app.vercel.app"}
+                        </Code>{" "}
+                        to <Code fontSize="xs">webCorsOriginList</Code> and restart Anki.
+                      </Text>
+                      <Text>
+                        3. Allow browser &quot;Local network access&quot; if prompted.
+                      </Text>
+                    </Stack>
+                  </AlertDescription>
+                  <Button
+                    mt={2.5}
+                    size="xs"
+                    colorScheme="red"
+                    leftIcon={<IconRefresh size={13} />}
+                    onClick={() => void checkConnection()}
+                  >
+                    Retry Connection
+                  </Button>
+                </Box>
+              </Alert>
+            )}
+
+            {/* Connection Settings */}
+            <Collapse in={showSettings} animateOpacity>
+              <Stack
+                p={3.5}
+                rounded="xl"
+                bg={cardBg}
+                borderWidth="1px"
+                borderColor={borderColor}
+                spacing={3}
+              >
+                <FormControl size="sm">
+                  <FormLabel fontSize="xs" fontWeight={700}>
+                    AnkiConnect URL
+                  </FormLabel>
+                  <Input
+                    size="sm"
+                    value={urlInput}
+                    onChange={(e) => setUrlInput(e.target.value)}
+                    placeholder="http://127.0.0.1:8765"
+                  />
+                </FormControl>
+                <FormControl size="sm">
+                  <FormLabel fontSize="xs" fontWeight={700}>
+                    API Key (optional)
+                  </FormLabel>
+                  <Input
+                    size="sm"
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => setApiKeyInput(e.target.value)}
+                    placeholder="Leave blank if apiKey is null"
+                  />
+                </FormControl>
+                <HStack justify="flex-end">
+                  <Button
+                    size="xs"
+                    colorScheme="purple"
+                    onClick={handleSaveSettings}
+                  >
+                    Save & Test
+                  </Button>
+                </HStack>
+              </Stack>
+            </Collapse>
+
+            {/* Sync Mode */}
+            <Stack spacing={2}>
+              <Text fontSize="xs" fontWeight={800} textTransform="uppercase" color={secondaryText}>
+                Sync Direction
+              </Text>
+              <SimpleGrid columns={{ base: 1, sm: 3 }} spacing={2}>
+                {(
+                  [
+                    {
+                      id: "two-way",
+                      label: "2-Way Sync",
+                      hint: "Recommended",
+                      icon: IconArrowsExchange,
+                    },
+                    {
+                      id: "pull",
+                      label: "Pull from Anki",
+                      hint: "Anki -> PNO",
+                      icon: IconArrowDown,
+                    },
+                    {
+                      id: "push",
+                      label: "Push to Anki",
+                      hint: "PNO -> Anki",
+                      icon: IconArrowUp,
+                    },
+                  ] as const
+                ).map((mode) => {
+                  const IconComp = mode.icon;
+                  const active = syncMode === mode.id;
+                  return (
+                    <Button
+                      key={mode.id}
+                      size="sm"
+                      h="auto"
+                      py={2.5}
+                      px={3}
+                      variant={active ? "solid" : "outline"}
+                      colorScheme={active ? "purple" : "gray"}
+                      onClick={() => setSyncMode(mode.id)}
+                      isDisabled={isSyncing}
+                      justifyContent="flex-start"
+                    >
+                      <HStack spacing={2} align="center">
+                        <IconComp size={16} />
+                        <Stack spacing={0} align="flex-start">
+                          <Text fontSize="xs" fontWeight={700}>
+                            {mode.label}
+                          </Text>
+                          <Text fontSize="2xs" opacity={0.85} fontWeight={500}>
+                            {mode.hint}
+                          </Text>
+                        </Stack>
+                      </HStack>
+                    </Button>
+                  );
+                })}
+              </SimpleGrid>
+            </Stack>
+
+            {/* Deck Selection */}
+            <Stack spacing={2}>
+              <HStack justify="space-between" align="center" flexWrap="wrap" gap={2}>
+                <Text fontSize="xs" fontWeight={800} textTransform="uppercase" color={secondaryText}>
+                  Decks ({selectedDecks.size} selected)
+                </Text>
+                <HStack spacing={2}>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      setSelectedDecks(
+                        new Set(combinedDecks.map((d) => d.name)),
+                      )
+                    }
+                    isDisabled={isSyncing || combinedDecks.length === 0}
+                  >
+                    Select All
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => setSelectedDecks(new Set())}
+                    isDisabled={isSyncing || selectedDecks.size === 0}
+                  >
+                    Clear
+                  </Button>
+                </HStack>
+              </HStack>
+
+              <InputGroup size="sm">
+                <InputLeftElement pointerEvents="none" color="gray.400">
+                  <IconSearch size={14} />
+                </InputLeftElement>
+                <Input
+                  value={deckSearch}
+                  onChange={(e) => setDeckSearch(e.target.value)}
+                  placeholder="Filter decks..."
+                  rounded="lg"
+                  isDisabled={isSyncing}
+                />
+              </InputGroup>
+
+              <Box
+                maxH="220px"
+                overflowY="auto"
+                borderWidth="1px"
+                borderColor={borderColor}
+                rounded="xl"
+              >
+                {combinedDecks.length === 0 ? (
+                  <Text p={4} fontSize="sm" color={secondaryText} textAlign="center">
+                    {connState === "connected"
+                      ? "No matching decks found."
+                      : "Connect Anki Desktop to load your Anki decks."}
+                  </Text>
+                ) : (
+                  combinedDecks.map((deck) => {
+                    const checked = selectedDecks.has(deck.name);
+                    return (
+                      <HStack
+                        key={deck.name}
+                        px={3}
+                        py={2}
+                        spacing={3}
+                        cursor={isSyncing ? "default" : "pointer"}
+                        bg={checked ? selectedRowBg : "transparent"}
+                        borderBottomWidth="1px"
+                        borderColor={borderColor}
+                        _last={{ borderBottomWidth: 0 }}
+                        onClick={() => {
+                          if (!isSyncing) toggleDeck(deck.name);
+                        }}
+                      >
+                        <Checkbox
+                          isChecked={checked}
+                          colorScheme="purple"
+                          pointerEvents="none"
+                          onChange={() => {}}
+                        />
+                        <Text
+                          fontSize="sm"
+                          fontWeight={checked ? 700 : 500}
+                          flex={1}
+                          noOfLines={1}
+                          title={deck.name}
+                        >
+                          {deck.name}
+                        </Text>
+                        <HStack spacing={1.5} flexShrink={0}>
+                          {deck.ankiTotal !== null && (
+                            <Badge colorScheme="blue" fontSize="2xs">
+                              Anki: {deck.ankiTotal}
+                            </Badge>
+                          )}
+                          {deck.pnoTotal !== null && (
+                            <Badge colorScheme="purple" fontSize="2xs">
+                              PNO: {deck.pnoTotal}
+                            </Badge>
+                          )}
+                        </HStack>
+                      </HStack>
+                    );
+                  })
+                )}
+              </Box>
+            </Stack>
+
+            {/* Sync Options */}
+            <Stack
+              spacing={2}
+              p={3}
+              rounded="xl"
+              bg={cardBg}
+              borderWidth="1px"
+              borderColor={borderColor}
+            >
+              <Checkbox
+                size="sm"
+                colorScheme="purple"
+                isChecked={syncProgress}
+                isDisabled={isSyncing}
+                onChange={(e) => setSyncProgress(e.target.checked)}
+              >
+                <Text fontSize="sm" fontWeight={600}>
+                  Sync scheduling &amp; review progress
+                </Text>
+              </Checkbox>
+              {syncProgress && syncMode !== "push" && (
+                <Checkbox
+                  size="sm"
+                  pl={5}
+                  colorScheme="orange"
+                  isChecked={forceOverwriteProgress}
+                  isDisabled={isSyncing}
+                  onChange={(e) => setForceOverwriteProgress(e.target.checked)}
+                >
+                  <Text fontSize="xs" color={secondaryText}>
+                    Force Anki Desktop scheduling to overwrite PNO on conflicts
+                  </Text>
+                </Checkbox>
+              )}
+              {syncMode !== "push" && (
+                <Checkbox
+                  size="sm"
+                  colorScheme="purple"
+                  isChecked={syncMedia}
+                  isDisabled={isSyncing}
+                  onChange={(e) => setSyncMedia(e.target.checked)}
+                >
+                  <Text fontSize="sm" fontWeight={600}>
+                    Sync audio &amp; image media
+                  </Text>
+                </Checkbox>
+              )}
+              <Checkbox
+                size="sm"
+                colorScheme="purple"
+                isChecked={syncAnkiWeb}
+                isDisabled={isSyncing}
+                onChange={(e) => setSyncAnkiWeb(e.target.checked)}
+              >
+                <Text fontSize="sm" fontWeight={600}>
+                  Sync Anki Desktop with AnkiWeb after completion
+                </Text>
+              </Checkbox>
+            </Stack>
+
+            {/* Live Progress */}
+            {(isSyncing || progressLabel) && !summary && (
+              <Stack spacing={1.5}>
+                <HStack justify="space-between">
+                  <Text fontSize="xs" fontWeight={600} color={secondaryText}>
+                    {progressLabel}
+                  </Text>
+                  <Text fontSize="xs" fontWeight={700}>
+                    {progressPct}%
+                  </Text>
+                </HStack>
+                <Progress
+                  value={progressPct}
+                  size="sm"
+                  colorScheme="purple"
+                  rounded="full"
+                  hasStripe={isSyncing}
+                  isAnimated={isSyncing}
+                />
+              </Stack>
+            )}
+
+            {/* Completion Summary */}
+            {summary && (
+              <Alert status="success" rounded="xl" alignItems="flex-start">
+                <IconCheck size={18} style={{ marginTop: 2 }} />
+                <Box ml={3} flex={1}>
+                  <AlertTitle fontSize="sm">
+                    Synced {summary.decksProcessed} deck(s)
+                  </AlertTitle>
+                  <AlertDescription fontSize="xs" mt={1}>
+                    <Stack spacing={0.5}>
+                      <Text>
+                        Pulled to PNO: {summary.cardsCreatedInPno} created,{" "}
+                        {summary.cardsUpdatedInPno} updated,{" "}
+                        {summary.schedulesUpdatedInPno} schedule(s) updated
+                      </Text>
+                      <Text>
+                        Media uploaded: {summary.mediaUploaded} file(s)
+                      </Text>
+                      <Text>
+                        Pushed to Anki: {summary.progressPushedToAnki} progress
+                        update(s), {summary.notesCreatedInAnki} new note(s)
+                      </Text>
+                      <Text>
+                        AnkiWeb sync:{" "}
+                        {summary.ankiWebSynced ? "Completed" : "Not run"}
+                      </Text>
+                      {summary.warnings.map((w, i) => (
+                        <Text key={i} color="orange.600">
+                          {w}
+                        </Text>
+                      ))}
+                    </Stack>
+                  </AlertDescription>
+                </Box>
+              </Alert>
+            )}
+          </Stack>
+        </ModalBody>
+
+        <ModalFooter gap={3}>
+          <Button variant="ghost" onClick={onClose} isDisabled={isSyncing}>
+            {summary ? "Close" : "Cancel"}
+          </Button>
+          <Button
+            colorScheme="purple"
+            leftIcon={<IconArrowsExchange size={16} />}
+            isLoading={isSyncing}
+            loadingText="Syncing..."
+            isDisabled={
+              connState !== "connected" ||
+              selectedDecks.size === 0 ||
+              isSyncing
+            }
+            onClick={() => void handleStartSync()}
+          >
+            {summary ? "Sync Again" : "Start Sync"}
+          </Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+};
+
+export default AnkiConnectSyncModal;

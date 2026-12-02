@@ -57,11 +57,13 @@ import {
   IconFlame,
   IconPlayerPlay,
   IconPlus,
+  IconRefresh,
   IconSettings,
   IconTrash,
 } from "@tabler/icons-react";
 
 import { ConfirmModal } from "../../components/confirm-modal";
+import { menuEventChannel } from "../../events/menu";
 import {
   removeStudySetCache,
   writeRecentCache,
@@ -548,6 +550,23 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                 </WrapItem>
                 {isOwner && (
                   <>
+                    <WrapItem>
+                      <Button
+                        size={{ base: "sm", md: "md" }}
+                        h={{ base: "40px", md: "44px" }}
+                        variant="outline"
+                        colorScheme="purple"
+                        leftIcon={<IconRefresh size={16} />}
+                        onClick={() =>
+                          menuEventChannel.emit(
+                            "openAnkiConnectSync",
+                            data.title,
+                          )
+                        }
+                      >
+                        Sync Anki
+                      </Button>
+                    </WrapItem>
                     <WrapItem>
                       <Button
                         size={{ base: "sm", md: "md" }}

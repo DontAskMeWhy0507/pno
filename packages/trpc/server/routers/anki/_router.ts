@@ -43,6 +43,16 @@ import { listDriveDecksHandler } from "./list-drive-decks.handler";
 import { ZListDriveDecksSchema } from "./list-drive-decks.schema";
 import { submitReviewHandler } from "./submit-review.handler";
 import { ZSubmitReviewSchema } from "./submit-review.schema";
+import {
+  getDeckSyncSnapshotHandler,
+  linkAnkiConnectIdsHandler,
+  pullFromAnkiConnectHandler,
+} from "./sync-anki-connect.handler";
+import {
+  ZGetDeckSyncSnapshotSchema,
+  ZLinkAnkiConnectIdsSchema,
+  ZPullFromAnkiConnectSchema,
+} from "./sync-anki-connect.schema";
 import { undoReviewHandler } from "./undo-review.handler";
 import { ZUndoAnkiReviewSchema } from "./undo-review.schema";
 
@@ -159,6 +169,24 @@ export const ankiRouter = createTRPCRouter({
     .input(ZBulkAnkiCardActionSchema)
     .mutation(async ({ ctx, input }) => {
       return bulkCardActionHandler({ ctx, input });
+    }),
+
+  pullFromAnkiConnect: protectedProcedure
+    .input(ZPullFromAnkiConnectSchema)
+    .mutation(async ({ ctx, input }) => {
+      return pullFromAnkiConnectHandler({ ctx, input });
+    }),
+
+  getDeckSyncSnapshot: protectedProcedure
+    .input(ZGetDeckSyncSnapshotSchema)
+    .query(async ({ ctx, input }) => {
+      return getDeckSyncSnapshotHandler({ ctx, input });
+    }),
+
+  linkAnkiConnectIds: protectedProcedure
+    .input(ZLinkAnkiConnectIdsSchema)
+    .mutation(async ({ ctx, input }) => {
+      return linkAnkiConnectIdsHandler({ ctx, input });
     }),
 });
 

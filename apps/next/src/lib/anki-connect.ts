@@ -1,0 +1,328 @@
+import type { AnkiConnectCardInfo } from "@pno/lib/src/anki/anki-connect-sync";
+
+export const DEFAULT_ANKICONNECT_URL = "http://127.0.0.1:8765";
+const STORAGE_URL_KEY = "pno_ankiconnect_url";
+const STORAGE_API_KEY = "pno_ankiconnect_key";
+
+export interface AnkiConnectConfig {
+  url: string;
+  apiKey?: string | null;
+}
+
+export interface AnkiConnectDeckStat {
+  deck_id: number;
+  name: string;
+  new_count: number;
+  learn_count: number;
+  review_count: number;
+  total_in_deck: number;
+}
+
+export interface AnkiConnectNoteInfo {
+  noteId: number;
+  modelName: string;
+  tags: string[];
+  fields: Record<string, { value: string; order: number }>;
+  cards: number[];
+}
+
+export class AnkiConnectError extends Error {
+  readonly code: "OFFLINE_OR_CORS" | "TIMEOUT" | "API_ERROR" | "HTTP_ERROR";
+
+  constructor(
+    message: string,
+    code: "OFFLINE_OR_CORS" | "TIMEOUT" | "API_ERROR" | "HTTP_ERROR",
+  ) {
+    super(message);
+    this.name = "AnkiConnectError";
+    this.code = code;
+  }
+}
+
+export function getAnkiConnectConfig(): AnkiConnectConfig {
+  if (typeof window === "undefined") {
+    return { url: DEFAULT_ANKICONNECT_URL, apiKey: null };
+  }
+  try {
+    const url =
+      window.localStorage.getItem(STORAGE_URL_KEY)?.trim() ||
+      DEFAULT_ANKICONNECT_URL;
+    const apiKey = window.localStorage.getItem(STORAGE_API_KEY)?.trim() || null;
+    return { url, apiKey };
+  } catch {
+    return { url: DEFAULT_ANKICONNECT_URL, apiKey: null };
+  }
+}
+
+export function saveAnkiConnectConfig(config: AnkiConnectConfig): void {
+  if (typeof window === "undefined") return;
+  try {
+    const cleanUrl = config.url.trim() || DEFAULT_ANKICONNECT_URL;
+    window.localStorage.setItem(STORAGE_URL_KEY, cleanUrl);
+    if (config.apiKey?.trim()) {
+      window.localStorage.setItem(STORAGE_API_KEY, config.apiKey.trim());
+    } else {
+      window.localStorage.removeItem(STORAGE_API_KEY);
+    }
+  } catch {
+    // Ignore storage quota/security errors
+  }
+}
+
+export async function invokeAnkiConnect<T = unknown>(
+  action: string,
+  params?: Record<string, unknown>,
+  options?: Partial<AnkiConnectConfig> & { timeoutMs?: number },
+): Promise<T> {
+  const stored = getAnkiConnectConfig();
+  const url = (options?.url || stored.url || DEFAULT_ANKICONNECT_URL).trim();
+  const apiKey = options?.apiKey !== undefined ? options.apiKey : stored.apiKey;
+  const timeoutMs = options?.timeoutMs ?? (action === "sync" ? 60_000 : 15_000);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const body: Record<string, unknown> = {
+    action,
+    version: 6,
+  };
+  if (params !== undefined) {
+    body.params = params;
+  }
+  if (apiKey) {
+    body.key = apiKey;
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw new AnkiConnectError(
+        `AnkiConnect request "${action}" timed out after ${Math.round(timeoutMs / 1000)}s.`,
+        "TIMEOUT",
+      );
+    }
+    throw new AnkiConnectError(
+      "Could not connect to AnkiConnect. Make sure Anki Desktop is open, add-on 2055492159 is installed, and this site is allowed in webCorsOriginList.",
+      "OFFLINE_OR_CORS",
+    );
+  }
+  clearTimeout(timer);
+
+  if (!res.ok) {
+    throw new AnkiConnectError(
+      `AnkiConnect returned HTTP ${res.status}.`,
+      "HTTP_ERROR",
+    );
+  }
+
+  let data: { result: T; error: string | null };
+  try {
+    data = (await res.json()) as { result: T; error: string | null };
+  } catch {
+    throw new AnkiConnectError(
+      "Invalid JSON response from AnkiConnect.",
+      "API_ERROR",
+    );
+  }
+
+  if (data.error) {
+    throw new AnkiConnectError(data.error, "API_ERROR");
+  }
+
+  return data.result;
+}
+
+export async function testAnkiConnect(
+  config?: AnkiConnectConfig,
+): Promise<number> {
+  return invokeAnkiConnect<number>("version", undefined, {
+    ...config,
+    timeoutMs: 4000,
+  });
+}
+
+export async function getDeckNames(
+  config?: AnkiConnectConfig,
+): Promise<string[]> {
+  return invokeAnkiConnect<string[]>("deckNames", undefined, config);
+}
+
+export async function getDeckStats(
+  decks: string[],
+  config?: AnkiConnectConfig,
+): Promise<Record<string, AnkiConnectDeckStat>> {
+  if (decks.length === 0) return {};
+  return invokeAnkiConnect<Record<string, AnkiConnectDeckStat>>(
+    "getDeckStats",
+    { decks },
+    config,
+  );
+}
+
+export async function findCards(
+  query: string,
+  config?: AnkiConnectConfig,
+): Promise<number[]> {
+  return invokeAnkiConnect<number[]>("findCards", { query }, config);
+}
+
+export async function cardsInfo(
+  cards: number[],
+  config?: AnkiConnectConfig,
+): Promise<AnkiConnectCardInfo[]> {
+  if (cards.length === 0) return [];
+  const out: AnkiConnectCardInfo[] = [];
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < cards.length; i += CHUNK_SIZE) {
+    const chunk = cards.slice(i, i + CHUNK_SIZE);
+    const res = await invokeAnkiConnect<AnkiConnectCardInfo[]>(
+      "cardsInfo",
+      { cards: chunk },
+      { ...config, timeoutMs: 30_000 },
+    );
+    out.push(...res);
+  }
+  return out;
+}
+
+export async function notesInfo(
+  notes: number[],
+  config?: AnkiConnectConfig,
+): Promise<AnkiConnectNoteInfo[]> {
+  if (notes.length === 0) return [];
+  const out: AnkiConnectNoteInfo[] = [];
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < notes.length; i += CHUNK_SIZE) {
+    const chunk = notes.slice(i, i + CHUNK_SIZE);
+    const res = await invokeAnkiConnect<AnkiConnectNoteInfo[]>(
+      "notesInfo",
+      { notes: chunk },
+      { ...config, timeoutMs: 30_000 },
+    );
+    out.push(...res);
+  }
+  return out;
+}
+
+export async function modelStyling(
+  modelName: string,
+  config?: AnkiConnectConfig,
+): Promise<{ css: string }> {
+  return invokeAnkiConnect<{ css: string }>(
+    "modelStyling",
+    { modelName },
+    config,
+  );
+}
+
+export async function modelTemplates(
+  modelName: string,
+  config?: AnkiConnectConfig,
+): Promise<Record<string, { Front: string; Back: string }>> {
+  return invokeAnkiConnect<Record<string, { Front: string; Back: string }>>(
+    "modelTemplates",
+    { modelName },
+    config,
+  );
+}
+
+export async function retrieveMediaFile(
+  filename: string,
+  config?: AnkiConnectConfig,
+): Promise<string | false> {
+  return invokeAnkiConnect<string | false>(
+    "retrieveMediaFile",
+    { filename },
+    { ...config, timeoutMs: 20_000 },
+  );
+}
+
+export async function createDeck(
+  deck: string,
+  config?: AnkiConnectConfig,
+): Promise<number> {
+  return invokeAnkiConnect<number>("createDeck", { deck }, config);
+}
+
+export async function addNotes(
+  notes: Array<{
+    deckName: string;
+    modelName: string;
+    fields: Record<string, string>;
+    tags?: string[];
+    options?: {
+      allowDuplicate?: boolean;
+      duplicateScope?: string;
+    };
+  }>,
+  config?: AnkiConnectConfig,
+): Promise<Array<number | null>> {
+  if (notes.length === 0) return [];
+  const out: Array<number | null> = [];
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < notes.length; i += CHUNK_SIZE) {
+    const chunk = notes.slice(i, i + CHUNK_SIZE);
+    const res = await invokeAnkiConnect<Array<number | null>>(
+      "addNotes",
+      { notes: chunk },
+      { ...config, timeoutMs: 30_000 },
+    );
+    out.push(...res);
+  }
+  return out;
+}
+
+export async function setDueDate(
+  cards: number[],
+  days: string,
+  config?: AnkiConnectConfig,
+): Promise<boolean> {
+  if (cards.length === 0) return true;
+  return invokeAnkiConnect<boolean>("setDueDate", { cards, days }, config);
+}
+
+export async function setEaseFactors(
+  cards: number[],
+  easeFactors: number[],
+  config?: AnkiConnectConfig,
+): Promise<boolean[]> {
+  if (cards.length === 0) return [];
+  return invokeAnkiConnect<boolean[]>(
+    "setEaseFactors",
+    { cards, easeFactors },
+    config,
+  );
+}
+
+export async function suspendCards(
+  cards: number[],
+  config?: AnkiConnectConfig,
+): Promise<boolean> {
+  if (cards.length === 0) return true;
+  return invokeAnkiConnect<boolean>("suspend", { cards }, config);
+}
+
+export async function unsuspendCards(
+  cards: number[],
+  config?: AnkiConnectConfig,
+): Promise<boolean> {
+  if (cards.length === 0) return true;
+  return invokeAnkiConnect<boolean>("unsuspend", { cards }, config);
+}
+
+export async function triggerAnkiWebSync(
+  config?: AnkiConnectConfig,
+): Promise<null> {
+  return invokeAnkiConnect<null>("sync", undefined, {
+    ...config,
+    timeoutMs: 60_000,
+  });
+}
