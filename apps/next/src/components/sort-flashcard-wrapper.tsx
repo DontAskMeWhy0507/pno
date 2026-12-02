@@ -59,6 +59,11 @@ export const SortFlashcardWrapper = () => {
 
   const [hasUserEngaged, setHasUserEngaged] = React.useState(false);
   const [state, setState] = React.useState<"stillLearning" | "known">();
+  const isFlippingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    isFlippingRef.current = false;
+  }, [term?.id]);
 
   const allowAnimation = React.useCallback(() => {
     setHasUserEngaged(true);
@@ -68,34 +73,34 @@ export const SortFlashcardWrapper = () => {
   }, []);
 
   const flipCard = async (id: string) => {
-    if (!visibleFlashcards.find((f) => f.id == id)) return;
+    if (isFlippingRef.current) return;
+    if (!visibleFlashcards.some((f) => f.id === id)) return;
+    isFlippingRef.current = true;
 
-    await controls.start({
-      rotateX: 90,
-      transition: {
-        duration: 0.15,
-      },
-    });
-
-    controls.set({
-      rotateX: -90,
-    });
     setVisibleFlashcards((prev) =>
       prev.map((card) =>
         card.id === id ? { ...card, isFlipped: !card.isFlipped } : card,
       ),
     );
 
-    await controls.start({
-      rotateX: 0,
-      transition: {
-        duration: 0.15,
-      },
-    });
+    try {
+      controls.set({
+        rotateX: -90,
+      });
+      await controls.start({
+        rotateX: 0,
+        transition: {
+          duration: 0.14,
+        },
+      });
+    } finally {
+      isFlippingRef.current = false;
+    }
   };
 
   const markCard = (term: StudiableTerm, know: boolean) => {
     if (!term) return;
+    isFlippingRef.current = false;
     allowAnimation();
     setState(know ? "known" : "stillLearning");
     controls.set({ zIndex: 105 });
@@ -113,10 +118,17 @@ export const SortFlashcardWrapper = () => {
     });
   };
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const markCardCallback = React.useCallback(
-    throttle(markCard, 200, { trailing: false }),
-    [currentRound],
+  const markCardRef = React.useRef(markCard);
+  markCardRef.current = markCard;
+
+  const markCardCallback = React.useMemo(
+    () =>
+      throttle(
+        (t: StudiableTerm, know: boolean) => markCardRef.current(t, know),
+        200,
+        { trailing: false },
+      ),
+    [],
   );
 
   React.useEffect(() => {

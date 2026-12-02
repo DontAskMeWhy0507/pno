@@ -41,6 +41,12 @@ import {
   type CardScheduleState,
 } from "@pno/lib/src/anki/srs";
 import { api } from "@pno/trpc";
+import {
+  enqueueSerializedAnkiMutation,
+  hasPendingAnkiMutations,
+  waitForPendingAnkiMutations,
+} from "../../lib/anki-pending-mutations";
+import { broadcastSync } from "../../lib/sync-bus";
 import { AnkiCard } from "./anki-card";
 import { AnkiRatingBar } from "./anki-rating-bar";
 
@@ -183,6 +189,51 @@ function countPool(
   return { new: newCount, learn: learnCount, review: reviewCount };
 }
 
+const StudyTimerBadge: React.FC<{
+  cardKey: string;
+  showTimer: boolean;
+  capAnswerTimeSecs: number;
+}> = React.memo(({ cardKey, showTimer, capAnswerTimeSecs }) => {
+  const [elapsedSecs, setElapsedSecs] = useState(0);
+
+  useEffect(() => {
+    setElapsedSecs(0);
+    if (!showTimer) return;
+    const startedAt = Date.now();
+    const id = window.setInterval(() => {
+      const secs = Math.min(
+        capAnswerTimeSecs,
+        Math.floor((Date.now() - startedAt) / 1000),
+      );
+      setElapsedSecs(secs);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [cardKey, showTimer, capAnswerTimeSecs]);
+
+  if (!showTimer) return null;
+
+  return (
+    <Badge
+      colorScheme="gray"
+      variant="subtle"
+      px={2}
+      py={1}
+      rounded="md"
+      fontSize="xs"
+    >
+      <HStack spacing={1}>
+        <IconClock size={12} />
+        <Text>
+          {Math.floor(elapsedSecs / 60)}:
+          {String(elapsedSecs % 60).padStart(2, "0")}
+        </Text>
+      </HStack>
+    </Badge>
+  );
+});
+
+StudyTimerBadge.displayName = "StudyTimerBadge";
+
 export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const router = useRouter();
   const toast = useToast();
@@ -192,11 +243,13 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const [activeCard, setActiveCard] = useState<SessionCard | null>(null);
   const [remainingCards, setRemainingCards] = useState<SessionCard[]>([]);
   const [sessionInitialized, setSessionInitialized] = useState(false);
+  const [pendingSettled, setPendingSettled] = useState(
+    () => !hasPendingAnkiMutations(studySetId),
+  );
   const [ignoreDailyLimit, setIgnoreDailyLimit] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [optionsModalOpen, setOptionsModalOpen] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
-  const [elapsedSecs, setElapsedSecs] = useState(0);
   const [replaySignal, setReplaySignal] = useState(0);
   const [sessionCounts, setSessionCounts] = useState<{
     new: number;
@@ -228,17 +281,13 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     }>
   >([]);
   const cardShownAtRef = useRef<number>(Date.now());
-  const inFlightTermsRef = useRef<Set<string>>(new Set());
-  const pendingUndoCardRef = useRef<
-    Map<
-      string,
-      {
-        ratedCard: SessionCard;
-        prevBucket: "new" | "learn" | "review";
-        addedLearn: boolean;
-      }
-    >
-  >(new Map());
+  const answerShownAtRef = useRef<number>(0);
+  const lastRatedStepRef = useRef<number>(-1);
+  const undoInFlightRef = useRef<boolean>(false);
+  const prefetchInFlightRef = useRef<boolean>(false);
+  const sessionEpochRef = useRef<number>(0);
+  const sessionStudySetIdRef = useRef<string>(studySetId);
+  const blockedCachedDataRef = useRef<unknown>(undefined);
   const lastLoadedUpdatedAtRef = useRef<number>(0);
   const isMountedRef = useRef<boolean>(true);
   const hasReviewedRef = useRef<boolean>(false);
@@ -268,14 +317,22 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     };
   }, [studySetId, utils]);
 
-  const queueQuery = api.anki.getReviewQueue.useQuery(
-    { studySetId, timezoneOffsetMinutes, ignoreDailyLimit },
-    {
-      refetchOnWindowFocus: false,
-      staleTime: 0,
-      refetchOnMount: "always",
-    },
+  const queueQueryInput = useMemo(
+    () => ({
+      studySetId,
+      timezoneOffsetMinutes,
+      ignoreDailyLimit,
+      limit: 100,
+    }),
+    [studySetId, timezoneOffsetMinutes, ignoreDailyLimit],
   );
+
+  const queueQuery = api.anki.getReviewQueue.useQuery(queueQueryInput, {
+    enabled: pendingSettled,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
 
   const deckInfo = queueQuery.data?.deck ?? null;
   const deckTemplate = useMemo(
@@ -288,29 +345,74 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   );
   const isOwner = Boolean(deckInfo?.isOwner);
 
-  // Reset local session state whenever navigating between decks
+  // Reset local session state whenever navigating between decks and wait for any pending mutations
   useEffect(() => {
+    sessionEpochRef.current += 1;
+    const epoch = sessionEpochRef.current;
+    sessionStudySetIdRef.current = studySetId;
+
+    hasReviewedRef.current = false;
+    undoInFlightRef.current = false;
+    lastRatedStepRef.current = -1;
+    answerShownAtRef.current = 0;
+    prefetchInFlightRef.current = false;
+
     setReviewStepCount(0);
     setIsAnswerShown(false);
     setActiveCard(null);
     setRemainingCards([]);
     setSessionInitialized(false);
     setIgnoreDailyLimit(false);
+    setEditModalOpen(false);
+    setOptionsModalOpen(false);
+    setStatsModalOpen(false);
+    setReplaySignal(0);
     setSessionCounts(null);
     setInFlightSubmitCount(0);
     setUndoStack([]);
-    pendingUndoCardRef.current.clear();
-    inFlightTermsRef.current.clear();
     lastLoadedUpdatedAtRef.current = 0;
-  }, [studySetId]);
+
+    const baseInput = {
+      studySetId,
+      timezoneOffsetMinutes,
+      ignoreDailyLimit: false,
+      limit: 100,
+    };
+    blockedCachedDataRef.current =
+      utils.anki.getReviewQueue.getData(baseInput) ?? undefined;
+
+    if (hasPendingAnkiMutations(studySetId)) {
+      setPendingSettled(false);
+      void (async () => {
+        await waitForPendingAnkiMutations(studySetId);
+        if (!isMountedRef.current || sessionEpochRef.current !== epoch) {
+          return;
+        }
+        blockedCachedDataRef.current =
+          utils.anki.getReviewQueue.getData(baseInput) ?? undefined;
+        await utils.anki.getReviewQueue.invalidate({ studySetId });
+        if (!isMountedRef.current || sessionEpochRef.current !== epoch) {
+          return;
+        }
+        setPendingSettled(true);
+      })();
+    } else {
+      setPendingSettled(true);
+    }
+  }, [studySetId, timezoneOffsetMinutes, utils]);
 
   useEffect(() => {
     if (
+      pendingSettled &&
+      sessionStudySetIdRef.current === studySetId &&
       queueQuery.data &&
       !queueQuery.isFetching &&
       queueQuery.dataUpdatedAt !== lastLoadedUpdatedAtRef.current &&
-      !sessionInitialized
+      !sessionInitialized &&
+      (blockedCachedDataRef.current === undefined ||
+        queueQuery.data !== blockedCachedDataRef.current)
     ) {
+      blockedCachedDataRef.current = undefined;
       lastLoadedUpdatedAtRef.current = queueQuery.dataUpdatedAt;
       const opts = resolveDeckOptions(queueQuery.data.deck?.options);
       const picked = pickNextV3Card(
@@ -329,72 +431,16 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       setSessionInitialized(true);
     }
   }, [
+    pendingSettled,
+    studySetId,
     queueQuery.data,
     queueQuery.isFetching,
     queueQuery.dataUpdatedAt,
     sessionInitialized,
   ]);
 
-  const submitReviewMutation = api.anki.submitReview.useMutation({
-    onSuccess: (res, variables) => {
-      inFlightTermsRef.current.delete(variables.termId);
-      setInFlightSubmitCount((c) => Math.max(0, c - 1));
-      const pendingMeta = pendingUndoCardRef.current.get(variables.termId);
-      pendingUndoCardRef.current.delete(variables.termId);
-      if (pendingMeta && res.undoData) {
-        setUndoStack((prev) => [
-          ...prev.slice(-19),
-          {
-            ratedCard: pendingMeta.ratedCard,
-            prevBucket: pendingMeta.prevBucket,
-            addedLearn: pendingMeta.addedLearn,
-            undoData: res.undoData,
-          },
-        ]);
-      }
-      if (res.schedule?.queue === "Suspended") {
-        toast({
-          title: "Card marked as Leech & suspended",
-          description: `Forgotten ${res.schedule.lapses} times. You can review your deck in the hub anytime.`,
-          status: "warning",
-          duration: 4000,
-          isClosable: true,
-        });
-      }
-      if (!isMountedRef.current) {
-        void Promise.all([
-          utils.anki.getReviewQueue.invalidate({ studySetId }),
-          utils.anki.getDeckTree.invalidate(),
-          utils.anki.browseCards.invalidate(),
-          utils.anki.getStats.invalidate(),
-          utils.studySets.invalidate(),
-        ]);
-      }
-    },
-    onError: (err, variables) => {
-      inFlightTermsRef.current.delete(variables.termId);
-      setInFlightSubmitCount((c) => Math.max(0, c - 1));
-      pendingUndoCardRef.current.delete(variables.termId);
-      toast({
-        title: "Could not save review",
-        description: err.message || "Check your connection and try again.",
-        status: "error",
-        duration: 4000,
-        isClosable: true,
-      });
-    },
-  });
-
-  const undoReviewMutation = api.anki.undoReview.useMutation({
-    onError: (err) => {
-      toast({
-        title: "Could not undo review",
-        description: err.message || "Try again.",
-        status: "error",
-        duration: 3000,
-      });
-    },
-  });
+  const submitReviewMutation = api.anki.submitReview.useMutation();
+  const undoReviewMutation = api.anki.undoReview.useMutation();
 
   const currentCard = activeCard;
   const counts = useMemo(
@@ -405,39 +451,82 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const isRefilling =
     sessionInitialized && currentCard === null && totalRemainingSession > 0;
   const isFinished =
+    pendingSettled &&
+    sessionStudySetIdRef.current === studySetId &&
     !queueQuery.isLoading &&
     !queueQuery.isFetching &&
     sessionInitialized &&
     currentCard === null &&
     totalRemainingSession === 0;
 
+  const { isFetching: isQueueFetching, refetch: refetchQueue } = queueQuery;
+
   useEffect(() => {
-    if (
-      isRefilling &&
-      inFlightSubmitCount === 0 &&
-      !queueQuery.isFetching
-    ) {
+    if (isRefilling && inFlightSubmitCount === 0 && !isQueueFetching) {
+      blockedCachedDataRef.current = queueQuery.data ?? undefined;
       lastLoadedUpdatedAtRef.current = 0;
       setSessionInitialized(false);
-      void queueQuery.refetch();
+      void refetchQueue();
     }
-  }, [isRefilling, inFlightSubmitCount, queueQuery]);
+  }, [isRefilling, inFlightSubmitCount, isQueueFetching, refetchQueue, queueQuery.data]);
 
-  // Track answer timing per card (capped by deckOptions.capAnswerTimeSecs)
+  // Background prefetch when remainingCards runs low so users don't hit a refill spinner
+  useEffect(() => {
+    const loadedPoolCount = remainingCards.length + (activeCard ? 1 : 0);
+    if (
+      !pendingSettled ||
+      !sessionInitialized ||
+      isFinished ||
+      isQueueFetching ||
+      inFlightSubmitCount > 0 ||
+      prefetchInFlightRef.current ||
+      remainingCards.length > 10 ||
+      totalRemainingSession <= loadedPoolCount
+    ) {
+      return;
+    }
+
+    prefetchInFlightRef.current = true;
+    const opEpoch = sessionEpochRef.current;
+    void utils.client.anki.getReviewQueue
+      .query(queueQueryInput)
+      .then((res) => {
+        if (!isMountedRef.current || sessionEpochRef.current !== opEpoch) {
+          return;
+        }
+        const fetched = (res?.cards ?? []) as SessionCard[];
+        if (fetched.length === 0) return;
+        setRemainingCards((prev) => {
+          const existingIds = new Set(prev.map((c) => c.termId));
+          if (activeCard) existingIds.add(activeCard.termId);
+          const additions = fetched.filter((c) => !existingIds.has(c.termId));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (sessionEpochRef.current === opEpoch) {
+          prefetchInFlightRef.current = false;
+        }
+      });
+  }, [
+    pendingSettled,
+    sessionInitialized,
+    isFinished,
+    isQueueFetching,
+    inFlightSubmitCount,
+    remainingCards.length,
+    activeCard,
+    totalRemainingSession,
+    utils.client.anki.getReviewQueue,
+    queueQueryInput,
+  ]);
+
+  // Record card presentation time without per-second parent re-renders
   useEffect(() => {
     if (!currentCard) return;
     cardShownAtRef.current = Date.now();
-    setElapsedSecs(0);
-    if (!deckOptions.showTimer) return;
-    const id = window.setInterval(() => {
-      const secs = Math.min(
-        deckOptions.capAnswerTimeSecs,
-        Math.floor((Date.now() - cardShownAtRef.current) / 1000),
-      );
-      setElapsedSecs(secs);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [currentCard?.termId, reviewStepCount, deckOptions.showTimer, deckOptions.capAnswerTimeSecs]);
+  }, [currentCard, reviewStepCount]);
 
   // Invalidate queue when finishing a batch so remaining due cards or hub counts stay fresh
   useEffect(() => {
@@ -456,17 +545,19 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   ]);
 
   const handleShowAnswer = useCallback(() => {
+    if (isAnswerShown) return;
+    answerShownAtRef.current = Date.now();
     setIsAnswerShown(true);
-  }, []);
+  }, [isAnswerShown]);
 
   const handleRate = useCallback(
     (rating: 1 | 2 | 3 | 4) => {
-      if (!currentCard || inFlightTermsRef.current.has(currentCard.termId)) {
+      if (!currentCard || lastRatedStepRef.current === reviewStepCount) {
         return;
       }
+      lastRatedStepRef.current = reviewStepCount;
       const ratedCard = currentCard;
       hasReviewedRef.current = true;
-      inFlightTermsRef.current.add(ratedCard.termId);
 
       const now = new Date();
       const takenMillis = Math.min(
@@ -500,19 +591,86 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             ? "review"
             : "learn";
 
-      pendingUndoCardRef.current.set(ratedCard.termId, {
+      const opEpoch = sessionEpochRef.current;
+      const opStudySetId = studySetId;
+      const targetStudySetId = ratedCard.studySetId ?? studySetId;
+      const undoMeta = {
         ratedCard,
         prevBucket,
         addedLearn: stayInIntradaySession,
-      });
+      };
+
       setInFlightSubmitCount((c) => c + 1);
-      submitReviewMutation.mutate({
-        studySetId: ratedCard.studySetId ?? studySetId,
-        termId: ratedCard.termId,
-        rating,
-        takenMillis,
-        timezoneOffsetMinutes,
-      });
+      void enqueueSerializedAnkiMutation(
+        [opStudySetId, targetStudySetId],
+        ratedCard.termId,
+        () =>
+          submitReviewMutation.mutateAsync({
+            studySetId: targetStudySetId,
+            termId: ratedCard.termId,
+            rating,
+            takenMillis,
+            timezoneOffsetMinutes,
+          }),
+      )
+        .then((res) => {
+          broadcastSync("quiz", opStudySetId);
+          if (targetStudySetId !== opStudySetId) {
+            broadcastSync("quiz", targetStudySetId);
+          }
+
+          if (!isMountedRef.current || sessionEpochRef.current !== opEpoch) {
+            void Promise.all([
+              utils.anki.getReviewQueue.invalidate({
+                studySetId: opStudySetId,
+              }),
+              utils.anki.getDeckTree.invalidate(),
+              utils.anki.browseCards.invalidate(),
+              utils.anki.getStats.invalidate(),
+              utils.studySets.invalidate(),
+            ]);
+            return;
+          }
+
+          setInFlightSubmitCount((c) => Math.max(0, c - 1));
+          if (res.undoData) {
+            setUndoStack((prev) => [
+              ...prev.slice(-19),
+              {
+                ratedCard: undoMeta.ratedCard,
+                prevBucket: undoMeta.prevBucket,
+                addedLearn: undoMeta.addedLearn,
+                undoData: res.undoData,
+              },
+            ]);
+          }
+          if (res.schedule?.queue === "Suspended") {
+            toast({
+              title: "Card marked as Leech & suspended",
+              description: `Forgotten ${res.schedule.lapses} times. You can review your deck in the hub anytime.`,
+              status: "warning",
+              duration: 4000,
+              isClosable: true,
+            });
+          }
+        })
+        .catch((err: unknown) => {
+          if (!isMountedRef.current || sessionEpochRef.current !== opEpoch) {
+            return;
+          }
+          setInFlightSubmitCount((c) => Math.max(0, c - 1));
+          const message =
+            err instanceof Error
+              ? err.message
+              : "Check your connection and try again.";
+          toast({
+            title: "Could not save review",
+            description: message,
+            status: "error",
+            duration: 4000,
+            isClosable: true,
+          });
+        });
 
       setSessionCounts((prev) => {
         if (!prev) return prev;
@@ -556,18 +714,34 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     },
     [
       currentCard,
+      reviewStepCount,
       deckOptions,
       remainingCards,
       studySetId,
       submitReviewMutation,
       timezoneOffsetMinutes,
+      toast,
+      utils,
     ],
   );
 
-  const handleUndo = useCallback(async () => {
-    if (undoStack.length === 0 || undoReviewMutation.isLoading) return;
+  const handleUndo = useCallback(() => {
+    if (undoInFlightRef.current || undoStack.length === 0) return;
+    undoInFlightRef.current = true;
+
+    const opEpoch = sessionEpochRef.current;
+    const opStudySetId = studySetId;
     const entry = undoStack[undoStack.length - 1]!;
-    await undoReviewMutation.mutateAsync(entry.undoData);
+    const snapshot = {
+      undoStack,
+      activeCard,
+      remainingCards,
+      sessionCounts,
+      isAnswerShown,
+      reviewStepCount,
+    };
+
+    // Apply optimistic UI restoration immediately
     setUndoStack((prev) => prev.slice(0, -1));
     setRemainingCards((prev) => {
       const filtered = prev.filter((c) => c.termId !== entry.ratedCard.termId);
@@ -592,20 +766,62 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     });
     setIsAnswerShown(false);
     setReviewStepCount((prev) => Math.max(0, prev - 1));
+    lastRatedStepRef.current = -1;
     cardShownAtRef.current = Date.now();
-    toast({
-      title: "Undid last review",
-      status: "info",
-      duration: 1500,
-    });
-    void Promise.all([
-      utils.anki.getReviewQueue.invalidate({ studySetId }),
-      utils.anki.getDeckTree.invalidate(),
-    ]);
+
+    void enqueueSerializedAnkiMutation(
+      [opStudySetId, entry.undoData.studySetId],
+      entry.undoData.termId,
+      () => undoReviewMutation.mutateAsync(entry.undoData),
+    )
+      .then(() => {
+        broadcastSync("quiz", opStudySetId);
+        if (entry.undoData.studySetId !== opStudySetId) {
+          broadcastSync("quiz", entry.undoData.studySetId);
+        }
+        void Promise.all([
+          utils.anki.getReviewQueue.invalidate({ studySetId: opStudySetId }),
+          utils.anki.getDeckTree.invalidate(),
+        ]);
+        if (isMountedRef.current && sessionEpochRef.current === opEpoch) {
+          toast({
+            title: "Undid last review",
+            status: "info",
+            duration: 1500,
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!isMountedRef.current || sessionEpochRef.current !== opEpoch) {
+          return;
+        }
+        setUndoStack(snapshot.undoStack);
+        setActiveCard(snapshot.activeCard);
+        setRemainingCards(snapshot.remainingCards);
+        setSessionCounts(snapshot.sessionCounts);
+        setIsAnswerShown(snapshot.isAnswerShown);
+        setReviewStepCount(snapshot.reviewStepCount);
+        const message = err instanceof Error ? err.message : "Try again.";
+        toast({
+          title: "Could not undo review",
+          description: message,
+          status: "error",
+          duration: 3000,
+        });
+      })
+      .finally(() => {
+        if (sessionEpochRef.current === opEpoch) {
+          undoInFlightRef.current = false;
+        }
+      });
   }, [
     undoStack,
-    undoReviewMutation,
     activeCard,
+    remainingCards,
+    sessionCounts,
+    isAnswerShown,
+    reviewStepCount,
+    undoReviewMutation,
     toast,
     utils.anki.getReviewQueue,
     utils.anki.getDeckTree,
@@ -616,12 +832,16 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (
+        !pendingSettled ||
+        !sessionInitialized ||
         queueQuery.isLoading ||
+        isRefilling ||
         editModalOpen ||
         optionsModalOpen ||
         statsModalOpen
-      )
+      ) {
         return;
+      }
 
       if (
         e.target instanceof HTMLInputElement ||
@@ -632,10 +852,12 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         return;
       }
 
+      if (e.repeat) return;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         if (undoStack.length > 0) {
           e.preventDefault();
-          void handleUndo();
+          handleUndo();
         }
         return;
       }
@@ -647,7 +869,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         e.preventDefault();
         if (!isAnswerShown) {
           handleShowAnswer();
-        } else {
+        } else if (Date.now() - answerShownAtRef.current >= 150) {
           handleRate(3);
         }
       } else if (e.key.toLowerCase() === "r") {
@@ -667,8 +889,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    pendingSettled,
+    sessionInitialized,
     isFinished,
     queueQuery.isLoading,
+    isRefilling,
     currentCard,
     isAnswerShown,
     editModalOpen,
@@ -730,20 +955,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     };
   }, [isAnswerShown, reviewStepCount]);
 
-  if (queueQuery.isLoading || isRefilling) {
-    return (
-      <Container maxW="3xl" py={20} textAlign="center">
-        <Spinner size="xl" color="orange.400" />
-        <Text mt={4} color={secondaryText}>
-          {isRefilling
-            ? "Loading next cards..."
-            : "Loading Anki review queue..."}
-        </Text>
-      </Container>
-    );
-  }
-
-  if (queueQuery.isError) {
+  if (queueQuery.isError && !queueQuery.isFetching) {
     return (
       <Container maxW="2xl" py={20} textAlign="center">
         <Stack spacing={4} align="center">
@@ -764,12 +976,34 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             <Button
               leftIcon={<IconRefresh size={18} />}
               colorScheme="orange"
-              onClick={() => void queueQuery.refetch()}
+              onClick={() => {
+                blockedCachedDataRef.current = queueQuery.data ?? undefined;
+                void queueQuery.refetch();
+              }}
             >
               Retry
             </Button>
           </HStack>
         </Stack>
+      </Container>
+    );
+  }
+
+  if (
+    !pendingSettled ||
+    sessionStudySetIdRef.current !== studySetId ||
+    !sessionInitialized ||
+    queueQuery.isLoading ||
+    isRefilling
+  ) {
+    return (
+      <Container maxW="3xl" py={20} textAlign="center">
+        <Spinner size="xl" color="orange.400" />
+        <Text mt={4} color={secondaryText}>
+          {isRefilling
+            ? "Loading next cards..."
+            : "Loading Anki review queue..."}
+        </Text>
       </Container>
     );
   }
@@ -803,6 +1037,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               leftIcon={<IconRefresh size={18} />}
               isLoading={queueQuery.isFetching}
               onClick={() => {
+                blockedCachedDataRef.current = queueQuery.data ?? undefined;
                 lastLoadedUpdatedAtRef.current = 0;
                 setSessionCounts(null);
                 setReviewStepCount(0);
@@ -821,6 +1056,13 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 colorScheme="orange"
                 isLoading={queueQuery.isFetching}
                 onClick={() => {
+                  blockedCachedDataRef.current =
+                    utils.anki.getReviewQueue.getData({
+                      studySetId,
+                      timezoneOffsetMinutes,
+                      ignoreDailyLimit: true,
+                      limit: 100,
+                    }) ?? undefined;
                   lastLoadedUpdatedAtRef.current = 0;
                   setSessionCounts(null);
                   setIgnoreDailyLimit(true);
@@ -845,6 +1087,17 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             </Button>
           </HStack>
         </Stack>
+      </Container>
+    );
+  }
+
+  if (!currentCard) {
+    return (
+      <Container maxW="3xl" py={20} textAlign="center">
+        <Spinner size="xl" color="orange.400" />
+        <Text mt={4} color={secondaryText}>
+          Loading Anki review queue...
+        </Text>
       </Container>
     );
   }
@@ -950,24 +1203,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             Review: {counts.review}
           </Badge>
 
-          {deckOptions.showTimer && (
-            <Badge
-              colorScheme="gray"
-              variant="subtle"
-              px={2}
-              py={1}
-              rounded="md"
-              fontSize="xs"
-            >
-              <HStack spacing={1}>
-                <IconClock size={12} />
-                <Text>
-                  {Math.floor(elapsedSecs / 60)}:
-                  {String(elapsedSecs % 60).padStart(2, "0")}
-                </Text>
-              </HStack>
-            </Badge>
-          )}
+          <StudyTimerBadge
+            cardKey={`${currentCard.termId}-${reviewStepCount}`}
+            showTimer={deckOptions.showTimer}
+            capAnswerTimeSecs={deckOptions.capAnswerTimeSecs}
+          />
 
           <Tooltip label="Statistics">
             <IconButton
@@ -1012,8 +1252,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 size="sm"
                 variant="ghost"
                 rounded="lg"
-                isLoading={undoReviewMutation.isLoading}
-                onClick={() => void handleUndo()}
+                onClick={handleUndo}
               />
             </Tooltip>
           )}
@@ -1090,7 +1329,6 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             <AnkiRatingBar
               estimates={currentCard.estimates}
               onRate={handleRate}
-              isLoading={inFlightTermsRef.current.has(currentCard.termId)}
             />
           )
         )}
@@ -1134,6 +1372,10 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                   : c,
               ),
             );
+            if (cardStudySetId !== studySetId) {
+              void utils.anki.getReviewQueue.invalidate({ studySetId });
+            }
+            broadcastSync("quiz", studySetId);
           }}
         />
       )}
@@ -1151,12 +1393,15 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           }
           hasSubdecks={Boolean(queueQuery.data?.subdecks?.length)}
           onSaved={() => {
+            blockedCachedDataRef.current = queueQuery.data ?? undefined;
             setSessionInitialized(false);
             setActiveCard(null);
             setRemainingCards([]);
             setIsAnswerShown(false);
             setSessionCounts(null);
             lastLoadedUpdatedAtRef.current = 0;
+            void utils.anki.getReviewQueue.invalidate({ studySetId });
+            broadcastSync("quiz", studySetId);
           }}
         />
       )}

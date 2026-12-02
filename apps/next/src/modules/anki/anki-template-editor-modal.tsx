@@ -89,12 +89,10 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
     setNewFieldName("");
   }, [isOpen, currentTemplate]);
 
+  const saveInFlightRef = useRef(false);
+
   const updateTemplateMutation = api.anki.updateTemplate.useMutation({
-    onSuccess: async (res) => {
-      await Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
-      ]);
+    onSuccess: (res) => {
       toast({
         title: "Card template saved",
         description:
@@ -105,6 +103,11 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
         duration: 2800,
       });
       onClose();
+      void Promise.all([
+        utils.studySets.invalidate(),
+        utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.browseCards.invalidate({ studySetId }),
+      ]);
     },
     onError: (err) => {
       toast({
@@ -113,6 +116,9 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
         status: "error",
         duration: 3500,
       });
+    },
+    onSettled: () => {
+      saveInFlightRef.current = false;
     },
   });
 
@@ -377,7 +383,12 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
           <Button
             colorScheme="blue"
             isLoading={updateTemplateMutation.isLoading}
-            onClick={() =>
+            isDisabled={updateTemplateMutation.isLoading}
+            onClick={() => {
+              if (updateTemplateMutation.isLoading || saveInFlightRef.current) {
+                return;
+              }
+              saveInFlightRef.current = true;
               updateTemplateMutation.mutate({
                 studySetId,
                 template: {
@@ -388,8 +399,8 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
                   css,
                   isCloze: isCloze || qfmt.includes("{{cloze:"),
                 },
-              })
-            }
+              });
+            }}
           >
             Save &amp; Apply to Deck
           </Button>

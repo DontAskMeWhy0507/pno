@@ -15,6 +15,11 @@ const EMPTY_STORE: CoursesProgressStore = {
   courses: {},
 };
 
+const coursesJsonCache = new Map<
+  string,
+  { raw: string | null; value: unknown }
+>();
+
 const EMPTY_COURSE_PROGRESS = (): CourseUserProgress => ({
   completedLessons: [],
   quizzes: {},
@@ -26,11 +31,23 @@ export function loadCoursesProgress(): CoursesProgressStore {
   if (typeof window === "undefined") return EMPTY_STORE;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_PROGRESS);
-    if (!raw) return EMPTY_STORE;
-    const parsed = JSON.parse(raw) as CoursesProgressStore;
-    if (!parsed || typeof parsed !== "object" || !parsed.courses) {
+    const hit = coursesJsonCache.get(STORAGE_KEY_PROGRESS);
+    if (hit && hit.raw === raw) {
+      return hit.value as CoursesProgressStore;
+    }
+    if (!raw) {
+      coursesJsonCache.set(STORAGE_KEY_PROGRESS, {
+        raw: null,
+        value: EMPTY_STORE,
+      });
       return EMPTY_STORE;
     }
+    const parsed = JSON.parse(raw) as CoursesProgressStore;
+    if (!parsed || typeof parsed !== "object" || !parsed.courses) {
+      coursesJsonCache.set(STORAGE_KEY_PROGRESS, { raw, value: EMPTY_STORE });
+      return EMPTY_STORE;
+    }
+    coursesJsonCache.set(STORAGE_KEY_PROGRESS, { raw, value: parsed });
     return parsed;
   } catch {
     return EMPTY_STORE;
@@ -40,7 +57,9 @@ export function loadCoursesProgress(): CoursesProgressStore {
 export function saveCoursesProgress(store: CoursesProgressStore): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY_PROGRESS, JSON.stringify(store));
+    const raw = JSON.stringify(store);
+    window.localStorage.setItem(STORAGE_KEY_PROGRESS, raw);
+    coursesJsonCache.set(STORAGE_KEY_PROGRESS, { raw, value: store });
   } catch {
     // Ignore storage quota errors
   }
@@ -239,9 +258,18 @@ export function loadCustomCourses(): Record<string, CourseDetail> {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_CUSTOM);
-    if (!raw) return {};
+    const hit = coursesJsonCache.get(STORAGE_KEY_CUSTOM);
+    if (hit && hit.raw === raw) {
+      return { ...(hit.value as Record<string, CourseDetail>) };
+    }
+    if (!raw) {
+      coursesJsonCache.set(STORAGE_KEY_CUSTOM, { raw: null, value: {} });
+      return {};
+    }
     const parsed = JSON.parse(raw) as Record<string, CourseDetail>;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const normalized = parsed && typeof parsed === "object" ? parsed : {};
+    coursesJsonCache.set(STORAGE_KEY_CUSTOM, { raw, value: normalized });
+    return { ...normalized };
   } catch {
     return {};
   }
@@ -250,7 +278,9 @@ export function loadCustomCourses(): Record<string, CourseDetail> {
 export function saveCustomCoursesMap(map: Record<string, CourseDetail>): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY_CUSTOM, JSON.stringify(map));
+    const raw = JSON.stringify(map);
+    window.localStorage.setItem(STORAGE_KEY_CUSTOM, raw);
+    coursesJsonCache.set(STORAGE_KEY_CUSTOM, { raw, value: { ...map } });
   } catch {
     // ignore quota errors
   }
@@ -278,9 +308,18 @@ export function loadDeletedCourseIds(): string[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_DELETED);
-    if (!raw) return [];
+    const hit = coursesJsonCache.get(STORAGE_KEY_DELETED);
+    if (hit && hit.raw === raw) {
+      return [...(hit.value as string[])];
+    }
+    if (!raw) {
+      coursesJsonCache.set(STORAGE_KEY_DELETED, { raw: null, value: [] });
+      return [];
+    }
     const parsed = JSON.parse(raw) as string[];
-    return Array.isArray(parsed) ? parsed : [];
+    const normalized = Array.isArray(parsed) ? parsed : [];
+    coursesJsonCache.set(STORAGE_KEY_DELETED, { raw, value: normalized });
+    return [...normalized];
   } catch {
     return [];
   }
@@ -289,7 +328,9 @@ export function loadDeletedCourseIds(): string[] {
 export function saveDeletedCourseIds(ids: string[]): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(STORAGE_KEY_DELETED, JSON.stringify(ids));
+    const raw = JSON.stringify(ids);
+    window.localStorage.setItem(STORAGE_KEY_DELETED, raw);
+    coursesJsonCache.set(STORAGE_KEY_DELETED, { raw, value: [...ids] });
   } catch {
     // ignore
   }

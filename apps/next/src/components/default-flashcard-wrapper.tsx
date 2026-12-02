@@ -51,6 +51,7 @@ export const DefaultFlashcardWrapper = () => {
   const [isFlipped, setIsFlipped] = React.useState(shouldFlip);
   const flippedRef = React.useRef(isFlipped);
   flippedRef.current = isFlipped;
+  const isFlippingRef = React.useRef(false);
 
   React.useEffect(() => {
     setIsFlipped(shouldFlip);
@@ -59,9 +60,15 @@ export const DefaultFlashcardWrapper = () => {
   const term = sortedTerms[index];
   const starred = term ? starredTerms.includes(term.id) : false;
 
+  React.useEffect(() => {
+    isFlippingRef.current = false;
+  }, [term?.id]);
+
   const onPrev = async () => {
     if (sortedTerms.length === 0 || index === 0) return;
 
+    isFlippingRef.current = false;
+    controls.stop();
     setIsFlipped(shouldFlip);
     setIndex((i) => (i - 1 + sortedTerms.length) % sortedTerms.length);
     await animateTransition(false);
@@ -70,30 +77,31 @@ export const DefaultFlashcardWrapper = () => {
   const onNext = async () => {
     if (sortedTerms.length === 0 || index >= sortedTerms.length - 1) return;
 
+    isFlippingRef.current = false;
+    controls.stop();
     setIsFlipped(shouldFlip);
     setIndex((i) => (i + 1) % sortedTerms.length);
     await animateTransition();
   };
 
   const flipCard = async () => {
-    await controls.start({
-      rotateX: 90,
-      transition: {
-        duration: 0.125,
-      },
-    });
-
-    controls.set({
-      rotateX: -90,
-    });
+    if (isFlippingRef.current) return;
+    isFlippingRef.current = true;
     setIsFlipped((f) => !f);
 
-    await controls.start({
-      rotateX: 0,
-      transition: {
-        duration: 0.125,
-      },
-    });
+    try {
+      controls.set({
+        rotateX: -90,
+      });
+      await controls.start({
+        rotateX: 0,
+        transition: {
+          duration: 0.14,
+        },
+      });
+    } finally {
+      isFlippingRef.current = false;
+    }
   };
 
   React.useEffect(() => {

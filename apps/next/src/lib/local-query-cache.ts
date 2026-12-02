@@ -106,6 +106,13 @@ export function writeStudySetCache<T>(
   data: T,
 ): void {
   if (!isBrowser() || !userId || !studySetId) return;
+  const candidate = data as { terms?: unknown[]; tags?: unknown } | null;
+  const termCount = Array.isArray(candidate?.terms)
+    ? candidate.terms.length
+    : 0;
+  const isAnki =
+    Array.isArray(candidate?.tags) && candidate.tags.includes("anki");
+  if (termCount > 200 || (isAnki && termCount > 50)) return;
   try {
     const serialized = superjson.stringify({
       data,

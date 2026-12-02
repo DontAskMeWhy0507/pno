@@ -1,8 +1,11 @@
 import dynamic from "next/dynamic";
 import { useRouter } from "next/router";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { AnkiDeckTreeNode } from "@pno/lib/src/anki/deck-tree";
+import {
+  getDeckShortName,
+  type AnkiDeckTreeNode,
+} from "@pno/lib/src/anki/deck-tree";
 import { api } from "@pno/trpc";
 
 import {
@@ -98,6 +101,128 @@ export interface AnkiDeckTreeProps {
   onDeckChanged?: () => void;
 }
 
+function updateNodeInTree(
+  nodes: AnkiDeckTreeNode[],
+  targetId: string,
+  title: string,
+  description: string,
+): AnkiDeckTreeNode[] {
+  return nodes.map((node) => ({
+    ...node,
+    ...(node.id === targetId
+      ? {
+          title,
+          shortName: getDeckShortName(title),
+          description,
+        }
+      : {}),
+    children:
+      node.children.length > 0
+        ? updateNodeInTree(node.children, targetId, title, description)
+        : node.children,
+  }));
+}
+
+function removeNodeFromTree(
+  nodes: AnkiDeckTreeNode[],
+  targetId: string,
+): AnkiDeckTreeNode[] {
+  const next: AnkiDeckTreeNode[] = [];
+  for (const node of nodes) {
+    if (node.id === targetId) continue;
+    next.push({
+      ...node,
+      children:
+        node.children.length > 0
+          ? removeNodeFromTree(node.children, targetId)
+          : node.children,
+    });
+  }
+  return next;
+}
+
+interface RenameDeckModalProps {
+  target: AnkiDeckTreeNode | null;
+  isSaving: boolean;
+  onClose: () => void;
+  onSubmit: (target: AnkiDeckTreeNode, title: string, description: string) => void;
+}
+
+const RenameDeckModal: React.FC<RenameDeckModalProps> = ({
+  target,
+  isSaving,
+  onClose,
+  onSubmit,
+}) => {
+  const [titleInput, setTitleInput] = useState("");
+  const [descInput, setDescInput] = useState("");
+
+  useEffect(() => {
+    if (target) {
+      setTitleInput(target.title);
+      setDescInput(target.description || "");
+    }
+  }, [target]);
+
+  const handleSave = () => {
+    const trimmed = titleInput.trim();
+    if (!target || isSaving || !trimmed) return;
+    onSubmit(target, trimmed, descInput.trim());
+  };
+
+  return (
+    <Modal
+      isOpen={Boolean(target)}
+      onClose={onClose}
+      isCentered
+      size={{ base: "full", md: "md" }}
+    >
+      <ModalOverlay />
+      <ModalContent>
+        <ModalHeader fontWeight={800}>Rename Deck</ModalHeader>
+        <ModalCloseButton rounded="full" top={4} right={4} />
+        <ModalBody>
+          <Stack spacing={4}>
+            <FormControl isRequired>
+              <FormLabel fontWeight={700}>Deck Title</FormLabel>
+              <Input
+                value={titleInput}
+                onChange={(e) => setTitleInput(e.target.value)}
+              />
+              <FormHelperText fontSize="xs">
+                Use <code>::</code> for hierarchy (e.g.{" "}
+                <code>Parent::Child</code>). Renaming a parent deck also updates
+                all of its subdecks.
+              </FormHelperText>
+            </FormControl>
+            <FormControl>
+              <FormLabel fontWeight={700}>Description</FormLabel>
+              <Textarea
+                value={descInput}
+                onChange={(e) => setDescInput(e.target.value)}
+                rows={2}
+              />
+            </FormControl>
+          </Stack>
+        </ModalBody>
+        <ModalFooter gap={3}>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            colorScheme="blue"
+            isLoading={isSaving}
+            isDisabled={!titleInput.trim() || isSaving}
+            onClick={handleSave}
+          >
+            Save
+          </Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+};
+
 export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
   nodes,
   searchQuery = "",
@@ -162,25 +287,72 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
   const [renameTarget, setRenameTarget] = useState<AnkiDeckTreeNode | null>(
     null,
   );
-  const [renameTitleInput, setRenameTitleInput] = useState("");
-  const [renameDescInput, setRenameDescInput] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AnkiDeckTreeNode | null>(
     null,
   );
 
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
+
+  const navigatingRef = useRef(false);
+  useEffect(() => {
+    const resetNav = () => {
+      navigatingRef.current = false;
+    };
+    router.events.on("routeChangeComplete", resetNav);
+    router.events.on("routeChangeError", resetNav);
+    return () => {
+      navigatingRef.current = false;
+      router.events.off("routeChangeComplete", resetNav);
+      router.events.off("routeChangeError", resetNav);
+    };
+  }, [router.events]);
+
+  const navigateOnce = useCallback(
+    (targetUrl: string) => {
+      if (navigatingRef.current) return;
+      navigatingRef.current = true;
+      void router
+        .push(targetUrl)
+        .then((ok) => {
+          if (!ok) navigatingRef.current = false;
+        })
+        .catch(() => {
+          navigatingRef.current = false;
+        });
+    },
+    [router],
+  );
+
   const renameMutation = api.anki.updateDeck.useMutation({
-    onSuccess: async () => {
+    onMutate: async (vars) => {
       setRenameTarget(null);
-      await Promise.all([
-        utils.anki.getDeckTree.invalidate(),
-        utils.anki.getReviewQueue.invalidate(),
-        utils.recent.get.invalidate(),
-        utils.studySets.invalidate(),
-      ]);
+      const treeInput = { timezoneOffsetMinutes };
+      await utils.anki.getDeckTree.cancel(treeInput);
+      const prevTree = utils.anki.getDeckTree.getData(treeInput);
+      if (prevTree) {
+        utils.anki.getDeckTree.setData(treeInput, {
+          ...prevTree,
+          tree: updateNodeInTree(
+            prevTree.tree,
+            vars.studySetId,
+            vars.title,
+            vars.description ?? "",
+          ),
+        });
+      }
+      return { prevTree, treeInput };
+    },
+    onSuccess: () => {
       onDeckChanged?.();
       toast({ title: "Deck renamed", status: "success", duration: 2000 });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevTree) {
+        utils.anki.getDeckTree.setData(ctx.treeInput, ctx.prevTree);
+      }
       toast({
         title: "Failed to rename deck",
         description: err.message,
@@ -188,17 +360,31 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
         duration: 3000,
       });
     },
-  });
-
-  const deleteMutation = api.anki.deleteDeck.useMutation({
-    onSuccess: async (res) => {
-      setDeleteTarget(null);
-      await Promise.all([
+    onSettled: () => {
+      void Promise.all([
         utils.anki.getDeckTree.invalidate(),
         utils.anki.getReviewQueue.invalidate(),
         utils.recent.get.invalidate(),
         utils.studySets.invalidate(),
       ]);
+    },
+  });
+
+  const deleteMutation = api.anki.deleteDeck.useMutation({
+    onMutate: async (vars) => {
+      setDeleteTarget(null);
+      const treeInput = { timezoneOffsetMinutes };
+      await utils.anki.getDeckTree.cancel(treeInput);
+      const prevTree = utils.anki.getDeckTree.getData(treeInput);
+      if (prevTree) {
+        utils.anki.getDeckTree.setData(treeInput, {
+          ...prevTree,
+          tree: removeNodeFromTree(prevTree.tree, vars.studySetId),
+        });
+      }
+      return { prevTree, treeInput };
+    },
+    onSuccess: (res) => {
       onDeckChanged?.();
       toast({
         title:
@@ -209,13 +395,24 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
         duration: 2200,
       });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevTree) {
+        utils.anki.getDeckTree.setData(ctx.treeInput, ctx.prevTree);
+      }
       toast({
         title: "Failed to delete deck",
         description: err.message,
         status: "error",
         duration: 3000,
       });
+    },
+    onSettled: () => {
+      void Promise.all([
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
+        utils.recent.get.invalidate(),
+        utils.studySets.invalidate(),
+      ]);
     },
   });
 
@@ -366,7 +563,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                     textAlign="left"
                     minW={0}
                     flex="1"
-                    onClick={() => router.push(`/${node.id}`)}
+                    onClick={() => navigateOnce(`/${node.id}`)}
                     _hover={{ textDecoration: "underline", color: "purple.500" }}
                     cursor="pointer"
                   >
@@ -432,7 +629,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                         rounded="lg"
                         colorScheme={totalDue > 0 ? "orange" : "gray"}
                         variant={totalDue > 0 ? "solid" : "ghost"}
-                        onClick={() => router.push(`/${node.id}/anki`)}
+                        onClick={() => navigateOnce(`/${node.id}/anki`)}
                       />
                     </Tooltip>
 
@@ -450,7 +647,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                         <MenuList fontSize="sm" zIndex={20}>
                           <MenuItem
                             icon={<IconPlayerPlay size={15} />}
-                            onClick={() => router.push(`/${node.id}/anki`)}
+                            onClick={() => navigateOnce(`/${node.id}/anki`)}
                           >
                             Study Now
                           </MenuItem>
@@ -474,11 +671,7 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                           </MenuItem>
                           <MenuItem
                             icon={<IconEdit size={15} />}
-                            onClick={() => {
-                              setRenameTarget(node);
-                              setRenameTitleInput(node.title);
-                              setRenameDescInput(node.description || "");
-                            }}
+                            onClick={() => setRenameTarget(node)}
                           >
                             Rename
                           </MenuItem>
@@ -531,62 +724,19 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
       )}
 
       {/* Rename Modal */}
-      <Modal
-        isOpen={Boolean(renameTarget)}
+      <RenameDeckModal
+        target={renameTarget}
+        isSaving={renameMutation.isLoading}
         onClose={() => setRenameTarget(null)}
-        isCentered
-        size={{ base: "full", md: "md" }}
-      >
-        <ModalOverlay />
-        <ModalContent>
-          <ModalHeader fontWeight={800}>Rename Deck</ModalHeader>
-          <ModalCloseButton rounded="full" top={4} right={4} />
-          <ModalBody>
-            <Stack spacing={4}>
-              <FormControl isRequired>
-                <FormLabel fontWeight={700}>Deck Title</FormLabel>
-                <Input
-                  value={renameTitleInput}
-                  onChange={(e) => setRenameTitleInput(e.target.value)}
-                />
-                <FormHelperText fontSize="xs">
-                  Use <code>::</code> for hierarchy (e.g.{" "}
-                  <code>Parent::Child</code>). Renaming a parent deck also
-                  updates all of its subdecks.
-                </FormHelperText>
-              </FormControl>
-              <FormControl>
-                <FormLabel fontWeight={700}>Description</FormLabel>
-                <Textarea
-                  value={renameDescInput}
-                  onChange={(e) => setRenameDescInput(e.target.value)}
-                  rows={2}
-                />
-              </FormControl>
-            </Stack>
-          </ModalBody>
-          <ModalFooter gap={3}>
-            <Button variant="ghost" onClick={() => setRenameTarget(null)}>
-              Cancel
-            </Button>
-            <Button
-              colorScheme="blue"
-              isLoading={renameMutation.isLoading}
-              isDisabled={!renameTitleInput.trim()}
-              onClick={() => {
-                if (!renameTarget) return;
-                renameMutation.mutate({
-                  studySetId: renameTarget.id,
-                  title: renameTitleInput.trim(),
-                  description: renameDescInput.trim(),
-                });
-              }}
-            >
-              Save
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+        onSubmit={(target, title, description) => {
+          if (renameMutation.isLoading) return;
+          renameMutation.mutate({
+            studySetId: target.id,
+            title,
+            description,
+          });
+        }}
+      />
 
       <ConfirmModal
         isOpen={Boolean(deleteTarget)}
@@ -602,9 +752,8 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
         actionText="Delete Deck"
         isLoading={deleteMutation.isLoading}
         onConfirm={() => {
-          if (deleteTarget) {
-            deleteMutation.mutate({ studySetId: deleteTarget.id });
-          }
+          if (!deleteTarget || deleteMutation.isLoading) return;
+          deleteMutation.mutate({ studySetId: deleteTarget.id });
         }}
         destructive
       />

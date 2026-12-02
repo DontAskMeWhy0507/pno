@@ -64,10 +64,12 @@ export const TermsOverview = () => {
     if (!starredTerms.length) setStarredOnly(false);
   }, [starredTerms.length]);
 
+  const contextValue = React.useMemo(() => ({ starredOnly }), [starredOnly]);
+
   if (!terms.length) return null;
 
   return (
-    <TermsOverviewContext.Provider value={{ starredOnly }}>
+    <TermsOverviewContext.Provider value={contextValue}>
       <Stack spacing={8}>
         <Flex
           justifyContent="space-between"
@@ -130,26 +132,43 @@ export const TermsOverview = () => {
 const TermsByStats = () => {
   const { terms, container, injected } = useAuthedSet();
 
-  let familiarTerms = injected.studiableLearnTerms
-    .filter((x) => x.correctness != 0 && x.correctness != 2)
-    .map((x) => terms.find((t) => t.id === x.id)!)
-    .filter((x) => x);
+  const { familiarTerms, unstudiedTerms, masteredTerms } = React.useMemo(() => {
+    if (container.learnMode !== "Learn") {
+      return {
+        familiarTerms: [] as FacingTerm[],
+        unstudiedTerms: [] as FacingTerm[],
+        masteredTerms: terms,
+      };
+    }
 
-  let unstudiedTerms = terms.filter((x) => {
-    const studiableTerm = injected.studiableLearnTerms.find(
-      (s) => s.id === x.id,
+    const termMap = new Map(terms.map((t) => [t.id, t]));
+    const studiableMap = new Map(
+      injected.studiableLearnTerms.map((s) => [s.id, s]),
     );
-    return !studiableTerm || studiableTerm.correctness === 0;
-  });
 
-  let masteredTerms = injected.studiableLearnTerms
-    .filter((x) => x.correctness === 2)
-    .map((x) => terms.find((t) => t.id === x.id)!)
-    .filter((x) => x);
+    const familiar: FacingTerm[] = [];
+    const mastered: FacingTerm[] = [];
+    for (const s of injected.studiableLearnTerms) {
+      const term = termMap.get(s.id);
+      if (!term) continue;
+      if (s.correctness === 2) {
+        mastered.push(term);
+      } else if (s.correctness !== 0) {
+        familiar.push(term);
+      }
+    }
 
-  familiarTerms = container.learnMode == "Learn" ? familiarTerms : [];
-  unstudiedTerms = container.learnMode == "Learn" ? unstudiedTerms : [];
-  masteredTerms = container.learnMode == "Learn" ? masteredTerms : terms;
+    const unstudied = terms.filter((t) => {
+      const s = studiableMap.get(t.id);
+      return !s || s.correctness === 0;
+    });
+
+    return {
+      familiarTerms: familiar,
+      unstudiedTerms: unstudied,
+      masteredTerms: mastered,
+    };
+  }, [terms, container.learnMode, injected.studiableLearnTerms]);
 
   return (
     <>
@@ -222,9 +241,15 @@ const TermsCategory: React.FC<TermsCategoryProps> = ({
 
   const starredTerms = useContainerContext((s) => s.starredTerms);
   const starredOnly = React.useContext(TermsOverviewContext).starredOnly;
-  const internalTerms = starredOnly
-    ? terms.filter((x) => starredTerms.includes(x.id))
-    : terms;
+  const starredSet = React.useMemo(
+    () => new Set(starredTerms),
+    [starredTerms],
+  );
+  const internalTerms = React.useMemo(
+    () =>
+      starredOnly ? terms.filter((x) => starredSet.has(x.id)) : terms,
+    [starredOnly, terms, starredSet],
+  );
 
   if (!internalTerms.length) return null;
 
@@ -272,9 +297,15 @@ const TermsList: React.FC<TermsListProps> = ({
 
   const starredTerms = useContainerContext((s) => s.starredTerms);
   const starredOnly = React.useContext(TermsOverviewContext).starredOnly;
-  const internalTerms = starredOnly
-    ? terms.filter((x) => starredTerms.includes(x.id))
-    : terms;
+  const starredSet = React.useMemo(
+    () => new Set(starredTerms),
+    [starredTerms],
+  );
+  const internalTerms = React.useMemo(
+    () =>
+      starredOnly ? terms.filter((x) => starredSet.has(x.id)) : terms,
+    [starredOnly, terms, starredSet],
+  );
 
   const [showSlice, setShowSlice] = React.useState(slice || DEFAULT_CHUNK_SIZE);
   const sentinelRef = React.useRef<HTMLDivElement>(null);

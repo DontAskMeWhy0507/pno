@@ -62,7 +62,6 @@ export const getStatsHandler = async ({
         now,
       }),
       suspendedCards: [],
-      cardStates: [],
     };
   }
 
@@ -74,6 +73,17 @@ export const getStatsHandler = async ({
     }),
     ctx.prisma.ankiCardSchedule.findMany({
       where: { userId, studySetId: { in: subtreeDeckIds } },
+      select: {
+        termId: true,
+        queue: true,
+        step: true,
+        interval: true,
+        easeFactor: true,
+        reps: true,
+        lapses: true,
+        due: true,
+        lastReviewedAt: true,
+      },
     }),
     ctx.prisma.ankiReviewLog.findMany({
       where: { userId, studySetId: { in: subtreeDeckIds } },
@@ -96,15 +106,6 @@ export const getStatsHandler = async ({
 
   const scheduleMap = new Map(schedules.map((s) => [s.termId, s]));
   const cards: AnkiStatsCardInput[] = [];
-  const cardStates: Array<{
-    termId: string;
-    queue: AnkiQueue;
-    interval: number;
-    easeFactor: number;
-    lapses: number;
-    reps: number;
-    due: Date;
-  }> = [];
   const suspendedCards: Array<{
     termId: string;
     studySetId: string;
@@ -132,16 +133,6 @@ export const getStatsHandler = async ({
       lapses,
       due,
       lastReviewedAt: s?.lastReviewedAt ?? null,
-    });
-
-    cardStates.push({
-      termId: t.id,
-      queue,
-      interval,
-      easeFactor,
-      lapses,
-      reps,
-      due,
     });
 
     if (queue === "Suspended") {
@@ -182,7 +173,6 @@ export const getStatsHandler = async ({
     deckTitle,
     stats,
     suspendedCards,
-    cardStates,
   };
 };
 

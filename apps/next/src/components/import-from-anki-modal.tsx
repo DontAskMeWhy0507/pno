@@ -38,6 +38,7 @@ import {
   IconBrandGoogleDrive,
 } from "@tabler/icons-react";
 import { effectChannel } from "../events/effects";
+import { broadcastSync } from "../lib/sync-bus";
 
 const MAX_BROWSER_APKG_MB = 500;
 const MAX_DRIVE_APKG_MB = 150;
@@ -92,6 +93,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   const utils = api.useUtils();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingPackUploadRef = useRef<EnqueueAnkiPackUploadParams | null>(null);
+  const importInFlightRef = useRef(false);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importProgress, setImportProgress] = useState(true);
@@ -119,6 +121,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       enqueueAnkiPackUpload(queuedPackJob);
     }
 
+    importInFlightRef.current = false;
     setLoading(false);
     setProgressMsg("Import complete!");
     effectChannel.emit("prepareConfetti");
@@ -139,6 +142,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       });
     }
 
+    broadcastSync("quiz", data.createdSetId);
     await Promise.all([
       utils.anki.getDeckTree.invalidate(),
       utils.recent.get.invalidate(),
@@ -151,6 +155,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   };
   const onImportError = (err: { message?: string }) => {
     pendingPackUploadRef.current = null;
+    importInFlightRef.current = false;
     setLoading(false);
     const msg = err.message || "";
     if (msg.includes("DRIVE_NEEDS_CONSENT") || msg.includes("DRIVE_NO_ACCOUNT")) {
@@ -196,6 +201,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   };
 
   const handleDriveImport = (file: DriveFileItem) => {
+    if (loading || importInFlightRef.current) return;
     const sizeMb = file.sizeBytes / (1024 * 1024);
     if (sizeMb > MAX_DRIVE_APKG_MB) {
       setError(
@@ -203,6 +209,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       );
       return;
     }
+    importInFlightRef.current = true;
     setError("");
     setLoading(true);
     setProgressMsg(`Downloading "${file.name}" from Google Drive...`);
@@ -229,7 +236,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
   };
 
   const handleImport = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || loading || importInFlightRef.current) return;
 
     const sizeMb = selectedFile.size / (1024 * 1024);
     if (sizeMb > MAX_BROWSER_APKG_MB) {
@@ -239,6 +246,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
       return;
     }
 
+    importInFlightRef.current = true;
     setLoading(true);
     setError("");
     setProgressMsg("Reading Anki package...");
@@ -1023,12 +1031,14 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
         importProgress,
       });
     } catch (err: unknown) {
+      importInFlightRef.current = false;
       setLoading(false);
       setError(err instanceof Error ? err.message : "Error processing file.");
     }
   };
 
   const resetState = () => {
+    importInFlightRef.current = false;
     pendingPackUploadRef.current = null;
     setSelectedFile(null);
     setError("");

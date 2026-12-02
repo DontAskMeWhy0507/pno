@@ -16,7 +16,7 @@ import { IconProgressCheck } from "@tabler/icons-react";
 
 import { ScriptFormatter } from "../../../../components/script-formatter";
 import { useAuthedSet } from "../../../../hooks/use-set";
-import { useLearnContext } from "../../../../stores/use-learn-store";
+import { LearnContext, useLearnContext } from "../../../../stores/use-learn-store";
 import { word } from "../../../../utils/terms";
 import { AnswerCard } from "./answer-card";
 
@@ -31,10 +31,11 @@ export const IncorrectState: React.FC<IncorrectStateProps> = ({
 }) => {
   const session = useSession();
   const { container } = useAuthedSet();
+  const store = React.useContext(LearnContext)!;
   const overrideCorrect = useLearnContext((s) => s.overrideCorrect);
 
   const feedbackBank = useLearnContext((s) => s.feedbackBank);
-  const [remark] = React.useState(getRandom(feedbackBank.incorrect));
+  const [remark] = React.useState(() => getRandom(feedbackBank.incorrect));
 
   const put = api.studiableTerms.put.useMutation();
 
@@ -42,10 +43,19 @@ export const IncorrectState: React.FC<IncorrectStateProps> = ({
 
   const fullStackRef = React.useRef<HTMLDivElement>(null);
   const stackRef = React.useRef<HTMLDivElement>(null);
+  const overridingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    overridingRef.current = false;
+  }, [active.term.id]);
 
   const [checkVisible, setCheckVisible] = React.useState(false);
 
   const handleOverrideCorrect = () => {
+    if (overridingRef.current || store.getState().status !== "incorrect") {
+      return;
+    }
+    overridingRef.current = true;
     overrideCorrect();
 
     log.info("learn.write.overrideCorrect", {
@@ -91,12 +101,18 @@ export const IncorrectState: React.FC<IncorrectStateProps> = ({
     };
   }, [controls]);
 
-  const diff = guess
-    ? diffChars(guess, word(active.answerMode, active.term, "answer"))
-    : [];
-  const showDiff = guess
-    ? levenshtein(guess, word(active.answerMode, active.term, "answer")) <= 3
-    : false;
+  const expectedAnswer = React.useMemo(
+    () => word(active.answerMode, active.term, "answer"),
+    [active.answerMode, active.term],
+  );
+  const diff = React.useMemo(
+    () => (guess ? diffChars(guess, expectedAnswer) : []),
+    [guess, expectedAnswer],
+  );
+  const showDiff = React.useMemo(
+    () => (guess ? levenshtein(guess, expectedAnswer) <= 3 : false),
+    [guess, expectedAnswer],
+  );
 
   return (
     <motion.div

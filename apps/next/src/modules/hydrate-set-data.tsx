@@ -111,12 +111,18 @@ export const HydrateSetData: React.FC<
       enabled: status !== "loading" && !!id && !isDirty,
       onSuccess: (data) => {
         if (isDirty) setIsDirty(false);
+        const isAnkiSet =
+          Array.isArray(data.tags) && data.tags.includes("anki");
         if (
           status === "authenticated" &&
           session?.user?.id &&
-          !withDistractors
+          !withDistractors &&
+          !isAnkiSet
         ) {
-          writeStudySetCache(session.user.id, id, data);
+          const uid = session.user.id;
+          setTimeout(() => {
+            writeStudySetCache(uid, id, data);
+          }, 0);
         }
         queryEventChannel.emit("setQueryRefetched", createInjectedData(data));
       },
@@ -133,7 +139,7 @@ export const HydrateSetData: React.FC<
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDirty]);
 
-  const createInjectedData = (data: BaseReturn): SetData => {
+  const createInjectedData = React.useCallback((data: BaseReturn): SetData => {
     const terms = data.collaborators
       ? data.terms.map((t) => ({
           ...t,
@@ -160,7 +166,12 @@ export const HydrateSetData: React.FC<
         studiableFlashcardTerms,
       },
     };
-  };
+  }, []);
+
+  const injectedData = React.useMemo(
+    () => (data ? createInjectedData(data) : null),
+    [data, createInjectedData],
+  );
 
   if (error?.data?.httpStatus == 404) return <Set404 />;
   if ([401, 403].includes(error?.data?.httpStatus || 0)) return <SetPrivate />;
@@ -184,13 +195,14 @@ export const HydrateSetData: React.FC<
     status == "loading" ||
     (!isPublic && !session) ||
     !data ||
+    !injectedData ||
     (disallowDirty && isDirty) ||
     (!isFetchedAfterMount && requireFresh)
   )
     return placeholder || <Loading />;
 
   return (
-    <ContextLayer key={data.id} data={createInjectedData(data)}>
+    <ContextLayer key={data.id} data={injectedData}>
       <Head>
         <title>{data.title} | PNO</title>
       </Head>
@@ -217,21 +229,28 @@ const ContextLayer: React.FC<React.PropsWithChildren<ContextLayerProps>> = ({
 }) => {
   const { status } = useSession();
   const extendedFeedbackBank = useFeature(EnabledFeature.ExtendedFeedbackBank);
+  const statusRef = React.useRef(status);
+  statusRef.current = status;
+  const extendedFeedbackBankRef = React.useRef(extendedFeedbackBank);
+  extendedFeedbackBankRef.current = extendedFeedbackBank;
 
-  const getVal = (data: AuthedData): Partial<ContainerStoreProps> => ({
-    shuffleFlashcards: data.container.shuffleFlashcards,
-    shuffleLearn: data.container.shuffleLearn,
-    studyStarred: data.container.studyStarred,
-    answerWith: data.container.answerWith,
-    starredTerms: data.container.starredTerms,
-    multipleAnswerMode: data.container.multipleAnswerMode,
-    extendedFeedbackBank:
-      data.container.extendedFeedbackBank && extendedFeedbackBank,
-    enableCardsSorting: data.container.enableCardsSorting,
-    cardsStudyStarred: data.container.cardsStudyStarred,
-    cardsAnswerWith: data.container.cardsAnswerWith,
-    matchStudyStarred: data.container.matchStudyStarred,
-  });
+  const getVal = React.useCallback(
+    (d: AuthedData): Partial<ContainerStoreProps> => ({
+      shuffleFlashcards: d.container.shuffleFlashcards,
+      shuffleLearn: d.container.shuffleLearn,
+      studyStarred: d.container.studyStarred,
+      answerWith: d.container.answerWith,
+      starredTerms: d.container.starredTerms,
+      multipleAnswerMode: d.container.multipleAnswerMode,
+      extendedFeedbackBank:
+        d.container.extendedFeedbackBank && extendedFeedbackBankRef.current,
+      enableCardsSorting: d.container.enableCardsSorting,
+      cardsStudyStarred: d.container.cardsStudyStarred,
+      cardsAnswerWith: d.container.cardsAnswerWith,
+      matchStudyStarred: d.container.matchStudyStarred,
+    }),
+    [],
+  );
 
   const storeRef = React.useRef<ContainerStore>();
   if (!storeRef.current) {
@@ -243,20 +262,28 @@ const ContextLayer: React.FC<React.PropsWithChildren<ContextLayerProps>> = ({
   }
 
   React.useEffect(() => {
-    const trigger = (data: SetData) => {
-      if (status == "authenticated" && data.container)
-        storeRef.current?.setState(getVal(data as AuthedData));
+    const trigger = (nextData: SetData) => {
+      if (statusRef.current == "authenticated" && nextData.container)
+        storeRef.current?.setState(getVal(nextData as AuthedData));
     };
 
     queryEventChannel.on("setQueryRefetched", trigger);
     return () => {
       queryEventChannel.off("setQueryRefetched", trigger);
     };
+  }, [getVal]);
+
+  React.useEffect(() => {
+    if (status == "authenticated" && data.container) {
+      storeRef.current?.setState(getVal(data as AuthedData));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [status, extendedFeedbackBank, getVal]);
+
+  const setContextValue = React.useMemo(() => ({ data }), [data]);
 
   return (
-    <SetContext.Provider value={{ data }}>
+    <SetContext.Provider value={setContextValue}>
       <ContainerContext.Provider value={storeRef.current}>
         {children}
       </ContainerContext.Provider>

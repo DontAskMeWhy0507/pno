@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Badge,
   Box,
@@ -45,6 +51,8 @@ import {
 } from "@chakra-ui/react";
 import {
   IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
   IconEdit,
   IconFolderSymlink,
   IconLayoutList,
@@ -68,6 +76,15 @@ import { api } from "@pno/trpc";
 
 import { ConfirmModal } from "../../components/confirm-modal";
 import { AnkiAudioPlayer } from "./anki-audio-player";
+import {
+  ANKI_BROWSER_INITIAL_BATCH,
+  ANKI_BROWSER_PAGE_SIZE,
+  ANKI_BROWSER_TAIL_BATCH,
+  clampAnkiBrowserPage,
+  getAnkiBrowserGlobalIndex,
+  getAnkiBrowserShowingRange,
+  mergeAnkiBrowserPageItems,
+} from "./anki-card-browser-pagination";
 import type { EditableAnkiCard } from "./anki-card-editor-modal";
 
 type CardStateFilter =
@@ -111,6 +128,9 @@ export interface AnkiCardBrowserProps {
   rootStudySetId: string;
   rootTitle: string;
   subdecks: AnkiDeckTreeNode[];
+  totalCardsCount?: number;
+  subdecksCount?: number;
+  isQueueLoading?: boolean;
   isOwner: boolean;
   onAddCard?: () => void;
   onEditCard: (card: EditableAnkiCard) => void;
@@ -177,9 +197,383 @@ function formatDueCell(item: AnkiBrowserItem): string {
   });
 }
 
+function inferUnsuspendedState(item: {
+  reps: number;
+  interval: number;
+}): { state: AnkiBrowserItem["state"]; queue: string } {
+  if (item.reps <= 0) {
+    return { state: "new", queue: "New" };
+  }
+  return {
+    state: item.interval >= 21 ? "mature" : "young",
+    queue: "Review",
+  };
+}
+
+interface BrowserTableRowProps {
+  item: AnkiBrowserItem;
+  isOwner: boolean;
+  isSelected: boolean;
+  isSuspendPending: boolean;
+  debouncedSearch: string;
+  rowHoverBg: string;
+  secondaryColor: string;
+  onToggleSelect: (item: AnkiBrowserItem) => void;
+  onOpenDrawer: (item: AnkiBrowserItem) => void;
+  onEdit: (item: AnkiBrowserItem) => void;
+  onToggleSuspend: (item: AnkiBrowserItem) => void;
+  onDelete: (item: AnkiBrowserItem) => void;
+}
+
+const BrowserTableRow = React.memo<BrowserTableRowProps>(
+  ({
+    item,
+    isOwner,
+    isSelected,
+    isSuspendPending,
+    debouncedSearch,
+    rowHoverBg,
+    secondaryColor,
+    onToggleSelect,
+    onOpenDrawer,
+    onEdit,
+    onToggleSuspend,
+    onDelete,
+  }) => {
+    const meta = STATE_META[item.state];
+    return (
+      <Tr
+        _hover={{ bg: rowHoverBg }}
+        cursor="pointer"
+        onClick={() => onOpenDrawer(item)}
+      >
+        {isOwner && (
+          <Td
+            px={3}
+            onClick={(e) => {
+              e.stopPropagation();
+            }}
+          >
+            <Checkbox
+              isChecked={isSelected}
+              onChange={() => onToggleSelect(item)}
+            />
+          </Td>
+        )}
+        <Td maxW={{ base: "200px", md: "360px" }}>
+          <Text fontWeight={600} fontSize="sm" noOfLines={1}>
+            <HighlightText text={item.frontPreview} query={debouncedSearch} />
+          </Text>
+          {item.backPreview && (
+            <Text fontSize="xs" color={secondaryColor} noOfLines={1}>
+              <HighlightText text={item.backPreview} query={debouncedSearch} />
+            </Text>
+          )}
+        </Td>
+        <Td>
+          <Badge
+            colorScheme="purple"
+            variant="subtle"
+            fontSize="2xs"
+            rounded="md"
+            maxW="120px"
+            noOfLines={1}
+          >
+            {item.deckShortName}
+          </Badge>
+        </Td>
+        <Td whiteSpace="nowrap">
+          <HStack spacing={1.5}>
+            <Box
+              w="8px"
+              h="8px"
+              rounded="full"
+              bg={meta.dotColor}
+              flexShrink={0}
+            />
+            <Text fontSize="xs" fontWeight={600}>
+              {meta.label}
+            </Text>
+          </HStack>
+        </Td>
+        <Td whiteSpace="nowrap" fontSize="xs" color={secondaryColor}>
+          {formatDueCell(item)}
+        </Td>
+        <Td
+          isNumeric
+          display={{ base: "none", md: "table-cell" }}
+          fontSize="xs"
+          color={secondaryColor}
+          whiteSpace="nowrap"
+        >
+          {item.lapses} · {Math.round(item.easeFactor / 10)}%
+        </Td>
+        {isOwner && (
+          <Td
+            textAlign="right"
+            whiteSpace="nowrap"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <HStack spacing={0.5} justify="flex-end">
+              <Tooltip label="Edit card">
+                <IconButton
+                  aria-label="Edit card"
+                  icon={<IconEdit size={14} />}
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="blue"
+                  onClick={() => onEdit(item)}
+                />
+              </Tooltip>
+              <Tooltip
+                label={item.state === "suspended" ? "Unsuspend" : "Suspend"}
+              >
+                <IconButton
+                  aria-label={
+                    item.state === "suspended"
+                      ? "Unsuspend card"
+                      : "Suspend card"
+                  }
+                  icon={
+                    item.state === "suspended" ? (
+                      <IconPlayerPlay size={14} />
+                    ) : (
+                      <IconPlayerPause size={14} />
+                    )
+                  }
+                  size="xs"
+                  variant="ghost"
+                  colorScheme={item.state === "suspended" ? "orange" : "gray"}
+                  isLoading={isSuspendPending}
+                  isDisabled={isSuspendPending}
+                  onClick={() => onToggleSuspend(item)}
+                />
+              </Tooltip>
+              <Tooltip label="Delete card">
+                <IconButton
+                  aria-label="Delete card"
+                  icon={<IconTrash size={14} />}
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="red"
+                  onClick={() => onDelete(item)}
+                />
+              </Tooltip>
+            </HStack>
+          </Td>
+        )}
+      </Tr>
+    );
+  },
+);
+BrowserTableRow.displayName = "BrowserTableRow";
+
+interface BrowserCardItemProps {
+  item: AnkiBrowserItem;
+  globalIndex: number;
+  isOwner: boolean;
+  isSelected: boolean;
+  isSuspendPending: boolean;
+  cardBg: string;
+  borderColor: string;
+  secondaryColor: string;
+  onToggleSelect: (item: AnkiBrowserItem) => void;
+  onEdit: (item: AnkiBrowserItem) => void;
+  onToggleSuspend: (item: AnkiBrowserItem) => void;
+  onDelete: (item: AnkiBrowserItem) => void;
+}
+
+const BrowserCardItem = React.memo<BrowserCardItemProps>(
+  ({
+    item,
+    globalIndex,
+    isOwner,
+    isSelected,
+    isSuspendPending,
+    cardBg,
+    borderColor,
+    secondaryColor,
+    onToggleSelect,
+    onEdit,
+    onToggleSuspend,
+    onDelete,
+  }) => {
+    const meta = STATE_META[item.state];
+    const { safeFront, safeBack, frontAudios, backAudios } = useMemo(() => {
+      const f = sanitizeAnkiHtml(item.word).html;
+      const b = sanitizeAnkiHtml(item.definition).html;
+      return {
+        safeFront: f,
+        safeBack: b,
+        frontAudios: extractAnkiAudioSources(f),
+        backAudios: extractAnkiAudioSources(b),
+      };
+    }, [item.word, item.definition]);
+
+    return (
+      <Card
+        bg={cardBg}
+        borderWidth="1px"
+        borderColor={isSelected ? "purple.400" : borderColor}
+        rounded="xl"
+        p={{ base: 3.5, md: 4 }}
+        sx={{
+          overflowWrap: "anywhere",
+          ".anki-cloze": {
+            bg: "orange.100",
+            color: "orange.800",
+            _dark: { bg: "orange.900", color: "orange.200" },
+            fontWeight: "bold",
+            px: 1,
+            rounded: "sm",
+          },
+          ".anki-img, img": {
+            maxH: "140px",
+            objectFit: "contain",
+            my: 1,
+            rounded: "md",
+          },
+        }}
+      >
+        <Stack spacing={3}>
+          <HStack justify="space-between" align="center" wrap="wrap" gap={2}>
+            <HStack spacing={2} wrap="wrap">
+              {isOwner && (
+                <Checkbox
+                  isChecked={isSelected}
+                  onChange={() => onToggleSelect(item)}
+                />
+              )}
+              <Badge colorScheme="purple" rounded="md" fontSize="2xs">
+                #{globalIndex}
+              </Badge>
+              <Badge variant="subtle" colorScheme="gray" fontSize="2xs">
+                {item.deckShortName}
+              </Badge>
+              <Badge
+                variant="subtle"
+                colorScheme={meta.colorScheme}
+                fontSize="2xs"
+              >
+                {meta.label}
+              </Badge>
+              <Text fontSize="xs" color={secondaryColor}>
+                {formatDueCell(item)}
+              </Text>
+            </HStack>
+
+            {isOwner && (
+              <HStack spacing={1}>
+                <IconButton
+                  aria-label="Edit card"
+                  icon={<IconEdit size={15} />}
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="blue"
+                  onClick={() => onEdit(item)}
+                />
+                <IconButton
+                  aria-label={
+                    item.state === "suspended" ? "Unsuspend" : "Suspend"
+                  }
+                  icon={
+                    item.state === "suspended" ? (
+                      <IconPlayerPlay size={15} />
+                    ) : (
+                      <IconPlayerPause size={15} />
+                    )
+                  }
+                  size="xs"
+                  variant="ghost"
+                  isLoading={isSuspendPending}
+                  isDisabled={isSuspendPending}
+                  onClick={() => onToggleSuspend(item)}
+                />
+                <IconButton
+                  aria-label="Delete card"
+                  icon={<IconTrash size={15} />}
+                  size="xs"
+                  variant="ghost"
+                  colorScheme="red"
+                  onClick={() => onDelete(item)}
+                />
+              </HStack>
+            )}
+          </HStack>
+
+          <HStack
+            justify="space-between"
+            align="flex-start"
+            spacing={4}
+            wrap={{ base: "wrap", md: "nowrap" }}
+          >
+            <Box flex="1" minW={{ base: "100%", md: "45%" }}>
+              <Text fontSize="xs" fontWeight="bold" color="purple.500" mb={1}>
+                Front
+              </Text>
+              <Box
+                fontSize="md"
+                fontWeight={500}
+                dangerouslySetInnerHTML={{ __html: safeFront }}
+              />
+              {frontAudios.length > 0 && (
+                <Wrap spacing={1.5} mt={2}>
+                  {frontAudios.map((src, aIdx) => (
+                    <WrapItem key={`b-f-${item.id}-${aIdx}`}>
+                      <AnkiAudioPlayer
+                        src={src}
+                        label={
+                          frontAudios.length > 1
+                            ? `Audio ${aIdx + 1}`
+                            : "Audio"
+                        }
+                        compact
+                      />
+                    </WrapItem>
+                  ))}
+                </Wrap>
+              )}
+            </Box>
+
+            <Box flex="1" minW={{ base: "100%", md: "45%" }}>
+              <Text fontSize="xs" fontWeight="bold" color="blue.500" mb={1}>
+                Back (Answer / Definition)
+              </Text>
+              <Box
+                fontSize="sm"
+                color={secondaryColor}
+                dangerouslySetInnerHTML={{ __html: safeBack }}
+              />
+              {backAudios.length > 0 && (
+                <Wrap spacing={1.5} mt={2}>
+                  {backAudios.map((src, aIdx) => (
+                    <WrapItem key={`b-b-${item.id}-${aIdx}`}>
+                      <AnkiAudioPlayer
+                        src={src}
+                        label={
+                          backAudios.length > 1 ? `Audio ${aIdx + 1}` : "Audio"
+                        }
+                        compact
+                      />
+                    </WrapItem>
+                  ))}
+                </Wrap>
+              )}
+            </Box>
+          </HStack>
+        </Stack>
+      </Card>
+    );
+  },
+);
+BrowserCardItem.displayName = "BrowserCardItem";
+
 export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   rootStudySetId,
   subdecks,
+  totalCardsCount,
+  subdecksCount,
+  isQueueLoading = false,
   isOwner,
   onAddCard,
   onEditCard,
@@ -195,16 +589,19 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   const headerBg = useColorModeValue("gray.50", "gray.900");
   const bulkBarBg = useColorModeValue("purple.50", "purple.900");
 
-  const PAGE_SIZE = 15;
+  const [isExpanded, setIsExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [subdeckId, setSubdeckId] = useState<string>("all");
   const [stateFilter, setStateFilter] = useState<CardStateFilter>("all");
   const [sortBy, setSortBy] = useState<SortByOption>("order");
-  const [page, setPage] = useState(1);
-  const [loadedItems, setLoadedItems] = useState<AnkiBrowserItem[]>([]);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [hasLoadedFullPage, setHasLoadedFullPage] = useState(false);
+
+  const browserTopRef = useRef<HTMLDivElement | null>(null);
+  const pageSentinelRef = useRef<HTMLDivElement | null>(null);
+  const hasScrolledSincePageOpenRef = useRef(false);
 
   const [selectedMap, setSelectedMap] = useState<
     Map<string, { termId: string; studySetId: string }>
@@ -214,71 +611,161 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
   const [singleDeleteCard, setSingleDeleteCard] =
     useState<AnkiBrowserItem | null>(null);
 
+  const pendingTermIdsRef = useRef<Set<string>>(new Set());
+  const [pendingTermIds, setPendingTermIds] = useState<Set<string>>(new Set());
+  const bulkInFlightRef = useRef(false);
+
+  // Reset browser state when switching decks
+  useEffect(() => {
+    setIsExpanded(false);
+    setSearchInput("");
+    setDebouncedSearch("");
+    setSubdeckId("all");
+    setStateFilter("all");
+    setSortBy("order");
+    setCurrentPage(1);
+    setHasLoadedFullPage(false);
+    setSelectedMap(new Map());
+    setDrawerCard(null);
+    hasScrolledSincePageOpenRef.current = false;
+  }, [rootStudySetId]);
+
+  // StrictMode-safe search debounce
   useEffect(() => {
     const t = window.setTimeout(() => {
-      setDebouncedSearch((prev) => {
-        if (prev !== searchInput) {
-          setPage(1);
-          setLoadedItems([]);
-        }
-        return searchInput;
-      });
+      setDebouncedSearch(searchInput);
     }, 250);
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
+  // Reset to Page 1 on filter/sort changes
   useEffect(() => {
-    setPage(1);
-    setLoadedItems([]);
+    setCurrentPage(1);
+    setHasLoadedFullPage(false);
     setSelectedMap(new Map());
-  }, [rootStudySetId, subdeckId, stateFilter, sortBy]);
+    hasScrolledSincePageOpenRef.current = false;
+  }, [rootStudySetId, debouncedSearch, subdeckId, stateFilter, sortBy]);
 
-  const browseQuery = api.anki.browseCards.useQuery(
-    {
+  const filterKey = `${rootStudySetId}|${debouncedSearch}|${subdeckId}|${stateFilter}|${sortBy}`;
+  const settledFilterKeyRef = useRef(filterKey);
+
+  const baseOffset = (currentPage - 1) * ANKI_BROWSER_PAGE_SIZE;
+  const headInput = useMemo(
+    () => ({
       studySetId: rootStudySetId,
       search: debouncedSearch,
       subdeckId,
       state: stateFilter,
       sortBy,
-      page,
-      pageSize: PAGE_SIZE,
-    },
-    {
-      keepPreviousData: true,
-    },
+      page: currentPage,
+      pageSize: ANKI_BROWSER_PAGE_SIZE,
+      offset: baseOffset,
+      limit: ANKI_BROWSER_INITIAL_BATCH,
+    }),
+    [
+      rootStudySetId,
+      debouncedSearch,
+      subdeckId,
+      stateFilter,
+      sortBy,
+      currentPage,
+      baseOffset,
+    ],
   );
 
-  useEffect(() => {
-    const data = browseQuery.data;
-    if (!data) return;
-    const incoming = data.items as AnkiBrowserItem[];
-    setDrawerCard((prev) => {
-      if (!prev) return prev;
-      const updated = incoming.find((x) => x.id === prev.id);
-      return updated ?? prev;
-    });
-    if (data.page <= 1) {
-      setLoadedItems(incoming);
-      return;
-    }
-    setLoadedItems((prev) => {
-      const seen = new Set(prev.map((x) => x.id));
-      const next = [...prev];
-      for (const item of incoming) {
-        if (!seen.has(item.id)) {
-          seen.add(item.id);
-          next.push(item);
-        }
-      }
-      return next;
-    });
-  }, [browseQuery.data]);
+  const headQuery = api.anki.browseCards.useQuery(headInput, {
+    enabled: isExpanded,
+    keepPreviousData: true,
+    trpc: { context: { skipBatch: true } },
+  });
 
-  const totalCount = browseQuery.data?.totalCount ?? 0;
-  const totalSubtreeCards = browseQuery.data?.totalSubtreeCards ?? 0;
-  const totalPages = browseQuery.data?.totalPages ?? 1;
-  const subdeckOptions = browseQuery.data?.subdeckOptions ?? [];
-  const stateCounts = browseQuery.data?.stateCounts ?? {
+  if (!headQuery.isPreviousData && headQuery.data) {
+    settledFilterKeyRef.current = filterKey;
+  }
+  const isStaleFilterTransition =
+    headQuery.isPreviousData && settledFilterKeyRef.current !== filterKey;
+
+  const headItems = useMemo(
+    () =>
+      isStaleFilterTransition
+        ? []
+        : ((headQuery.data?.items as AnkiBrowserItem[] | undefined) ?? []),
+    [isStaleFilterTransition, headQuery.data?.items],
+  );
+
+  const totalCount = isStaleFilterTransition
+    ? 0
+    : (headQuery.data?.totalCount ?? 0);
+  const totalPages = isStaleFilterTransition
+    ? 1
+    : (headQuery.data?.totalPages ?? 1);
+  const remainingOnPage =
+    headQuery.isPreviousData || isStaleFilterTransition
+      ? 0
+      : Math.max(
+          0,
+          Math.min(
+            ANKI_BROWSER_TAIL_BATCH,
+            totalCount - (baseOffset + headItems.length),
+          ),
+        );
+
+  const tailInput = useMemo(
+    () => ({
+      ...headInput,
+      offset: baseOffset + ANKI_BROWSER_INITIAL_BATCH,
+      limit: ANKI_BROWSER_TAIL_BATCH,
+    }),
+    [headInput, baseOffset],
+  );
+
+  const tailQuery = api.anki.browseCards.useQuery(tailInput, {
+    enabled:
+      isExpanded &&
+      hasLoadedFullPage &&
+      !headQuery.isPreviousData &&
+      !isStaleFilterTransition &&
+      remainingOnPage > 0,
+    keepPreviousData: false,
+    trpc: { context: { skipBatch: true } },
+  });
+
+  const tailItems = useMemo(
+    () =>
+      hasLoadedFullPage && !headQuery.isPreviousData && !isStaleFilterTransition
+        ? ((tailQuery.data?.items as AnkiBrowserItem[] | undefined) ?? [])
+        : [],
+    [
+      hasLoadedFullPage,
+      headQuery.isPreviousData,
+      isStaleFilterTransition,
+      tailQuery.data?.items,
+    ],
+  );
+
+  const pageItems = useMemo(
+    () =>
+      mergeAnkiBrowserPageItems(
+        headItems,
+        tailItems,
+        hasLoadedFullPage &&
+          !headQuery.isPreviousData &&
+          !isStaleFilterTransition,
+      ),
+    [
+      headItems,
+      tailItems,
+      hasLoadedFullPage,
+      headQuery.isPreviousData,
+      isStaleFilterTransition,
+    ],
+  );
+
+  const totalSubtreeCards =
+    headQuery.data?.totalSubtreeCards ?? totalCardsCount ?? 0;
+  const effectiveSubdecksCount = subdecksCount ?? subdecks.length;
+  const subdeckOptions = headQuery.data?.subdeckOptions ?? [];
+  const stateCounts = headQuery.data?.stateCounts ?? {
     all: 0,
     new: 0,
     learning: 0,
@@ -287,27 +774,126 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     suspended: 0,
   };
 
+  // Clamp currentPage if deletions shrink totalPages
   useEffect(() => {
-    const el = loadMoreRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (
+      headQuery.data &&
+      !headQuery.isPreviousData &&
+      !isStaleFilterTransition &&
+      currentPage > totalPages
+    ) {
+      setHasLoadedFullPage(false);
+      setCurrentPage(totalPages);
+    }
+  }, [
+    headQuery.data,
+    headQuery.isPreviousData,
+    isStaleFilterTransition,
+    currentPage,
+    totalPages,
+  ]);
+
+  // Keep drawerCard synced with fresh cache items
+  useEffect(() => {
+    if (!drawerCard) return;
+    const updated = pageItems.find((x) => x.id === drawerCard.id);
+    if (updated && updated !== drawerCard) {
+      setDrawerCard(updated);
+    }
+  }, [pageItems, drawerCard]);
+
+  // Arm scroll-to-load-remaining-10 once per page (never auto-advances across pages)
+  useEffect(() => {
+    if (!isExpanded || hasLoadedFullPage) return;
+    let armed = false;
+    const onScroll = () => {
+      if (!armed) return;
+      hasScrolledSincePageOpenRef.current = true;
+      const el = pageSentinelRef.current;
+      if (
+        el &&
+        remainingOnPage > 0 &&
+        !headQuery.isFetching &&
+        !headQuery.isPreviousData &&
+        !isStaleFilterTransition
+      ) {
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= window.innerHeight + 120) {
+          setHasLoadedFullPage(true);
+        }
+      }
+    };
+    const rafId = window.requestAnimationFrame(() => {
+      armed = true;
+    });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [
+    isExpanded,
+    hasLoadedFullPage,
+    remainingOnPage,
+    headQuery.isFetching,
+    headQuery.isPreviousData,
+    isStaleFilterTransition,
+    currentPage,
+  ]);
+
+  useEffect(() => {
+    const el = pageSentinelRef.current;
+    if (
+      !el ||
+      !isExpanded ||
+      hasLoadedFullPage ||
+      remainingOnPage <= 0 ||
+      headQuery.isFetching ||
+      headQuery.isPreviousData ||
+      isStaleFilterTransition ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
     const observer = new IntersectionObserver(
       (entries) => {
         if (
           entries[0]?.isIntersecting &&
-          page < totalPages &&
-          !browseQuery.isFetching
+          hasScrolledSincePageOpenRef.current
         ) {
-          setPage((p) => p + 1);
+          setHasLoadedFullPage(true);
         }
       },
-      { rootMargin: "250px" },
+      { rootMargin: "120px" },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [page, totalPages, browseQuery.isFetching]);
+  }, [
+    isExpanded,
+    hasLoadedFullPage,
+    remainingOnPage,
+    headQuery.isFetching,
+    headQuery.isPreviousData,
+    isStaleFilterTransition,
+    currentPage,
+  ]);
 
-  const refreshAfterMutation = async () => {
-    setPage(1);
+  const goToPage = useCallback(
+    (nextPage: number) => {
+      const clamped = clampAnkiBrowserPage(nextPage, totalPages);
+      if (clamped === currentPage) return;
+      hasScrolledSincePageOpenRef.current = false;
+      setHasLoadedFullPage(false);
+      setCurrentPage(clamped);
+      browserTopRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    },
+    [currentPage, totalPages],
+  );
+
+  const invalidateAfterMutation = useCallback(async () => {
     await Promise.all([
       utils.anki.browseCards.invalidate({ studySetId: rootStudySetId }),
       utils.anki.getReviewQueue.invalidate({ studySetId: rootStudySetId }),
@@ -315,16 +901,159 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       utils.studySets.invalidate(),
     ]);
     onCardsMutated?.();
-  };
+  }, [utils, rootStudySetId, onCardsMutated]);
+
+  type BrowseCacheData = ReturnType<typeof utils.anki.browseCards.getData>;
+
+  const patchBrowseCaches = useCallback(
+    (updater: (prev: NonNullable<BrowseCacheData>) => NonNullable<BrowseCacheData>) => {
+      utils.anki.browseCards.setData(headInput, (prev) =>
+        prev ? updater(prev) : prev,
+      );
+      if (hasLoadedFullPage) {
+        utils.anki.browseCards.setData(tailInput, (prev) =>
+          prev ? updater(prev) : prev,
+        );
+      }
+    },
+    [utils, headInput, tailInput, hasLoadedFullPage],
+  );
 
   const bulkMutation = api.anki.bulkCardAction.useMutation({
-    onSuccess: async (res, vars) => {
-      setSelectedMap(new Map());
+    onMutate: async (vars) => {
+      const affectedIds = new Set(vars.cards.map((c) => c.termId));
       setConfirmBulkDelete(false);
-      await refreshAfterMutation();
-      if (drawerCard && selectedMap.has(drawerCard.id)) {
-        setDrawerCard(null);
+      setSelectedMap(new Map());
+
+      await Promise.all([
+        utils.anki.browseCards.cancel(headInput),
+        utils.anki.browseCards.cancel(tailInput),
+      ]);
+      const prevHead = utils.anki.browseCards.getData(headInput);
+      const prevTail = utils.anki.browseCards.getData(tailInput);
+      const prevDrawer = drawerCard;
+
+      const targetSubdeck =
+        vars.action === "move" && vars.targetStudySetId
+          ? subdeckOptions.find((opt) => opt.id === vars.targetStudySetId)
+          : undefined;
+
+      if (vars.action === "delete") {
+        if (drawerCard && affectedIds.has(drawerCard.id)) {
+          setDrawerCard(null);
+        }
+        patchBrowseCaches((prev) => {
+          let removedCount = 0;
+          const nextStateCounts = { ...prev.stateCounts };
+          const nextItems = prev.items.filter((item) => {
+            if (!affectedIds.has(item.id)) return true;
+            removedCount += 1;
+            nextStateCounts.all = Math.max(0, nextStateCounts.all - 1);
+            nextStateCounts[item.state] = Math.max(
+              0,
+              nextStateCounts[item.state] - 1,
+            );
+            return false;
+          });
+          const nextTotalCount = Math.max(0, prev.totalCount - removedCount);
+          return {
+            ...prev,
+            items: nextItems,
+            totalCount: nextTotalCount,
+            totalSubtreeCards: Math.max(0, prev.totalSubtreeCards - removedCount),
+            totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+            stateCounts: nextStateCounts,
+          };
+        });
+      } else if (vars.action === "suspend" || vars.action === "unsuspend") {
+        const suspending = vars.action === "suspend";
+        if (drawerCard && affectedIds.has(drawerCard.id)) {
+          const nextMeta = suspending
+            ? { state: "suspended" as const, queue: "Suspended" }
+            : inferUnsuspendedState(drawerCard);
+          setDrawerCard({ ...drawerCard, ...nextMeta });
+        }
+        patchBrowseCaches((prev) => {
+          const nextStateCounts = { ...prev.stateCounts };
+          const mappedItems: typeof prev.items = [];
+          let removedByFilter = 0;
+          for (const item of prev.items) {
+            if (!affectedIds.has(item.id)) {
+              mappedItems.push(item);
+              continue;
+            }
+            const nextMeta = suspending
+              ? { state: "suspended" as const, queue: "Suspended" }
+              : inferUnsuspendedState(item);
+            if (item.state !== nextMeta.state) {
+              nextStateCounts[item.state] = Math.max(
+                0,
+                nextStateCounts[item.state] - 1,
+              );
+              nextStateCounts[nextMeta.state] += 1;
+            }
+            if (stateFilter !== "all" && nextMeta.state !== stateFilter) {
+              removedByFilter += 1;
+              continue;
+            }
+            mappedItems.push({ ...item, ...nextMeta });
+          }
+          const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
+          return {
+            ...prev,
+            items: mappedItems,
+            totalCount: nextTotalCount,
+            totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+            stateCounts: nextStateCounts,
+          };
+        });
+      } else if (vars.action === "move" && vars.targetStudySetId) {
+        const targetId = vars.targetStudySetId;
+        if (drawerCard && affectedIds.has(drawerCard.id)) {
+          setDrawerCard({
+            ...drawerCard,
+            studySetId: targetId,
+            deckTitle: targetSubdeck?.title ?? drawerCard.deckTitle,
+            deckShortName: targetSubdeck?.shortName ?? drawerCard.deckShortName,
+          });
+        }
+        patchBrowseCaches((prev) => {
+          let removedByFilter = 0;
+          const mappedItems: typeof prev.items = [];
+          for (const item of prev.items) {
+            if (!affectedIds.has(item.id)) {
+              mappedItems.push(item);
+              continue;
+            }
+            if (
+              (subdeckId === "direct" && targetId !== rootStudySetId) ||
+              (subdeckId !== "all" &&
+                subdeckId !== "direct" &&
+                subdeckId !== targetId)
+            ) {
+              removedByFilter += 1;
+              continue;
+            }
+            mappedItems.push({
+              ...item,
+              studySetId: targetId,
+              deckTitle: targetSubdeck?.title ?? item.deckTitle,
+              deckShortName: targetSubdeck?.shortName ?? item.deckShortName,
+            });
+          }
+          const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
+          return {
+            ...prev,
+            items: mappedItems,
+            totalCount: nextTotalCount,
+            totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+          };
+        });
       }
+
+      return { prevHead, prevTail, prevDrawer };
+    },
+    onSuccess: (res, vars) => {
       const actionLabel =
         vars.action === "suspend"
           ? "Suspended"
@@ -339,7 +1068,16 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 2000,
       });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevHead !== undefined) {
+        utils.anki.browseCards.setData(headInput, ctx.prevHead);
+      }
+      if (ctx?.prevTail !== undefined) {
+        utils.anki.browseCards.setData(tailInput, ctx.prevTail);
+      }
+      if (ctx?.prevDrawer !== undefined) {
+        setDrawerCard(ctx.prevDrawer);
+      }
       toast({
         title: "Bulk action failed",
         description: err.message,
@@ -347,27 +1085,84 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 3000,
       });
     },
+    onSettled: () => {
+      bulkInFlightRef.current = false;
+      void invalidateAfterMutation();
+    },
   });
 
   const singleSuspendMutation = api.anki.setCardSuspended.useMutation({
-    onSuccess: async (_res, vars) => {
-      await refreshAfterMutation();
-      setDrawerCard((prev) =>
-        prev && prev.id === vars.termId
-          ? {
-              ...prev,
-              state: vars.suspended ? "suspended" : "new",
-              queue: vars.suspended ? "Suspended" : "New",
-            }
-          : prev,
-      );
+    onMutate: async (vars) => {
+      await Promise.all([
+        utils.anki.browseCards.cancel(headInput),
+        utils.anki.browseCards.cancel(tailInput),
+      ]);
+      const prevHead = utils.anki.browseCards.getData(headInput);
+      const prevTail = utils.anki.browseCards.getData(tailInput);
+      const prevDrawer = drawerCard;
+
+      if (drawerCard && drawerCard.id === vars.termId) {
+        const nextMeta = vars.suspended
+          ? { state: "suspended" as const, queue: "Suspended" }
+          : inferUnsuspendedState(drawerCard);
+        setDrawerCard({ ...drawerCard, ...nextMeta });
+      }
+
+      patchBrowseCaches((prev) => {
+        const nextStateCounts = { ...prev.stateCounts };
+        const nextItems: typeof prev.items = [];
+        let removedByFilter = 0;
+
+        for (const item of prev.items) {
+          if (item.id !== vars.termId) {
+            nextItems.push(item);
+            continue;
+          }
+          const nextMeta = vars.suspended
+            ? { state: "suspended" as const, queue: "Suspended" }
+            : inferUnsuspendedState(item);
+          if (item.state !== nextMeta.state) {
+            nextStateCounts[item.state] = Math.max(
+              0,
+              nextStateCounts[item.state] - 1,
+            );
+            nextStateCounts[nextMeta.state] += 1;
+          }
+          if (stateFilter !== "all" && nextMeta.state !== stateFilter) {
+            removedByFilter += 1;
+            continue;
+          }
+          nextItems.push({ ...item, ...nextMeta });
+        }
+        const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
+        return {
+          ...prev,
+          items: nextItems,
+          totalCount: nextTotalCount,
+          totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+          stateCounts: nextStateCounts,
+        };
+      });
+
+      return { prevHead, prevTail, prevDrawer };
+    },
+    onSuccess: (_res, vars) => {
       toast({
         title: vars.suspended ? "Card suspended" : "Card unsuspended",
         status: "info",
         duration: 1800,
       });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevHead !== undefined) {
+        utils.anki.browseCards.setData(headInput, ctx.prevHead);
+      }
+      if (ctx?.prevTail !== undefined) {
+        utils.anki.browseCards.setData(tailInput, ctx.prevTail);
+      }
+      if (ctx?.prevDrawer !== undefined) {
+        setDrawerCard(ctx.prevDrawer);
+      }
       toast({
         title: "Failed to update card",
         description: err.message,
@@ -375,18 +1170,70 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 3000,
       });
     },
+    onSettled: (_data, _err, vars) => {
+      pendingTermIdsRef.current.delete(vars.termId);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      void invalidateAfterMutation();
+    },
   });
 
   const singleDeleteMutation = api.anki.deleteCard.useMutation({
-    onSuccess: async (_res, vars) => {
+    onMutate: async (vars) => {
       setSingleDeleteCard(null);
       if (drawerCard?.id === vars.termId) {
         setDrawerCard(null);
       }
-      await refreshAfterMutation();
+      setSelectedMap((prev) => {
+        if (!prev.has(vars.termId)) return prev;
+        const next = new Map(prev);
+        next.delete(vars.termId);
+        return next;
+      });
+
+      await Promise.all([
+        utils.anki.browseCards.cancel(headInput),
+        utils.anki.browseCards.cancel(tailInput),
+      ]);
+      const prevHead = utils.anki.browseCards.getData(headInput);
+      const prevTail = utils.anki.browseCards.getData(tailInput);
+
+      patchBrowseCaches((prev) => {
+        let removed = false;
+        const nextStateCounts = { ...prev.stateCounts };
+        const nextItems = prev.items.filter((item) => {
+          if (item.id !== vars.termId) return true;
+          removed = true;
+          nextStateCounts.all = Math.max(0, nextStateCounts.all - 1);
+          nextStateCounts[item.state] = Math.max(
+            0,
+            nextStateCounts[item.state] - 1,
+          );
+          return false;
+        });
+        const dec = removed ? 1 : 0;
+        const nextTotalCount = Math.max(0, prev.totalCount - dec);
+        return {
+          ...prev,
+          items: nextItems,
+          totalCount: nextTotalCount,
+          totalSubtreeCards: Math.max(0, prev.totalSubtreeCards - dec),
+          totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+          stateCounts: nextStateCounts,
+        };
+      });
+
+      return { prevHead, prevTail };
+    },
+    onSuccess: () => {
       toast({ title: "Card deleted", status: "info", duration: 1800 });
     },
-    onError: (err) => {
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevHead !== undefined) {
+        utils.anki.browseCards.setData(headInput, ctx.prevHead);
+      }
+      if (ctx?.prevTail !== undefined) {
+        utils.anki.browseCards.setData(tailInput, ctx.prevTail);
+      }
       toast({
         title: "Failed to delete card",
         description: err.message,
@@ -394,29 +1241,33 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         duration: 3000,
       });
     },
+    onSettled: (_data, _err, vars) => {
+      pendingTermIdsRef.current.delete(vars.termId);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      void invalidateAfterMutation();
+    },
   });
 
   const allPageSelected =
-    loadedItems.length > 0 &&
-    loadedItems.every((item) => selectedMap.has(item.id));
+    pageItems.length > 0 && pageItems.every((item) => selectedMap.has(item.id));
   const somePageSelected =
-    loadedItems.some((item) => selectedMap.has(item.id)) && !allPageSelected;
+    pageItems.some((item) => selectedMap.has(item.id)) && !allPageSelected;
 
-  const toggleSelectAllOnPage = () => {
+  const toggleSelectAllOnPage = useCallback(() => {
     setSelectedMap((prev) => {
       const next = new Map(prev);
       if (allPageSelected) {
-        loadedItems.forEach((item) => next.delete(item.id));
+        pageItems.forEach((item) => next.delete(item.id));
       } else {
-        loadedItems.forEach((item) =>
+        pageItems.forEach((item) =>
           next.set(item.id, { termId: item.id, studySetId: item.studySetId }),
         );
       }
       return next;
     });
-  };
+  }, [allPageSelected, pageItems]);
 
-  const toggleRowSelect = (item: AnkiBrowserItem) => {
+  const toggleRowSelect = useCallback((item: AnkiBrowserItem) => {
     setSelectedMap((prev) => {
       const next = new Map(prev);
       if (next.has(item.id)) {
@@ -426,701 +1277,597 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       }
       return next;
     });
-  };
+  }, []);
 
-  const openEditorForItem = (item: AnkiBrowserItem) => {
-    onEditCard({
-      termId: item.id,
-      studySetId: item.studySetId,
-      word: item.word,
-      definition: item.definition,
-      wordRichText: item.wordRichText,
-      assetUrl: item.assetUrl,
-    });
-  };
+  const openEditorForItem = useCallback(
+    (item: AnkiBrowserItem) => {
+      onEditCard({
+        termId: item.id,
+        studySetId: item.studySetId,
+        word: item.word,
+        definition: item.definition,
+        wordRichText: item.wordRichText,
+        assetUrl: item.assetUrl,
+      });
+    },
+    [onEditCard],
+  );
 
-  const selectedArray = Array.from(selectedMap.values());
+  const handleToggleSuspend = useCallback(
+    (item: AnkiBrowserItem) => {
+      if (pendingTermIdsRef.current.has(item.id)) return;
+      pendingTermIdsRef.current.add(item.id);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      singleSuspendMutation.mutate({
+        studySetId: item.studySetId,
+        termId: item.id,
+        suspended: item.state !== "suspended",
+      });
+    },
+    [singleSuspendMutation],
+  );
+
+  const handleOpenDeleteConfirm = useCallback((item: AnkiBrowserItem) => {
+    if (pendingTermIdsRef.current.has(item.id)) return;
+    setSingleDeleteCard(item);
+  }, []);
+
+  const selectedArray = useMemo(
+    () => Array.from(selectedMap.values()),
+    [selectedMap],
+  );
+
+  const runBulkAction = useCallback(
+    (
+      action: "suspend" | "unsuspend" | "delete" | "move",
+      targetStudySetId?: string,
+    ) => {
+      if (
+        bulkInFlightRef.current ||
+        bulkMutation.isLoading ||
+        selectedArray.length === 0
+      ) {
+        return;
+      }
+      bulkInFlightRef.current = true;
+      bulkMutation.mutate({
+        rootStudySetId,
+        cards: selectedArray,
+        action,
+        ...(targetStudySetId ? { targetStudySetId } : {}),
+      });
+    },
+    [bulkMutation, rootStudySetId, selectedArray],
+  );
+
+  const drawerContent = useMemo(() => {
+    if (!drawerCard) return null;
+    const safeFront = sanitizeAnkiHtml(drawerCard.word).html;
+    const safeBack = sanitizeAnkiHtml(drawerCard.definition).html;
+    const frontAudios = extractAnkiAudioSources(safeFront);
+    const backAudios = extractAnkiAudioSources(safeBack);
+    return { safeFront, safeBack, frontAudios, backAudios };
+  }, [drawerCard]);
+
+  const { start: showingStart, end: showingEnd } = getAnkiBrowserShowingRange(
+    currentPage,
+    pageItems.length,
+    totalCount,
+    ANKI_BROWSER_PAGE_SIZE,
+  );
+
+  const isInitialListLoading =
+    isExpanded &&
+    ((headQuery.isLoading && !headQuery.data) || isStaleFilterTransition);
 
   return (
-    <Stack spacing={4} pt={2}>
-      {/* Header + View Switcher */}
-      <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
-        <HStack spacing={2.5} flexWrap="wrap">
-          <Heading size="md" fontFamily={outfit.style.fontFamily}>
-            Cards in This Deck ({totalSubtreeCards.toLocaleString()})
-          </Heading>
-          {subdecks.length > 0 && (
-            <Badge colorScheme="purple" variant="subtle" rounded="md">
-              Includes {subdecks.length} subdeck{subdecks.length > 1 ? "s" : ""}
-            </Badge>
-          )}
-        </HStack>
-
-        <ButtonGroup size="sm" isAttached variant="outline">
-          <Button
-            leftIcon={<IconTable size={15} />}
-            colorScheme={viewMode === "table" ? "purple" : "gray"}
-            variant={viewMode === "table" ? "solid" : "outline"}
-            onClick={() => setViewMode("table")}
-          >
-            Table
-          </Button>
-          <Button
-            leftIcon={<IconLayoutList size={15} />}
-            colorScheme={viewMode === "cards" ? "purple" : "gray"}
-            variant={viewMode === "cards" ? "solid" : "outline"}
-            onClick={() => setViewMode("cards")}
-          >
-            Cards
-          </Button>
-        </ButtonGroup>
-      </HStack>
-
-      {/* Filter Toolbar */}
-      <HStack spacing={2.5} wrap="wrap">
-        <InputGroup maxW={{ base: "full", md: "320px" }} size="sm" flex="1">
-          <InputLeftElement pointerEvents="none">
-            <Icon as={IconSearch} color="gray.400" />
-          </InputLeftElement>
-          <Input
-            placeholder="Search cards (accent-insensitive)..."
-            rounded="lg"
-            fontSize="sm"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-        </InputGroup>
-
-        {subdeckOptions.length > 1 && (
-          <Select
-            size="sm"
-            rounded="lg"
-            maxW={{ base: "full", sm: "210px" }}
-            value={subdeckId}
-            onChange={(e) => setSubdeckId(e.target.value)}
-          >
-            <option value="all">
-              All decks ({totalSubtreeCards.toLocaleString()})
-            </option>
-            {subdeckOptions.map((opt, idx) => (
-              <option key={opt.id} value={opt.id}>
-                {idx === 0 ? `${opt.shortName} (Direct)` : opt.shortName} (
-                {opt.totalCards})
-              </option>
-            ))}
-          </Select>
-        )}
-
-        <Select
-          size="sm"
-          rounded="lg"
-          maxW={{ base: "full", sm: "180px" }}
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as SortByOption)}
-        >
-          <option value="order">Sort: Deck order</option>
-          <option value="due_asc">Sort: Due earliest</option>
-          <option value="due_desc">Sort: Due latest</option>
-          <option value="alpha_asc">Sort: A → Z</option>
-          <option value="alpha_desc">Sort: Z → A</option>
-          <option value="lapses_desc">Sort: Most lapses</option>
-        </Select>
-      </HStack>
-
-      {/* State Filter Pills */}
-      <Wrap spacing={1.5}>
-        {(
-          [
-            { id: "all", label: "All", dotColor: undefined },
-            { id: "new", label: "New", dotColor: STATE_META.new.dotColor },
-            {
-              id: "learning",
-              label: "Learning",
-              dotColor: STATE_META.learning.dotColor,
-            },
-            {
-              id: "young",
-              label: "Young",
-              dotColor: STATE_META.young.dotColor,
-            },
-            {
-              id: "mature",
-              label: "Mature",
-              dotColor: STATE_META.mature.dotColor,
-            },
-            {
-              id: "suspended",
-              label: "Suspended",
-              dotColor: STATE_META.suspended.dotColor,
-            },
-          ] as const
-        ).map((pill) => {
-          const active = stateFilter === pill.id;
-          return (
-            <WrapItem key={pill.id}>
-              <Button
-                size="xs"
-                rounded="full"
-                variant={active ? "solid" : "outline"}
-                colorScheme={active ? "purple" : "gray"}
-                onClick={() => setStateFilter(pill.id)}
-              >
-                <HStack spacing={1.5}>
-                  {pill.dotColor && (
-                    <Box
-                      w="7px"
-                      h="7px"
-                      rounded="full"
-                      bg={pill.dotColor}
-                      flexShrink={0}
-                    />
-                  )}
-                  <Text>
-                    {pill.label} ({stateCounts[pill.id].toLocaleString()})
-                  </Text>
-                </HStack>
-              </Button>
-            </WrapItem>
-          );
-        })}
-      </Wrap>
-
-      {/* Bulk Action Bar */}
-      {isOwner && selectedArray.length > 0 && (
-        <HStack
-          bg={bulkBarBg}
-          borderWidth="1px"
-          borderColor="purple.300"
-          rounded="xl"
-          px={3.5}
-          py={2}
-          justify="space-between"
-          wrap="wrap"
-          gap={2}
-        >
-          <Text fontSize="xs" fontWeight={700}>
-            {selectedArray.length} card{selectedArray.length > 1 ? "s" : ""}{" "}
-            selected
-          </Text>
-          <HStack spacing={1.5} wrap="wrap">
-            <Button
-              size="xs"
-              leftIcon={<IconPlayerPause size={13} />}
-              isLoading={bulkMutation.isLoading}
-              onClick={() =>
-                bulkMutation.mutate({
-                  rootStudySetId,
-                  cards: selectedArray,
-                  action: "suspend",
-                })
-              }
-            >
-              Suspend
-            </Button>
-            <Button
-              size="xs"
-              leftIcon={<IconPlayerPlay size={13} />}
-              isLoading={bulkMutation.isLoading}
-              onClick={() =>
-                bulkMutation.mutate({
-                  rootStudySetId,
-                  cards: selectedArray,
-                  action: "unsuspend",
-                })
-              }
-            >
-              Unsuspend
-            </Button>
-            {subdeckOptions.length > 1 && (
-              <Menu isLazy>
-                <MenuButton
-                  as={Button}
-                  size="xs"
-                  leftIcon={<IconFolderSymlink size={13} />}
-                  rightIcon={<IconChevronDown size={13} />}
-                  isLoading={bulkMutation.isLoading}
-                >
-                  Move to
-                </MenuButton>
-                <MenuList fontSize="xs" zIndex={30}>
-                  {subdeckOptions.map((opt) => (
-                    <MenuItem
-                      key={opt.id}
-                      onClick={() =>
-                        bulkMutation.mutate({
-                          rootStudySetId,
-                          cards: selectedArray,
-                          action: "move",
-                          targetStudySetId: opt.id,
-                        })
-                      }
-                    >
-                      {opt.shortName}
-                    </MenuItem>
-                  ))}
-                </MenuList>
-              </Menu>
+    <Stack ref={browserTopRef} spacing={4} pt={2}>
+      {/* Collapsed/Expanded Header */}
+      <Card
+        bg={cardBg}
+        borderWidth="1px"
+        borderColor={borderColor}
+        rounded="xl"
+        px={4}
+        py={3}
+      >
+        <HStack justify="space-between" align="center" wrap="wrap" gap={3}>
+          <HStack spacing={2.5} flexWrap="wrap">
+            <Heading size="md" fontFamily={outfit.style.fontFamily}>
+              Cards in This Deck (
+              {isQueueLoading &&
+              !headQuery.data &&
+              totalCardsCount === undefined ? (
+                <Spinner size="xs" mx={1} />
+              ) : (
+                totalSubtreeCards.toLocaleString()
+              )}
+              )
+            </Heading>
+            {effectiveSubdecksCount > 0 && (
+              <Badge colorScheme="purple" variant="subtle" rounded="md">
+                Includes {effectiveSubdecksCount} subdeck
+                {effectiveSubdecksCount > 1 ? "s" : ""}
+              </Badge>
             )}
+          </HStack>
+
+          <HStack spacing={2} flexWrap="wrap">
+            {isExpanded && (
+              <ButtonGroup size="sm" isAttached variant="outline">
+                <Button
+                  leftIcon={<IconTable size={15} />}
+                  colorScheme={viewMode === "table" ? "purple" : "gray"}
+                  variant={viewMode === "table" ? "solid" : "outline"}
+                  onClick={() => setViewMode("table")}
+                >
+                  Table
+                </Button>
+                <Button
+                  leftIcon={<IconLayoutList size={15} />}
+                  colorScheme={viewMode === "cards" ? "purple" : "gray"}
+                  variant={viewMode === "cards" ? "solid" : "outline"}
+                  onClick={() => setViewMode("cards")}
+                >
+                  Cards
+                </Button>
+              </ButtonGroup>
+            )}
+
             <Button
-              size="xs"
-              colorScheme="red"
-              variant="outline"
-              leftIcon={<IconTrash size={13} />}
-              isLoading={bulkMutation.isLoading}
-              onClick={() => setConfirmBulkDelete(true)}
+              size="sm"
+              variant={isExpanded ? "outline" : "solid"}
+              colorScheme="purple"
+              aria-expanded={isExpanded}
+              rightIcon={
+                isExpanded ? (
+                  <IconChevronDown size={15} />
+                ) : (
+                  <IconChevronRight size={15} />
+                )
+              }
+              onClick={() => setIsExpanded((prev) => !prev)}
             >
-              Delete
+              {isExpanded ? "Hide cards" : "Browse cards"}
             </Button>
-            <IconButton
-              aria-label="Clear selection"
-              icon={<IconX size={13} />}
-              size="xs"
-              variant="ghost"
-              onClick={() => setSelectedMap(new Map())}
-            />
           </HStack>
         </HStack>
-      )}
+      </Card>
 
-      {/* Loading Skeleton */}
-      {browseQuery.isLoading && loadedItems.length === 0 && (
-        <Stack spacing={2}>
-          <Skeleton h="38px" rounded="lg" />
-          <Skeleton h="38px" rounded="lg" />
-          <Skeleton h="38px" rounded="lg" />
-          <Skeleton h="38px" rounded="lg" />
-        </Stack>
-      )}
+      {isExpanded && (
+        <>
+          {/* Filter Toolbar */}
+          <HStack spacing={2.5} wrap="wrap">
+            <InputGroup maxW={{ base: "full", md: "320px" }} size="sm" flex="1">
+              <InputLeftElement pointerEvents="none">
+                <Icon as={IconSearch} color="gray.400" />
+              </InputLeftElement>
+              <Input
+                placeholder="Search cards (accent-insensitive)..."
+                rounded="lg"
+                fontSize="sm"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </InputGroup>
 
-      {/* Empty State */}
-      {!browseQuery.isLoading && loadedItems.length === 0 && (
-        <Card
-          bg={cardBg}
-          borderWidth="2px"
-          borderStyle="dashed"
-          borderColor={borderColor}
-          rounded="2xl"
-          p={8}
-          textAlign="center"
-        >
-          <Stack spacing={3} align="center">
-            <Text fontWeight={700}>
-              {debouncedSearch || stateFilter !== "all" || subdeckId !== "all"
-                ? "No matching cards found"
-                : "No cards in this deck yet"}
-            </Text>
-            {isOwner &&
-              !debouncedSearch &&
-              stateFilter === "all" &&
-              subdeckId === "all" &&
-              onAddCard && (
-                <Button
-                  size="sm"
-                  colorScheme="blue"
-                  leftIcon={<IconPlus size={15} />}
-                  onClick={onAddCard}
-                >
-                  Add First Card
-                </Button>
-              )}
-          </Stack>
-        </Card>
-      )}
+            {subdeckOptions.length > 1 && (
+              <Select
+                size="sm"
+                rounded="lg"
+                maxW={{ base: "full", sm: "210px" }}
+                value={subdeckId}
+                onChange={(e) => setSubdeckId(e.target.value)}
+              >
+                <option value="all">
+                  All decks ({totalSubtreeCards.toLocaleString()})
+                </option>
+                {subdeckOptions.map((opt, idx) => (
+                  <option key={opt.id} value={opt.id}>
+                    {idx === 0 ? `${opt.shortName} (Direct)` : opt.shortName} (
+                    {opt.totalCards})
+                  </option>
+                ))}
+              </Select>
+            )}
 
-      {/* Table View (Default) */}
-      {loadedItems.length > 0 && viewMode === "table" && (
-        <Box
-          bg={cardBg}
-          borderWidth="1px"
-          borderColor={borderColor}
-          rounded="xl"
-          overflowX="auto"
-        >
-          <Table size="sm" variant="simple">
-            <Thead bg={headerBg}>
-              <Tr>
-                {isOwner && (
-                  <Th w="36px" px={3}>
-                    <Checkbox
-                      isChecked={allPageSelected}
-                      isIndeterminate={somePageSelected}
-                      onChange={toggleSelectAllOnPage}
-                    />
-                  </Th>
-                )}
-                <Th>Card / Front</Th>
-                <Th>Deck</Th>
-                <Th>State</Th>
-                <Th>Due</Th>
-                <Th isNumeric display={{ base: "none", md: "table-cell" }}>
-                  Lapses / Ease
-                </Th>
-                {isOwner && <Th w="92px" textAlign="right">Actions</Th>}
-              </Tr>
-            </Thead>
-            <Tbody>
-              {loadedItems.map((item) => {
-                const meta = STATE_META[item.state];
-                const isSelected = selectedMap.has(item.id);
-                return (
-                  <Tr
-                    key={item.id}
-                    _hover={{ bg: rowHoverBg }}
-                    cursor="pointer"
-                    onClick={() => setDrawerCard(item)}
+            <Select
+              size="sm"
+              rounded="lg"
+              maxW={{ base: "full", sm: "180px" }}
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as SortByOption)}
+            >
+              <option value="order">Sort: Deck order</option>
+              <option value="due_asc">Sort: Due earliest</option>
+              <option value="due_desc">Sort: Due latest</option>
+              <option value="alpha_asc">Sort: A → Z</option>
+              <option value="alpha_desc">Sort: Z → A</option>
+              <option value="lapses_desc">Sort: Most lapses</option>
+            </Select>
+          </HStack>
+
+          {/* State Filter Pills */}
+          <Wrap spacing={1.5}>
+            {(
+              [
+                { id: "all", label: "All", dotColor: undefined },
+                { id: "new", label: "New", dotColor: STATE_META.new.dotColor },
+                {
+                  id: "learning",
+                  label: "Learning",
+                  dotColor: STATE_META.learning.dotColor,
+                },
+                {
+                  id: "young",
+                  label: "Young",
+                  dotColor: STATE_META.young.dotColor,
+                },
+                {
+                  id: "mature",
+                  label: "Mature",
+                  dotColor: STATE_META.mature.dotColor,
+                },
+                {
+                  id: "suspended",
+                  label: "Suspended",
+                  dotColor: STATE_META.suspended.dotColor,
+                },
+              ] as const
+            ).map((pill) => {
+              const active = stateFilter === pill.id;
+              return (
+                <WrapItem key={pill.id}>
+                  <Button
+                    size="xs"
+                    rounded="full"
+                    variant={active ? "solid" : "outline"}
+                    colorScheme={active ? "purple" : "gray"}
+                    onClick={() => setStateFilter(pill.id)}
                   >
-                    {isOwner && (
-                      <Td
-                        px={3}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                        }}
-                      >
-                        <Checkbox
-                          isChecked={isSelected}
-                          onChange={() => toggleRowSelect(item)}
-                        />
-                      </Td>
-                    )}
-                    <Td maxW={{ base: "200px", md: "360px" }}>
-                      <Text fontWeight={600} fontSize="sm" noOfLines={1}>
-                        <HighlightText
-                          text={item.frontPreview}
-                          query={debouncedSearch}
-                        />
-                      </Text>
-                      {item.backPreview && (
-                        <Text fontSize="xs" color={secondaryColor} noOfLines={1}>
-                          <HighlightText
-                            text={item.backPreview}
-                            query={debouncedSearch}
-                          />
-                        </Text>
-                      )}
-                    </Td>
-                    <Td>
-                      <Badge
-                        colorScheme="purple"
-                        variant="subtle"
-                        fontSize="2xs"
-                        rounded="md"
-                        maxW="120px"
-                        noOfLines={1}
-                      >
-                        {item.deckShortName}
-                      </Badge>
-                    </Td>
-                    <Td whiteSpace="nowrap">
-                      <HStack spacing={1.5}>
+                    <HStack spacing={1.5}>
+                      {pill.dotColor && (
                         <Box
-                          w="8px"
-                          h="8px"
+                          w="7px"
+                          h="7px"
                           rounded="full"
-                          bg={meta.dotColor}
+                          bg={pill.dotColor}
                           flexShrink={0}
                         />
-                        <Text fontSize="xs" fontWeight={600}>
-                          {meta.label}
-                        </Text>
-                      </HStack>
-                    </Td>
-                    <Td whiteSpace="nowrap" fontSize="xs" color={secondaryColor}>
-                      {formatDueCell(item)}
-                    </Td>
-                    <Td
-                      isNumeric
-                      display={{ base: "none", md: "table-cell" }}
-                      fontSize="xs"
-                      color={secondaryColor}
-                      whiteSpace="nowrap"
-                    >
-                      {item.lapses} · {Math.round(item.easeFactor / 10)}%
-                    </Td>
-                    {isOwner && (
-                      <Td
-                        textAlign="right"
-                        whiteSpace="nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <HStack spacing={0.5} justify="flex-end">
-                          <Tooltip label="Edit card">
-                            <IconButton
-                              aria-label="Edit card"
-                              icon={<IconEdit size={14} />}
-                              size="xs"
-                              variant="ghost"
-                              colorScheme="blue"
-                              onClick={() => openEditorForItem(item)}
-                            />
-                          </Tooltip>
-                          <Tooltip
-                            label={
-                              item.state === "suspended"
-                                ? "Unsuspend"
-                                : "Suspend"
-                            }
-                          >
-                            <IconButton
-                              aria-label={
-                                item.state === "suspended"
-                                  ? "Unsuspend card"
-                                  : "Suspend card"
-                              }
-                              icon={
-                                item.state === "suspended" ? (
-                                  <IconPlayerPlay size={14} />
-                                ) : (
-                                  <IconPlayerPause size={14} />
-                                )
-                              }
-                              size="xs"
-                              variant="ghost"
-                              colorScheme={
-                                item.state === "suspended" ? "orange" : "gray"
-                              }
-                              onClick={() =>
-                                singleSuspendMutation.mutate({
-                                  studySetId: item.studySetId,
-                                  termId: item.id,
-                                  suspended: item.state !== "suspended",
-                                })
-                              }
-                            />
-                          </Tooltip>
-                          <Tooltip label="Delete card">
-                            <IconButton
-                              aria-label="Delete card"
-                              icon={<IconTrash size={14} />}
-                              size="xs"
-                              variant="ghost"
-                              colorScheme="red"
-                              onClick={() => setSingleDeleteCard(item)}
-                            />
-                          </Tooltip>
-                        </HStack>
-                      </Td>
-                    )}
-                  </Tr>
-                );
-              })}
-            </Tbody>
-          </Table>
-        </Box>
-      )}
-
-      {/* Card List View */}
-      {loadedItems.length > 0 && viewMode === "cards" && (
-        <Stack spacing={3}>
-          {loadedItems.map((item, index) => {
-            const meta = STATE_META[item.state];
-            const safeFront = sanitizeAnkiHtml(item.word).html;
-            const safeBack = sanitizeAnkiHtml(item.definition).html;
-            const frontAudios = extractAnkiAudioSources(safeFront);
-            const backAudios = extractAnkiAudioSources(safeBack);
-            const isSelected = selectedMap.has(item.id);
-
-            return (
-              <Card
-                key={item.id}
-                bg={cardBg}
-                borderWidth="1px"
-                borderColor={isSelected ? "purple.400" : borderColor}
-                rounded="xl"
-                p={{ base: 3.5, md: 4 }}
-                sx={{
-                  overflowWrap: "anywhere",
-                  ".anki-cloze": {
-                    bg: "orange.100",
-                    color: "orange.800",
-                    _dark: { bg: "orange.900", color: "orange.200" },
-                    fontWeight: "bold",
-                    px: 1,
-                    rounded: "sm",
-                  },
-                  ".anki-img, img": {
-                    maxH: "140px",
-                    objectFit: "contain",
-                    my: 1,
-                    rounded: "md",
-                  },
-                }}
-              >
-                <Stack spacing={3}>
-                  <HStack justify="space-between" align="center" wrap="wrap" gap={2}>
-                    <HStack spacing={2} wrap="wrap">
-                      {isOwner && (
-                        <Checkbox
-                          isChecked={isSelected}
-                          onChange={() => toggleRowSelect(item)}
-                        />
                       )}
-                      <Badge colorScheme="purple" rounded="md" fontSize="2xs">
-                        #{index + 1}
-                      </Badge>
-                      <Badge variant="subtle" colorScheme="gray" fontSize="2xs">
-                        {item.deckShortName}
-                      </Badge>
-                      <Badge
-                        variant="subtle"
-                        colorScheme={meta.colorScheme}
-                        fontSize="2xs"
-                      >
-                        {meta.label}
-                      </Badge>
-                      <Text fontSize="xs" color={secondaryColor}>
-                        {formatDueCell(item)}
+                      <Text>
+                        {pill.label} ({stateCounts[pill.id].toLocaleString()})
                       </Text>
                     </HStack>
+                  </Button>
+                </WrapItem>
+              );
+            })}
+          </Wrap>
 
-                    {isOwner && (
-                      <HStack spacing={1}>
-                        <IconButton
-                          aria-label="Edit card"
-                          icon={<IconEdit size={15} />}
-                          size="xs"
-                          variant="ghost"
-                          colorScheme="blue"
-                          onClick={() => openEditorForItem(item)}
-                        />
-                        <IconButton
-                          aria-label={
-                            item.state === "suspended" ? "Unsuspend" : "Suspend"
-                          }
-                          icon={
-                            item.state === "suspended" ? (
-                              <IconPlayerPlay size={15} />
-                            ) : (
-                              <IconPlayerPause size={15} />
-                            )
-                          }
-                          size="xs"
-                          variant="ghost"
-                          onClick={() =>
-                            singleSuspendMutation.mutate({
-                              studySetId: item.studySetId,
-                              termId: item.id,
-                              suspended: item.state !== "suspended",
-                            })
-                          }
-                        />
-                        <IconButton
-                          aria-label="Delete card"
-                          icon={<IconTrash size={15} />}
-                          size="xs"
-                          variant="ghost"
-                          colorScheme="red"
-                          onClick={() => setSingleDeleteCard(item)}
-                        />
-                      </HStack>
-                    )}
-                  </HStack>
-
-                  <HStack
-                    justify="space-between"
-                    align="flex-start"
-                    spacing={4}
-                    wrap={{ base: "wrap", md: "nowrap" }}
-                  >
-                    <Box flex="1" minW={{ base: "100%", md: "45%" }}>
-                      <Text
-                        fontSize="xs"
-                        fontWeight="bold"
-                        color="purple.500"
-                        mb={1}
-                      >
-                        Front
-                      </Text>
-                      <Box
-                        fontSize="md"
-                        fontWeight={500}
-                        dangerouslySetInnerHTML={{ __html: safeFront }}
-                      />
-                      {frontAudios.length > 0 && (
-                        <Wrap spacing={1.5} mt={2}>
-                          {frontAudios.map((src, aIdx) => (
-                            <WrapItem key={`b-f-${item.id}-${aIdx}`}>
-                              <AnkiAudioPlayer
-                                src={src}
-                                label={
-                                  frontAudios.length > 1
-                                    ? `Audio ${aIdx + 1}`
-                                    : "Audio"
-                                }
-                                compact
-                              />
-                            </WrapItem>
-                          ))}
-                        </Wrap>
-                      )}
-                    </Box>
-
-                    <Box flex="1" minW={{ base: "100%", md: "45%" }}>
-                      <Text
-                        fontSize="xs"
-                        fontWeight="bold"
-                        color="blue.500"
-                        mb={1}
-                      >
-                        Back (Answer / Definition)
-                      </Text>
-                      <Box
-                        fontSize="sm"
-                        color={secondaryColor}
-                        dangerouslySetInnerHTML={{ __html: safeBack }}
-                      />
-                      {backAudios.length > 0 && (
-                        <Wrap spacing={1.5} mt={2}>
-                          {backAudios.map((src, aIdx) => (
-                            <WrapItem key={`b-b-${item.id}-${aIdx}`}>
-                              <AnkiAudioPlayer
-                                src={src}
-                                label={
-                                  backAudios.length > 1
-                                    ? `Audio ${aIdx + 1}`
-                                    : "Audio"
-                                }
-                                compact
-                              />
-                            </WrapItem>
-                          ))}
-                        </Wrap>
-                      )}
-                    </Box>
-                  </HStack>
-                </Stack>
-              </Card>
-            );
-          })}
-        </Stack>
-      )}
-
-      {/* Infinite Scroll Footer */}
-      {totalCount > 0 && (
-        <Stack spacing={2} pt={1} align="center">
-          <Box ref={loadMoreRef} h="1px" w="full" />
-          <HStack justify="space-between" w="full" wrap="wrap" gap={2}>
-            <Text fontSize="xs" color={secondaryColor}>
-              Showing {loadedItems.length.toLocaleString()} of{" "}
-              {totalCount.toLocaleString()} card{totalCount > 1 ? "s" : ""}
-            </Text>
-            {browseQuery.isFetching && page > 1 ? (
-              <HStack spacing={2} color={secondaryColor} fontSize="xs">
-                <Spinner size="xs" />
-                <Text>Loading next {PAGE_SIZE} cards...</Text>
-              </HStack>
-            ) : (
-              page < totalPages && (
+          {/* Bulk Action Bar */}
+          {isOwner && selectedArray.length > 0 && (
+            <HStack
+              bg={bulkBarBg}
+              borderWidth="1px"
+              borderColor="purple.300"
+              rounded="xl"
+              px={3.5}
+              py={2}
+              justify="space-between"
+              wrap="wrap"
+              gap={2}
+            >
+              <Text fontSize="xs" fontWeight={700}>
+                {selectedArray.length} card
+                {selectedArray.length > 1 ? "s" : ""} selected
+              </Text>
+              <HStack spacing={1.5} wrap="wrap">
                 <Button
                   size="xs"
-                  variant="outline"
-                  onClick={() => setPage((p) => p + 1)}
+                  leftIcon={<IconPlayerPause size={13} />}
+                  isLoading={bulkMutation.isLoading}
+                  isDisabled={bulkMutation.isLoading}
+                  onClick={() => runBulkAction("suspend")}
                 >
-                  Load {Math.min(PAGE_SIZE, totalCount - loadedItems.length)} more
+                  Suspend
                 </Button>
-              )
-            )}
-          </HStack>
-        </Stack>
+                <Button
+                  size="xs"
+                  leftIcon={<IconPlayerPlay size={13} />}
+                  isLoading={bulkMutation.isLoading}
+                  isDisabled={bulkMutation.isLoading}
+                  onClick={() => runBulkAction("unsuspend")}
+                >
+                  Unsuspend
+                </Button>
+                {subdeckOptions.length > 1 && (
+                  <Menu isLazy>
+                    <MenuButton
+                      as={Button}
+                      size="xs"
+                      leftIcon={<IconFolderSymlink size={13} />}
+                      rightIcon={<IconChevronDown size={13} />}
+                      isLoading={bulkMutation.isLoading}
+                      isDisabled={bulkMutation.isLoading}
+                    >
+                      Move to
+                    </MenuButton>
+                    <MenuList fontSize="xs" zIndex={30}>
+                      {subdeckOptions.map((opt) => (
+                        <MenuItem
+                          key={opt.id}
+                          isDisabled={bulkMutation.isLoading}
+                          onClick={() => runBulkAction("move", opt.id)}
+                        >
+                          {opt.shortName}
+                        </MenuItem>
+                      ))}
+                    </MenuList>
+                  </Menu>
+                )}
+                <Button
+                  size="xs"
+                  colorScheme="red"
+                  variant="outline"
+                  leftIcon={<IconTrash size={13} />}
+                  isLoading={bulkMutation.isLoading}
+                  isDisabled={bulkMutation.isLoading}
+                  onClick={() => {
+                    if (!bulkMutation.isLoading) {
+                      setConfirmBulkDelete(true);
+                    }
+                  }}
+                >
+                  Delete
+                </Button>
+                <IconButton
+                  aria-label="Clear selection"
+                  icon={<IconX size={13} />}
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setSelectedMap(new Map())}
+                />
+              </HStack>
+            </HStack>
+          )}
+
+          {/* Loading Skeleton */}
+          {isInitialListLoading && pageItems.length === 0 && (
+            <Stack spacing={2}>
+              <Skeleton h="38px" rounded="lg" />
+              <Skeleton h="38px" rounded="lg" />
+              <Skeleton h="38px" rounded="lg" />
+              <Skeleton h="38px" rounded="lg" />
+              <Skeleton h="38px" rounded="lg" />
+            </Stack>
+          )}
+
+          {/* Error State */}
+          {headQuery.isError && !isInitialListLoading && pageItems.length === 0 && (
+            <Card
+              bg={cardBg}
+              borderWidth="1px"
+              borderColor="red.300"
+              rounded="xl"
+              p={6}
+              textAlign="center"
+            >
+              <Stack spacing={3} align="center">
+                <Text fontSize="sm" color="red.500" fontWeight={600}>
+                  {headQuery.error?.message || "Failed to load cards."}
+                </Text>
+                <Button
+                  size="xs"
+                  colorScheme="red"
+                  variant="outline"
+                  onClick={() => void headQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </Stack>
+            </Card>
+          )}
+
+          {/* Empty State */}
+          {!isInitialListLoading && !headQuery.isError && pageItems.length === 0 && (
+            <Card
+              bg={cardBg}
+              borderWidth="2px"
+              borderStyle="dashed"
+              borderColor={borderColor}
+              rounded="2xl"
+              p={8}
+              textAlign="center"
+            >
+              <Stack spacing={3} align="center">
+                <Text fontWeight={700}>
+                  {debouncedSearch ||
+                  stateFilter !== "all" ||
+                  subdeckId !== "all"
+                    ? "No matching cards found"
+                    : "No cards in this deck yet"}
+                </Text>
+                {isOwner &&
+                  !debouncedSearch &&
+                  stateFilter === "all" &&
+                  subdeckId === "all" &&
+                  onAddCard && (
+                    <Button
+                      size="sm"
+                      colorScheme="blue"
+                      leftIcon={<IconPlus size={15} />}
+                      onClick={onAddCard}
+                    >
+                      Add First Card
+                    </Button>
+                  )}
+              </Stack>
+            </Card>
+          )}
+
+          {/* Table View (Default) */}
+          {pageItems.length > 0 && viewMode === "table" && (
+            <Box
+              bg={cardBg}
+              borderWidth="1px"
+              borderColor={borderColor}
+              rounded="xl"
+              overflowX="auto"
+              opacity={headQuery.isPreviousData ? 0.65 : 1}
+              transition="opacity 0.15s ease"
+            >
+              <Table size="sm" variant="simple">
+                <Thead bg={headerBg}>
+                  <Tr>
+                    {isOwner && (
+                      <Th w="36px" px={3}>
+                        <Checkbox
+                          isChecked={allPageSelected}
+                          isIndeterminate={somePageSelected}
+                          onChange={toggleSelectAllOnPage}
+                        />
+                      </Th>
+                    )}
+                    <Th>Card / Front</Th>
+                    <Th>Deck</Th>
+                    <Th>State</Th>
+                    <Th>Due</Th>
+                    <Th isNumeric display={{ base: "none", md: "table-cell" }}>
+                      Lapses / Ease
+                    </Th>
+                    {isOwner && (
+                      <Th w="92px" textAlign="right">
+                        Actions
+                      </Th>
+                    )}
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {pageItems.map((item) => (
+                    <BrowserTableRow
+                      key={item.id}
+                      item={item}
+                      isOwner={isOwner}
+                      isSelected={selectedMap.has(item.id)}
+                      isSuspendPending={pendingTermIds.has(item.id)}
+                      debouncedSearch={debouncedSearch}
+                      rowHoverBg={rowHoverBg}
+                      secondaryColor={secondaryColor}
+                      onToggleSelect={toggleRowSelect}
+                      onOpenDrawer={setDrawerCard}
+                      onEdit={openEditorForItem}
+                      onToggleSuspend={handleToggleSuspend}
+                      onDelete={handleOpenDeleteConfirm}
+                    />
+                  ))}
+                </Tbody>
+              </Table>
+            </Box>
+          )}
+
+          {/* Card List View */}
+          {pageItems.length > 0 && viewMode === "cards" && (
+            <Stack
+              spacing={3}
+              opacity={headQuery.isPreviousData ? 0.65 : 1}
+              transition="opacity 0.15s ease"
+            >
+              {pageItems.map((item, index) => (
+                <BrowserCardItem
+                  key={item.id}
+                  item={item}
+                  globalIndex={getAnkiBrowserGlobalIndex(
+                    currentPage,
+                    index,
+                    ANKI_BROWSER_PAGE_SIZE,
+                  )}
+                  isOwner={isOwner}
+                  isSelected={selectedMap.has(item.id)}
+                  isSuspendPending={pendingTermIds.has(item.id)}
+                  cardBg={cardBg}
+                  borderColor={borderColor}
+                  secondaryColor={secondaryColor}
+                  onToggleSelect={toggleRowSelect}
+                  onEdit={openEditorForItem}
+                  onToggleSuspend={handleToggleSuspend}
+                  onDelete={handleOpenDeleteConfirm}
+                />
+              ))}
+            </Stack>
+          )}
+
+          {/* 5 -> 15 -> Next Page Footer */}
+          {totalCount > 0 && (
+            <Stack spacing={2.5} pt={1}>
+              <Box ref={pageSentinelRef} h="1px" w="full" />
+
+              {tailQuery.isFetching && (
+                <HStack
+                  spacing={2}
+                  color={secondaryColor}
+                  fontSize="xs"
+                  justify="center"
+                >
+                  <Spinner size="xs" />
+                  <Text>Loading remaining {remainingOnPage} cards...</Text>
+                </HStack>
+              )}
+
+              <HStack justify="space-between" w="full" wrap="wrap" gap={2}>
+                <HStack spacing={2.5} wrap="wrap">
+                  <Text fontSize="xs" color={secondaryColor}>
+                    Showing{" "}
+                    {showingStart > 0
+                      ? `${showingStart.toLocaleString()}–${showingEnd.toLocaleString()}`
+                      : "0"}{" "}
+                    of {totalCount.toLocaleString()} card
+                    {totalCount > 1 ? "s" : ""}
+                  </Text>
+                  {!hasLoadedFullPage &&
+                    remainingOnPage > 0 &&
+                    !tailQuery.isFetching && (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        colorScheme="purple"
+                        onClick={() => setHasLoadedFullPage(true)}
+                      >
+                        Show remaining {remainingOnPage} card
+                        {remainingOnPage > 1 ? "s" : ""}
+                      </Button>
+                    )}
+                </HStack>
+
+                <HStack spacing={2}>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    leftIcon={<IconChevronLeft size={14} />}
+                    isDisabled={currentPage <= 1 || headQuery.isFetching}
+                    onClick={() => goToPage(currentPage - 1)}
+                  >
+                    Prev
+                  </Button>
+                  <Text fontSize="xs" fontWeight={600} color={secondaryColor}>
+                    Page {currentPage} of {totalPages}
+                  </Text>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    rightIcon={<IconChevronRight size={14} />}
+                    isDisabled={
+                      currentPage >= totalPages || headQuery.isFetching
+                    }
+                    onClick={() => goToPage(currentPage + 1)}
+                  >
+                    Next
+                  </Button>
+                </HStack>
+              </HStack>
+            </Stack>
+          )}
+        </>
       )}
 
       {/* Card Detail Drawer */}
@@ -1152,7 +1899,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
             </HStack>
           </DrawerHeader>
           <DrawerBody py={5}>
-            {drawerCard && (
+            {drawerCard && drawerContent && (
               <Stack
                 spacing={5}
                 sx={{
@@ -1255,82 +2002,74 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
 
                 <Divider />
 
-                {(() => {
-                  const safeFront = sanitizeAnkiHtml(drawerCard.word).html;
-                  const safeBack = sanitizeAnkiHtml(drawerCard.definition).html;
-                  const frontAudios = extractAnkiAudioSources(safeFront);
-                  const backAudios = extractAnkiAudioSources(safeBack);
-                  return (
-                    <>
-                      <Box>
-                        <Text
-                          fontSize="xs"
-                          fontWeight={700}
-                          color="purple.500"
-                          mb={1.5}
-                        >
-                          Front
-                        </Text>
-                        <Box
-                          fontSize="md"
-                          fontWeight={500}
-                          dangerouslySetInnerHTML={{ __html: safeFront }}
-                        />
-                        {frontAudios.length > 0 && (
-                          <Wrap spacing={1.5} mt={2}>
-                            {frontAudios.map((src, i) => (
-                              <WrapItem key={`drw-f-${i}`}>
-                                <AnkiAudioPlayer
-                                  src={src}
-                                  label={
-                                    frontAudios.length > 1
-                                      ? `Audio ${i + 1}`
-                                      : "Audio"
-                                  }
-                                  compact
-                                />
-                              </WrapItem>
-                            ))}
-                          </Wrap>
-                        )}
-                      </Box>
+                <Box>
+                  <Text
+                    fontSize="xs"
+                    fontWeight={700}
+                    color="purple.500"
+                    mb={1.5}
+                  >
+                    Front
+                  </Text>
+                  <Box
+                    fontSize="md"
+                    fontWeight={500}
+                    dangerouslySetInnerHTML={{
+                      __html: drawerContent.safeFront,
+                    }}
+                  />
+                  {drawerContent.frontAudios.length > 0 && (
+                    <Wrap spacing={1.5} mt={2}>
+                      {drawerContent.frontAudios.map((src, i) => (
+                        <WrapItem key={`drw-f-${i}`}>
+                          <AnkiAudioPlayer
+                            src={src}
+                            label={
+                              drawerContent.frontAudios.length > 1
+                                ? `Audio ${i + 1}`
+                                : "Audio"
+                            }
+                            compact
+                          />
+                        </WrapItem>
+                      ))}
+                    </Wrap>
+                  )}
+                </Box>
 
-                      <Divider />
+                <Divider />
 
-                      <Box>
-                        <Text
-                          fontSize="xs"
-                          fontWeight={700}
-                          color="blue.500"
-                          mb={1.5}
-                        >
-                          Back (Answer / Definition)
-                        </Text>
-                        <Box
-                          fontSize="sm"
-                          dangerouslySetInnerHTML={{ __html: safeBack }}
-                        />
-                        {backAudios.length > 0 && (
-                          <Wrap spacing={1.5} mt={2}>
-                            {backAudios.map((src, i) => (
-                              <WrapItem key={`drw-b-${i}`}>
-                                <AnkiAudioPlayer
-                                  src={src}
-                                  label={
-                                    backAudios.length > 1
-                                      ? `Audio ${i + 1}`
-                                      : "Audio"
-                                  }
-                                  compact
-                                />
-                              </WrapItem>
-                            ))}
-                          </Wrap>
-                        )}
-                      </Box>
-                    </>
-                  );
-                })()}
+                <Box>
+                  <Text
+                    fontSize="xs"
+                    fontWeight={700}
+                    color="blue.500"
+                    mb={1.5}
+                  >
+                    Back (Answer / Definition)
+                  </Text>
+                  <Box
+                    fontSize="sm"
+                    dangerouslySetInnerHTML={{ __html: drawerContent.safeBack }}
+                  />
+                  {drawerContent.backAudios.length > 0 && (
+                    <Wrap spacing={1.5} mt={2}>
+                      {drawerContent.backAudios.map((src, i) => (
+                        <WrapItem key={`drw-b-${i}`}>
+                          <AnkiAudioPlayer
+                            src={src}
+                            label={
+                              drawerContent.backAudios.length > 1
+                                ? `Audio ${i + 1}`
+                                : "Audio"
+                            }
+                            compact
+                          />
+                        </WrapItem>
+                      ))}
+                    </Wrap>
+                  )}
+                </Box>
               </Stack>
             )}
           </DrawerBody>
@@ -1354,14 +2093,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                     <IconPlayerPause size={15} />
                   )
                 }
-                isLoading={singleSuspendMutation.isLoading}
-                onClick={() =>
-                  singleSuspendMutation.mutate({
-                    studySetId: drawerCard.studySetId,
-                    termId: drawerCard.id,
-                    suspended: drawerCard.state !== "suspended",
-                  })
-                }
+                isLoading={pendingTermIds.has(drawerCard.id)}
+                isDisabled={pendingTermIds.has(drawerCard.id)}
+                onClick={() => handleToggleSuspend(drawerCard)}
               >
                 {drawerCard.state === "suspended" ? "Unsuspend" : "Suspend"}
               </Button>
@@ -1370,7 +2104,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                 variant="outline"
                 colorScheme="red"
                 leftIcon={<IconTrash size={15} />}
-                onClick={() => setSingleDeleteCard(drawerCard)}
+                onClick={() => handleOpenDeleteConfirm(drawerCard)}
               >
                 Delete
               </Button>
@@ -1392,13 +2126,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         }
         actionText="Delete Cards"
         isLoading={bulkMutation.isLoading}
-        onConfirm={() =>
-          bulkMutation.mutate({
-            rootStudySetId,
-            cards: selectedArray,
-            action: "delete",
-          })
-        }
+        onConfirm={() => runBulkAction("delete")}
         destructive
       />
 
@@ -1411,12 +2139,19 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         actionText="Delete Card"
         isLoading={singleDeleteMutation.isLoading}
         onConfirm={() => {
-          if (singleDeleteCard) {
-            singleDeleteMutation.mutate({
-              studySetId: singleDeleteCard.studySetId,
-              termId: singleDeleteCard.id,
-            });
+          if (
+            !singleDeleteCard ||
+            singleDeleteMutation.isLoading ||
+            pendingTermIdsRef.current.has(singleDeleteCard.id)
+          ) {
+            return;
           }
+          pendingTermIdsRef.current.add(singleDeleteCard.id);
+          setPendingTermIds(new Set(pendingTermIdsRef.current));
+          singleDeleteMutation.mutate({
+            studySetId: singleDeleteCard.studySetId,
+            termId: singleDeleteCard.id,
+          });
         }}
         destructive
       />

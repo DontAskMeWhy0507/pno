@@ -45,17 +45,34 @@ export const FlashcardPreview = () => {
     s.toggleAutoplayFlashcards,
   ]);
 
-  const _termOrder = [...data.terms]
-    .sort((a, b) => a.rank - b.rank)
-    .map((t) => t.id);
-  const [termOrder, setTermOrder] = React.useState<string[]>(
+  const _termOrder = React.useMemo(
+    () => [...data.terms].sort((a, b) => a.rank - b.rank).map((t) => t.id),
+    [data.terms],
+  );
+  const termOrderKey = React.useMemo(
+    () => _termOrder.join("\0"),
+    [_termOrder],
+  );
+  const [termOrder, setTermOrder] = React.useState<string[]>(() =>
     shuffle ? shuffleArray(Array.from(_termOrder)) : _termOrder,
   );
+  const prevDepsRef = React.useRef({
+    shuffle,
+    setId: data.id,
+    termOrderKey,
+  });
 
   React.useEffect(() => {
+    if (
+      prevDepsRef.current.shuffle === shuffle &&
+      prevDepsRef.current.setId === data.id &&
+      prevDepsRef.current.termOrderKey === termOrderKey
+    ) {
+      return;
+    }
+    prevDepsRef.current = { shuffle, setId: data.id, termOrderKey };
     setTermOrder(shuffle ? shuffleArray(Array.from(_termOrder)) : _termOrder);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shuffle, data.id, JSON.stringify(_termOrder)]);
+  }, [shuffle, data.id, termOrderKey, _termOrder]);
 
   const [settingsOpen, setSettingsOpen] = React.useState(false);
 

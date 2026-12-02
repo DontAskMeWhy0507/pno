@@ -92,19 +92,13 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
             ? studiableTerms.map((x) => word(answerMode, x, "answer"))
             : studiableTerms.map((x) => [x.word, x.definition]).flat();
 
-        const specialCharacters = Array.from(
-          new Set(
-            words
-              .map((word) =>
-                [...word.matchAll(SPECIAL_CHAR_REGEXP)]
-                  .map((x) => Array.from(x))
-                  .flat(),
-              )
-              .flat()
-              .map((x) => x.split(""))
-              .flat(),
-          ),
-        );
+        const charSet = new Set<string>();
+        for (const w of words) {
+          for (const match of w.matchAll(SPECIAL_CHAR_REGEXP)) {
+            for (const ch of match[0]) charSet.add(ch);
+          }
+        }
+        const specialCharacters = Array.from(charSet);
 
         set({
           mode,
@@ -154,6 +148,7 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
         }));
       },
       acknowledgeIncorrect: () => {
+        if (get().status !== "incorrect") return;
         set((state) => {
           const active = state.roundTimeline[state.roundCounter];
           if (!active) return {};
@@ -165,9 +160,11 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
         });
       },
       answerUnknownPartial: () => {
+        if (get().answered || get().status === "unknownPartial") return;
         set({ status: "unknownPartial" });
       },
       overrideCorrect: () => {
+        if (get().status !== "incorrect") return;
         set((state) => {
           const active = state.roundTimeline[state.roundCounter];
           if (!active) return {};
@@ -264,6 +261,7 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
         });
       },
       nextRound: (start = false) => {
+        if (!start && !get().roundSummary) return;
         if (answerTimer) {
           clearTimeout(answerTimer);
           answerTimer = null;
@@ -303,6 +301,15 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
           const normText = (mode: StudySetAnswerMode, t: TermWithDistractors) =>
             word(mode, t, "answer").trim().toLowerCase();
 
+          const termById = new Map(state.allTerms.map((t) => [t.id, t]));
+          let shuffledPool: TermWithDistractors[] | null = null;
+          const getShuffledPool = () => {
+            if (!shuffledPool) {
+              shuffledPool = shuffleArray([...state.allTerms]);
+            }
+            return shuffledPool;
+          };
+
           const roundTimeline: Question[] = termsThisRound.map((term) => {
             const choice = term.correctness < 1;
             const answerMode: StudySetAnswerMode =
@@ -317,27 +324,33 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
               const seenTexts = new Set<string>([normText(answerMode, term)]);
               const distractors: TermWithDistractors[] = [];
 
-              const storedIds = term.distractors
-                .filter((x) => x.type == answerMode)
-                .map((x) => x.distractingId);
-
-              for (const candidate of state.allTerms) {
+              for (const d of term.distractors) {
                 if (distractors.length >= 3) break;
-                if (!storedIds.includes(candidate.id)) continue;
+                if (d.type !== answerMode) continue;
+                const candidate = termById.get(d.distractingId);
+                if (!candidate || seenIds.has(candidate.id)) continue;
                 const text = normText(answerMode, candidate);
-                if (seenIds.has(candidate.id) || !text || seenTexts.has(text))
-                  continue;
+                if (!text || seenTexts.has(text)) continue;
                 seenIds.add(candidate.id);
                 seenTexts.add(text);
                 distractors.push(candidate);
               }
 
-              if (distractors.length < 3) {
-                for (const candidate of shuffleArray([...state.allTerms])) {
-                  if (distractors.length >= 3) break;
+              if (distractors.length < 3 && state.allTerms.length > 0) {
+                const maxAttempts = Math.min(state.allTerms.length * 3, 64);
+                const triedIndices = new Set<number>();
+                for (
+                  let attempt = 0;
+                  attempt < maxAttempts && distractors.length < 3;
+                  attempt++
+                ) {
+                  const idx = Math.floor(Math.random() * state.allTerms.length);
+                  if (triedIndices.has(idx)) continue;
+                  triedIndices.add(idx);
+                  const candidate = state.allTerms[idx]!;
+                  if (seenIds.has(candidate.id)) continue;
                   const text = normText(answerMode, candidate);
-                  if (seenIds.has(candidate.id) || !text || seenTexts.has(text))
-                    continue;
+                  if (!text || seenTexts.has(text)) continue;
                   seenIds.add(candidate.id);
                   seenTexts.add(text);
                   distractors.push(candidate);
@@ -345,7 +358,21 @@ export const createLearnStore = (initProps?: Partial<LearnStoreProps>) => {
               }
 
               if (distractors.length < 3) {
-                for (const candidate of shuffleArray([...state.allTerms])) {
+                const pool = getShuffledPool();
+                for (const candidate of pool) {
+                  if (distractors.length >= 3) break;
+                  if (seenIds.has(candidate.id)) continue;
+                  const text = normText(answerMode, candidate);
+                  if (!text || seenTexts.has(text)) continue;
+                  seenIds.add(candidate.id);
+                  seenTexts.add(text);
+                  distractors.push(candidate);
+                }
+              }
+
+              if (distractors.length < 3) {
+                const pool = getShuffledPool();
+                for (const candidate of pool) {
                   if (distractors.length >= 3) break;
                   if (seenIds.has(candidate.id)) continue;
                   const text = normText(answerMode, candidate);

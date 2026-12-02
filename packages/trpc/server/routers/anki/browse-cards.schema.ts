@@ -20,7 +20,9 @@ export const ZBrowseAnkiCardsSchema = z.object({
     .optional()
     .default("order"),
   page: z.number().int().min(1).optional().default(1),
-  pageSize: z.number().int().min(10).max(100).optional().default(50),
+  pageSize: z.number().int().min(1).max(100).optional().default(50),
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
 });
 
 export type TBrowseAnkiCardsSchema = z.infer<typeof ZBrowseAnkiCardsSchema>;

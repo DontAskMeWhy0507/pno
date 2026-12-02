@@ -1,5 +1,5 @@
 import dynamic from 'next/dynamic';
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Exam, Part, ScoreReport, UserAnswerRecord } from './types/exam';
 import { getAllExams, loadFullExam, saveExam, isListeningExam } from './utils/storage';
 import { gradeExam } from './utils/scoring';
@@ -105,6 +105,79 @@ function normalizeAnswersRecord(raw?: Record<string, string | string[]>): UserAn
   return result;
 }
 
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError';
+}
+
+interface ExamTimerSnapshot {
+  timeRemaining: number;
+  elapsedSeconds: number;
+}
+
+function useExamTimerSnapshot(
+  subscribeTimer: (listener: () => void) => () => void,
+  getSnapshot: () => ExamTimerSnapshot
+): ExamTimerSnapshot {
+  const [snapshot, setSnapshot] = useState<ExamTimerSnapshot>(() => getSnapshot());
+  useEffect(() => {
+    setSnapshot(getSnapshot());
+    return subscribeTimer(() => {
+      setSnapshot(getSnapshot());
+    });
+  }, [subscribeTimer, getSnapshot]);
+  return snapshot;
+}
+
+interface IsolatedExamHeaderProps {
+  examTitle: string;
+  durationMinutes: number;
+  isUntimed: boolean;
+  isPaused: boolean;
+  onTogglePause: () => void;
+  onOpenTestManager: () => void;
+  onBackToHome: () => void;
+  fontSize: 'sm' | 'base' | 'lg';
+  onChangeFontSize: (size: 'sm' | 'base' | 'lg') => void;
+  subscribeTimer: (listener: () => void) => () => void;
+  getTimerSnapshot: () => ExamTimerSnapshot;
+}
+
+function IsolatedExamHeader({
+  subscribeTimer,
+  getTimerSnapshot,
+  ...rest
+}: IsolatedExamHeaderProps) {
+  const timer = useExamTimerSnapshot(subscribeTimer, getTimerSnapshot);
+  return (
+    <ExamHeader
+      {...rest}
+      timeRemaining={timer.timeRemaining}
+      elapsedSeconds={timer.elapsedSeconds}
+    />
+  );
+}
+
+interface IsolatedLeaveExamModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSaveAndExit: () => void;
+  onDiscardAndExit: () => void;
+  examTitle: string;
+  totalQuestions: number;
+  answeredCount: number;
+  subscribeTimer: (listener: () => void) => () => void;
+  getTimerSnapshot: () => ExamTimerSnapshot;
+}
+
+function IsolatedLeaveExamModal({
+  subscribeTimer,
+  getTimerSnapshot,
+  ...rest
+}: IsolatedLeaveExamModalProps) {
+  const timer = useExamTimerSnapshot(subscribeTimer, getTimerSnapshot);
+  return <LeaveExamModal {...rest} timeRemaining={timer.timeRemaining} />;
+}
+
 export function App() {
   const { colorMode } = useColorMode();
   const toast = useToast();
@@ -141,14 +214,31 @@ export function App() {
   const [sessionMode, setSessionMode] = useState<'full' | 'practice'>('full');
   const [selectedParts, setSelectedParts] = useState<number[] | undefined>(undefined);
   const [isUntimed, setIsUntimed] = useState<boolean>(false);
-  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const initialDurationSecs = (currentExam.durationMinutes || 60) * 60;
   const [sessionDurationSeconds, setSessionDurationSeconds] = useState<number>(
-    () => (currentExam.durationMinutes || 60) * 60
+    () => initialDurationSecs
   );
-  const [timeRemaining, setTimeRemaining] = useState<number>(
-    () => (currentExam.durationMinutes || 60) * 60
+  const elapsedSecondsRef = useRef<number>(0);
+  const timeRemainingRef = useRef<number>(initialDurationSecs);
+  const timerListenersRef = useRef<Set<() => void>>(new Set());
+  const subscribeTimer = useCallback((listener: () => void) => {
+    timerListenersRef.current.add(listener);
+    return () => {
+      timerListenersRef.current.delete(listener);
+    };
+  }, []);
+  const getTimerSnapshot = useCallback(
+    (): ExamTimerSnapshot => ({
+      timeRemaining: timeRemainingRef.current,
+      elapsedSeconds: elapsedSecondsRef.current,
+    }),
+    []
   );
+  const notifyTimerListeners = useCallback(() => {
+    timerListenersRef.current.forEach((listener) => listener());
+  }, []);
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [completedTimeSpentSeconds, setCompletedTimeSpentSeconds] = useState<number>(0);
 
   // Result & Review State
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
@@ -186,6 +276,13 @@ export function App() {
     typeof window !== 'undefined' ? buildIeltsHomePath(homeRoute) : '/ielts/collections'
   );
   const listeningContentRef = useRef<HTMLDivElement>(null);
+  const examFetchAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      examFetchAbortRef.current?.abort();
+    };
+  }, []);
 
   // tRPC Cloud Sync queries & mutations
   const bootstrapQuery = api.ielts.bootstrap.useQuery(undefined, {
@@ -328,8 +425,11 @@ export function App() {
 
   // Display Settings with persistent localStorage
   const [fontSize, setFontSize] = useState<'sm' | 'base' | 'lg'>(() => {
-    const saved = localStorage.getItem('ielts_font_size');
-    if (saved === 'sm' || saved === 'base' || saved === 'lg') return saved;
+    if (typeof localStorage === 'undefined') return 'base';
+    try {
+      const saved = localStorage.getItem('ielts_font_size');
+      if (saved === 'sm' || saved === 'base' || saved === 'lg') return saved;
+    } catch {}
     return 'base';
   });
 
@@ -348,11 +448,11 @@ export function App() {
     flaggedQuestions,
     activePartNumber,
     currentQuestionNumber,
-    timeRemaining,
+    timeRemaining: timeRemainingRef.current,
     sessionMode,
     selectedParts,
     isUntimed,
-    elapsedSeconds,
+    elapsedSeconds: elapsedSecondsRef.current,
     sessionDurationSeconds,
     isCompleted,
     isReviewMode,
@@ -364,15 +464,26 @@ export function App() {
     flaggedQuestions,
     activePartNumber,
     currentQuestionNumber,
-    timeRemaining,
+    timeRemaining: timeRemainingRef.current,
     sessionMode,
     selectedParts,
     isUntimed,
-    elapsedSeconds,
+    elapsedSeconds: elapsedSecondsRef.current,
     sessionDurationSeconds,
     isCompleted,
     isReviewMode,
   };
+
+  const setTimerValues = useCallback(
+    (nextRemaining: number, nextElapsed: number) => {
+      timeRemainingRef.current = nextRemaining;
+      elapsedSecondsRef.current = nextElapsed;
+      latestExamStateRef.current.timeRemaining = nextRemaining;
+      latestExamStateRef.current.elapsedSeconds = nextElapsed;
+      notifyTimerListeners();
+    },
+    [notifyTimerListeners]
+  );
 
   const navigateHomeRoute = useCallback((route: IeltsHomeRoute, replace = false) => {
     const path = buildIeltsHomePath(route);
@@ -443,8 +554,11 @@ export function App() {
 
   // Deep-link URL routing with async loadFullExam (mount + popstate only)
   useEffect(() => {
-    let cancelled = false;
+    let activeController: AbortController | null = null;
     const applyRoute = async () => {
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
       const parsed = parseIeltsLocation(window.location.pathname, window.location.search);
 
       if (parsed.view === 'exam') {
@@ -452,8 +566,9 @@ export function App() {
         if (candidate && (parsed.skill === 'listening') === isListeningExam(candidate)) {
           setIsLoadingExamData(true);
           try {
-            const fullExam = (await loadFullExam(candidate)) ?? candidate;
-            if (cancelled || !fullExam.parts?.length) return;
+            const fullExam =
+              (await loadFullExam(candidate, { signal: controller.signal })) ?? candidate;
+            if (controller.signal.aborted || !fullExam.parts?.length) return;
             const savedProgress = loadExamProgress(fullExam.id);
             const slicedExam = sliceExamParts(fullExam, savedProgress?.selectedParts);
             const requestedPart = parsed.partNumber ?? 0;
@@ -465,11 +580,13 @@ export function App() {
             setSessionMode(savedProgress?.mode ?? 'full');
             setSelectedParts(savedProgress?.selectedParts);
             setIsUntimed(Boolean(savedProgress?.isUntimed));
-            setElapsedSeconds(savedProgress?.elapsedSeconds ?? 0);
+            setTimerValues(
+              savedProgress?.timeRemaining ?? defaultSecs,
+              savedProgress?.elapsedSeconds ?? 0
+            );
             setSessionDurationSeconds(savedProgress?.sessionDurationSeconds ?? defaultSecs);
             setAnswers(savedProgress?.answers ?? {});
             setFlaggedQuestions(savedProgress?.flaggedQuestions ?? []);
-            setTimeRemaining(savedProgress?.timeRemaining ?? defaultSecs);
             setIsPaused(false);
             setIsCompleted(false);
             setIsReviewMode(false);
@@ -483,8 +600,12 @@ export function App() {
                 1
             );
             setCurrentView('exam');
+          } catch (err) {
+            if (!isAbortError(err)) {
+              console.error('Failed to deep-link IELTS exam', err);
+            }
           } finally {
-            if (!cancelled) setIsLoadingExamData(false);
+            if (!controller.signal.aborted) setIsLoadingExamData(false);
           }
           return;
         }
@@ -544,11 +665,11 @@ export function App() {
     window.addEventListener('popstate', onPopState);
     menuEventChannel.on('ieltsNavigate', onIeltsNavigate);
     return () => {
-      cancelled = true;
+      activeController?.abort();
       window.removeEventListener('popstate', onPopState);
       menuEventChannel.off('ieltsNavigate', onIeltsNavigate);
     };
-  }, []);
+  }, [setTimerValues]);
 
   // Handle pending IELTS quick actions triggered from CommandMenu on other pages
   useEffect(() => {
@@ -672,6 +793,7 @@ export function App() {
     const bandToSave = s.sessionMode === 'practice' ? null : report.bandScore;
 
     setScoreReport(report);
+    setCompletedTimeSpentSeconds(timeSpentSeconds);
     setIsCompleted(true);
     setIsResultModalOpen(true);
     clearExamProgress(s.currentExam.id);
@@ -709,32 +831,38 @@ export function App() {
     );
   }, [recordAttemptMutation]);
 
-  // Timer interval — NEVER depends on timeRemaining so it isn't recreated every second!
+  const completeExamRef = useRef(completeExam);
+  completeExamRef.current = completeExam;
+
+  // Timer interval — updates refs + notifies only isolated timer consumers (no root re-renders)
   useEffect(() => {
     if (currentView !== 'exam' || isCompleted || isPaused) return;
 
     const timer = window.setInterval(() => {
       if (latestExamStateRef.current.isUntimed) {
-        setElapsedSeconds((prev) => prev + 1);
+        const nextElapsed = elapsedSecondsRef.current + 1;
+        elapsedSecondsRef.current = nextElapsed;
+        latestExamStateRef.current.elapsedSeconds = nextElapsed;
+        notifyTimerListeners();
       } else {
-        setTimeRemaining((previous) => {
-          if (previous <= 1) {
-            window.clearInterval(timer);
-            return 0;
-          }
-          return previous - 1;
-        });
+        const prev = timeRemainingRef.current;
+        if (prev <= 1) {
+          timeRemainingRef.current = 0;
+          latestExamStateRef.current.timeRemaining = 0;
+          notifyTimerListeners();
+          window.clearInterval(timer);
+          completeExamRef.current();
+          return;
+        }
+        const nextRemaining = prev - 1;
+        timeRemainingRef.current = nextRemaining;
+        latestExamStateRef.current.timeRemaining = nextRemaining;
+        notifyTimerListeners();
       }
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [currentView, isCompleted, isPaused]);
-
-  useEffect(() => {
-    if (currentView === 'exam' && !isCompleted && !isUntimed && timeRemaining === 0) {
-      completeExam();
-    }
-  }, [completeExam, currentView, isCompleted, isUntimed, timeRemaining]);
+  }, [currentView, isCompleted, isPaused, notifyTimerListeners]);
 
   const activePart: Part | undefined =
     currentExam.parts.find((p) => p.partNumber === activePartNumber) || currentExam.parts[0];
@@ -808,8 +936,8 @@ export function App() {
     setAnswers({});
     setFlaggedQuestions([]);
     const resetSecs = isUntimed ? 0 : sessionDurationSeconds || (currentExam.durationMinutes || 60) * 60;
-    setElapsedSeconds(0);
-    setTimeRemaining(resetSecs);
+    setTimerValues(resetSecs, 0);
+    setCompletedTimeSpentSeconds(0);
     setIsPaused(false);
     setIsCompleted(false);
     setIsReviewMode(false);
@@ -823,9 +951,14 @@ export function App() {
   };
 
   const handleStartExam = async (examOrSummary: Exam, options?: StartExamOptions) => {
+    examFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    examFetchAbortRef.current = controller;
     setIsLoadingExamData(true);
     try {
-      const fullExam = (await loadFullExam(examOrSummary)) ?? examOrSummary;
+      const fullExam =
+        (await loadFullExam(examOrSummary, { signal: controller.signal })) ?? examOrSummary;
+      if (controller.signal.aborted) return;
       if (!fullExam.parts?.length) {
         toast({
           title: 'Unable to load test content',
@@ -890,11 +1023,11 @@ export function App() {
       setSessionMode(nextMode);
       setSelectedParts(nextSelectedParts);
       setIsUntimed(nextUntimed);
-      setElapsedSeconds(nextElapsed);
+      setTimerValues(nextTime, nextElapsed);
+      setCompletedTimeSpentSeconds(0);
       setSessionDurationSeconds(nextDurationSecs);
       setAnswers(nextAnswers);
       setFlaggedQuestions(nextFlags);
-      setTimeRemaining(nextTime);
       setIsPaused(false);
       setIsCompleted(false);
       setIsReviewMode(false);
@@ -920,6 +1053,7 @@ export function App() {
       });
       navigateExam(slicedExam, partNumber);
     } catch (err) {
+      if (isAbortError(err)) return;
       toast({
         title: 'Failed to load test',
         description: err instanceof Error ? err.message : 'Please try again.',
@@ -928,7 +1062,9 @@ export function App() {
         isClosable: true,
       });
     } finally {
-      setIsLoadingExamData(false);
+      if (!controller.signal.aborted) {
+        setIsLoadingExamData(false);
+      }
     }
   };
 
@@ -944,9 +1080,14 @@ export function App() {
       return;
     }
 
+    examFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    examFetchAbortRef.current = controller;
     setIsLoadingExamData(true);
     try {
-      const fullExam = (await loadFullExam(candidate)) ?? candidate;
+      const fullExam =
+        (await loadFullExam(candidate, { signal: controller.signal })) ?? candidate;
+      if (controller.signal.aborted) return;
       const slicedExam = sliceExamParts(fullExam, attempt.details?.selectedParts);
       const restoredAnswers = normalizeAnswersRecord(attempt.details?.answers);
       const report = gradeExam(slicedExam, restoredAnswers);
@@ -958,11 +1099,11 @@ export function App() {
       setSessionMode(attempt.details?.mode === 'practice' ? 'practice' : 'full');
       setSelectedParts(attempt.details?.selectedParts);
       setIsUntimed(true);
-      setElapsedSeconds(attempt.timeSpentSeconds);
+      setTimerValues(0, attempt.timeSpentSeconds);
+      setCompletedTimeSpentSeconds(attempt.timeSpentSeconds);
       setSessionDurationSeconds(0);
       setAnswers(restoredAnswers);
       setFlaggedQuestions([]);
-      setTimeRemaining(0);
       setIsPaused(true);
       setIsCompleted(true);
       setIsReviewMode(true);
@@ -972,6 +1113,7 @@ export function App() {
       setCurrentQuestionNumber(firstQ);
       navigateExam(slicedExam, partNumber);
     } catch (err) {
+      if (isAbortError(err)) return;
       toast({
         title: 'Unable to open attempt review',
         description: err instanceof Error ? err.message : 'Please try again.',
@@ -980,7 +1122,9 @@ export function App() {
         isClosable: true,
       });
     } finally {
-      setIsLoadingExamData(false);
+      if (!controller.signal.aborted) {
+        setIsLoadingExamData(false);
+      }
     }
   };
 
@@ -996,14 +1140,20 @@ export function App() {
       setIsEditorOpen(true);
       return;
     }
+    examFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    examFetchAbortRef.current = controller;
     setIsLoadingExamData(true);
     try {
-      const fullExam = (await loadFullExam(examToEdit)) ?? examToEdit;
+      const fullExam =
+        (await loadFullExam(examToEdit, { signal: controller.signal })) ?? examToEdit;
+      if (controller.signal.aborted) return;
       setEditingExam(fullExam);
       setEditorDefaultCollection(undefined);
       setEditorDefaultSkill(undefined);
       setIsEditorOpen(true);
-    } catch {
+    } catch (err) {
+      if (isAbortError(err)) return;
       toast({
         title: 'Unable to load test for editing',
         status: 'error',
@@ -1011,7 +1161,9 @@ export function App() {
         isClosable: true,
       });
     } finally {
-      setIsLoadingExamData(false);
+      if (!controller.signal.aborted) {
+        setIsLoadingExamData(false);
+      }
     }
   };
 
@@ -1057,9 +1209,13 @@ export function App() {
     "linear(to-b, rgba(75, 131, 255, 0.14) 0%, rgba(75, 131, 255, 0.04) 55%, transparent 100%)",
   );
 
-  const answeredCount = Object.values(answers).filter(
-    (a) => a !== undefined && a !== '' && (!Array.isArray(a) || a.length > 0)
-  ).length;
+  const answeredCount = useMemo(
+    () =>
+      Object.values(answers).filter(
+        (a) => a !== undefined && a !== '' && (!Array.isArray(a) || a.length > 0)
+      ).length,
+    [answers]
+  );
 
   return (
     <div
@@ -1329,12 +1485,10 @@ export function App() {
       {/* 4. EXAM VIEW (Reading & Listening) */}
       {currentView === 'exam' && activePart && (
         <div className="flex flex-col h-full w-full overflow-hidden">
-          <ExamHeader
+          <IsolatedExamHeader
             examTitle={currentExam.title}
             durationMinutes={currentExam.durationMinutes}
-            timeRemaining={timeRemaining}
             isUntimed={isUntimed}
-            elapsedSeconds={elapsedSeconds}
             isPaused={isPaused}
             onTogglePause={() => setIsPaused((prev) => !prev)}
             onOpenTestManager={() => {
@@ -1344,6 +1498,8 @@ export function App() {
             onBackToHome={navigateHome}
             fontSize={fontSize}
             onChangeFontSize={handleUpdateFontSize}
+            subscribeTimer={subscribeTimer}
+            getTimerSnapshot={getTimerSnapshot}
           />
 
           {isReviewMode && scoreReport && (
@@ -1612,7 +1768,7 @@ export function App() {
       )}
 
       {isLeaveExamModalOpen && (
-        <LeaveExamModal
+        <IsolatedLeaveExamModal
           isOpen={isLeaveExamModalOpen}
           onClose={() => setIsLeaveExamModalOpen(false)}
           onSaveAndExit={() => {
@@ -1628,7 +1784,8 @@ export function App() {
           examTitle={currentExam.title}
           totalQuestions={allQuestions.length}
           answeredCount={answeredCount}
-          timeRemaining={timeRemaining}
+          subscribeTimer={subscribeTimer}
+          getTimerSnapshot={getTimerSnapshot}
         />
       )}
 
@@ -1638,11 +1795,7 @@ export function App() {
           onClose={() => setIsResultModalOpen(false)}
           exam={currentExam}
           scoreReport={scoreReport}
-          timeSpentSeconds={
-            isUntimed
-              ? elapsedSeconds
-              : Math.max(0, sessionDurationSeconds - timeRemaining)
-          }
+          timeSpentSeconds={completedTimeSpentSeconds}
           onEnterReviewMode={(targetQuestionNumber) => {
             setIsReviewMode(true);
             setIsResultModalOpen(false);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Badge,
   Box,
@@ -76,20 +76,70 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
     [],
   );
 
-  const statsQuery = api.anki.getStats.useQuery(
-    { studySetId, rangeDays, timezoneOffsetMinutes },
-    { enabled: isOpen },
+  const pendingTermIdsRef = useRef<Set<string>>(new Set());
+  const [pendingTermIds, setPendingTermIds] = useState<Set<string>>(new Set());
+
+  const statsInput = useMemo(
+    () => ({ studySetId, rangeDays, timezoneOffsetMinutes }),
+    [studySetId, rangeDays, timezoneOffsetMinutes],
   );
 
+  const statsQuery = api.anki.getStats.useQuery(statsInput, {
+    enabled: isOpen,
+    trpc: { context: { skipBatch: true } },
+  });
+
   const setSuspendedMutation = api.anki.setCardSuspended.useMutation({
-    onSuccess: async () => {
-      await Promise.all([
+    onMutate: async (vars) => {
+      await utils.anki.getStats.cancel(statsInput);
+      const prevStats = utils.anki.getStats.getData(statsInput);
+      if (prevStats) {
+        const nextSuspended = prevStats.suspendedCards.filter(
+          (c) => c.termId !== vars.termId,
+        );
+        utils.anki.getStats.setData(statsInput, {
+          ...prevStats,
+          suspendedCards: nextSuspended,
+          stats: {
+            ...prevStats.stats,
+            cardCounts: {
+              ...prevStats.stats.cardCounts,
+              suspended: Math.max(
+                0,
+                prevStats.stats.cardCounts.suspended -
+                  (nextSuspended.length < prevStats.suspendedCards.length
+                    ? 1
+                    : 0),
+              ),
+            },
+          },
+        });
+      }
+      return { prevStats };
+    },
+    onSuccess: () => {
+      toast({ title: "Card unsuspended", status: "success", duration: 1800 });
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevStats) {
+        utils.anki.getStats.setData(statsInput, ctx.prevStats);
+      }
+      toast({
+        title: "Failed to unsuspend card",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+    onSettled: (_data, _err, vars) => {
+      pendingTermIdsRef.current.delete(vars.termId);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      void Promise.all([
         utils.anki.getStats.invalidate(),
         utils.anki.getReviewQueue.invalidate(),
         utils.anki.getDeckTree.invalidate(),
         utils.anki.browseCards.invalidate(),
       ]);
-      toast({ title: "Card unsuspended", status: "success", duration: 1800 });
     },
   });
 
@@ -796,8 +846,16 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                           <Button
                             size="xs"
                             colorScheme="orange"
-                            isLoading={setSuspendedMutation.isLoading}
-                            onClick={() =>
+                            isLoading={pendingTermIds.has(c.termId)}
+                            isDisabled={pendingTermIds.has(c.termId)}
+                            onClick={() => {
+                              if (pendingTermIdsRef.current.has(c.termId)) {
+                                return;
+                              }
+                              pendingTermIdsRef.current.add(c.termId);
+                              setPendingTermIds(
+                                new Set(pendingTermIdsRef.current),
+                              );
                               setSuspendedMutation.mutate({
                                 studySetId:
                                   (c as { studySetId?: string }).studySetId ??
@@ -805,8 +863,8 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                                   "",
                                 termId: c.termId,
                                 suspended: false,
-                              })
-                            }
+                              });
+                            }}
                           >
                             Unsuspend
                           </Button>

@@ -77,6 +77,7 @@ export interface AnkiCardEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
   studySetId: string;
+  rootStudySetId?: string;
   deckTemplate?: AnkiDeckTemplate | null;
   card?: EditableAnkiCard | null;
   onSaved?: (savedCard: {
@@ -435,6 +436,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
   isOpen,
   onClose,
   studySetId,
+  rootStudySetId,
   deckTemplate,
   card,
   onSaved,
@@ -509,16 +511,25 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
     }
   }, [isOpen, card, deckTemplate, resolvedTemplate]);
 
+  const saveInFlightRef = useRef(false);
+
+  const invalidateAfterCardSave = () =>
+    Promise.all([
+      utils.studySets.invalidate(),
+      utils.anki.getReviewQueue.invalidate({ studySetId }),
+      ...(rootStudySetId && rootStudySetId !== studySetId
+        ? [utils.anki.getReviewQueue.invalidate({ studySetId: rootStudySetId })]
+        : []),
+      utils.anki.getDeckTree.invalidate(),
+      utils.anki.browseCards.invalidate(),
+    ]);
+
   const addMutation = api.anki.addCard.useMutation({
-    onSuccess: async (created) => {
-      await Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
-        utils.anki.browseCards.invalidate(),
-      ]);
+    onSuccess: (created) => {
       toast({ title: "Card added", status: "success", duration: 1800 });
       onSaved?.(created);
       onClose();
+      void invalidateAfterCardSave();
     },
     onError: (err) => {
       toast({
@@ -528,18 +539,17 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
         duration: 3500,
       });
     },
+    onSettled: () => {
+      saveInFlightRef.current = false;
+    },
   });
 
   const updateMutation = api.anki.updateCard.useMutation({
-    onSuccess: async (updated) => {
-      await Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
-        utils.anki.browseCards.invalidate(),
-      ]);
+    onSuccess: (updated) => {
       toast({ title: "Card updated", status: "success", duration: 1800 });
       onSaved?.(updated);
       onClose();
+      void invalidateAfterCardSave();
     },
     onError: (err) => {
       toast({
@@ -548,6 +558,9 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
         status: "error",
         duration: 3500,
       });
+    },
+    onSettled: () => {
+      saveInFlightRef.current = false;
     },
   });
 
@@ -594,6 +607,14 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
   ]);
 
   const handleSave = () => {
+    if (
+      addMutation.isLoading ||
+      updateMutation.isLoading ||
+      saveInFlightRef.current
+    ) {
+      return;
+    }
+    saveInFlightRef.current = true;
     if (editorMode === "fields") {
       if (isEditing && card) {
         updateMutation.mutate({
@@ -959,6 +980,7 @@ export const AnkiCardEditorModal: React.FC<AnkiCardEditorModalProps> = ({
             colorScheme="orange"
             leftIcon={!isEditing ? <IconPlus size={16} /> : undefined}
             isLoading={isSaving}
+            isDisabled={isSaving}
             onClick={handleSave}
           >
             {isEditing ? "Save Changes" : "Add Card"}

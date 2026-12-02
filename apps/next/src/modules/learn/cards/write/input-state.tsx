@@ -34,6 +34,8 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
   const answerIncorrectly = useLearnContext((s) => s.answerIncorrectly);
   const answerUnknownPartial = useLearnContext((s) => s.answerUnknownPartial);
   const specialCharacters = useLearnContext((s) => s.specialCharacters);
+  const answered = useLearnContext((s) => s.answered);
+  const status = useLearnContext((s) => s.status);
 
   const inputBg = useColorModeValue("gray.100", "gray.800");
   const placeholderColor = useColorModeValue("gray.600", "gray.200");
@@ -41,17 +43,26 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
   const [answer, setAnswer] = React.useState("");
 
   const inputRef = React.useRef<HTMLInputElement>(null);
+  const submittingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    submittingRef.current = false;
+  }, [active.term.id]);
 
   const put = api.studiableTerms.put.useMutation();
 
   const handleSubmit = (skip = false) => {
+    if (submittingRef.current || answered || status === "unknownPartial") {
+      return;
+    }
+    if (!skip && !answer.trim().length) return;
+    submittingRef.current = true;
+
     if (skip) {
       onSubmit();
       answerIncorrectly(active.term.id);
       return;
     }
-
-    if (!answer.trim().length) return;
 
     onSubmit(answer.trim());
 
@@ -136,10 +147,9 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
             value={answer}
             onChange={(e) => setAnswer(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                setTimeout(() => {
-                  handleSubmit();
-                });
+              if (e.key === "Enter" && !e.repeat) {
+                e.preventDefault();
+                handleSubmit();
               }
             }}
           />
@@ -147,10 +157,19 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
       </Stack>
       <Flex justifyContent="end">
         <ButtonGroup>
-          <Button variant="ghost" onClick={() => handleSubmit(true)}>
+          <Button
+            variant="ghost"
+            isDisabled={!!answered || status === "unknownPartial"}
+            onClick={() => handleSubmit(true)}
+          >
             Don&apos;t know?
           </Button>
-          <Button onClick={() => handleSubmit()}>Answer</Button>
+          <Button
+            isDisabled={!!answered || status === "unknownPartial"}
+            onClick={() => handleSubmit()}
+          >
+            Answer
+          </Button>
         </ButtonGroup>
       </Flex>
     </Stack>

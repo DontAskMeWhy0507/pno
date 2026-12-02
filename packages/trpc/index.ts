@@ -48,8 +48,12 @@ export const api = createTRPCNext<AppRouter>({
         }),
         splitLink({
           condition(op) {
-            // check for context property `skipBatch`
-            return op.context.skipBatch === true;
+            // check for context property `skipBatch` or heavy Anki queries
+            return (
+              op.context.skipBatch === true ||
+              op.path === "anki.browseCards" ||
+              op.path === "anki.getStats"
+            );
           },
           // when condition is true, use normal request
           true: httpLink({

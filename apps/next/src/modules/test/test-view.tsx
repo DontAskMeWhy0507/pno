@@ -20,6 +20,8 @@ import { QuestionSkeleton } from "./test-loading";
 import { TestSettingsModal } from "./test-settings-modal";
 import { pushQueryParams } from "./utils/url-params";
 
+const MemoCardWrapper = React.memo(CardWrapper);
+
 interface TestViewProps {
   onSubmit: () => void;
 }
@@ -33,9 +35,7 @@ export const TestView: React.FC<TestViewProps> = ({ onSubmit }) => {
   const outline = useTestContext((s) => s.outline);
   const questionCount = useTestContext((s) => s.questionCount);
   const reset = useTestContext((s) => s.reset);
-  const allAnswered = useTestContext((s) =>
-    s.timeline.every((q) => q.answered),
-  );
+  const allAnswered = useTestContext((s) => s.allAnswered);
 
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [enter, setEnter] = React.useState(true);
@@ -53,14 +53,12 @@ export const TestView: React.FC<TestViewProps> = ({ onSubmit }) => {
 
   const manualReset = () => {
     pushQueryParams(id, store.getState().settings, router);
-
-    setEnter(false);
-    if (resetTimerRef.current !== null)
+    if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
-    resetTimerRef.current = window.setTimeout(() => {
-      reset();
-      setEnter(true);
-    }, 500);
+      resetTimerRef.current = null;
+    }
+    reset();
+    setEnter(true);
   };
 
   React.useEffect(() => {
@@ -166,7 +164,7 @@ export const TestView: React.FC<TestViewProps> = ({ onSubmit }) => {
                   : {}
               }
             >
-              <CardWrapper type={type} i={index} />
+              <MemoCardWrapper type={type} i={index} />
             </SlideFade>
           </React.Fragment>
         ))}

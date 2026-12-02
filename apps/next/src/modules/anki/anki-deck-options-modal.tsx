@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Accordion,
   AccordionButton,
@@ -125,14 +125,10 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
     );
   }, [isOpen, initialOptions, dayKey]);
 
+  const submitInFlightRef = useRef(false);
+
   const updateOptionsMutation = api.anki.updateDeckOptions.useMutation({
-    onSuccess: async () => {
-      await Promise.all([
-        utils.studySets.invalidate(),
-        utils.anki.getDeckTree.invalidate(),
-        utils.anki.getReviewQueue.invalidate({ studySetId }),
-        utils.anki.getStats.invalidate({ studySetId }),
-      ]);
+    onSuccess: () => {
       toast({
         title: "Deck options saved",
         status: "success",
@@ -140,6 +136,12 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
       });
       onSaved?.();
       onClose();
+      void Promise.all([
+        utils.studySets.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate({ studySetId }),
+        utils.anki.getStats.invalidate({ studySetId }),
+      ]);
     },
     onError: (err) => {
       toast({
@@ -149,9 +151,13 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
         duration: 3000,
       });
     },
+    onSettled: () => {
+      submitInFlightRef.current = false;
+    },
   });
 
   const handleSave = (applyToSubdecks = false) => {
+    if (updateOptionsMutation.isLoading || submitInFlightRef.current) return;
     const parsedLearn = parseStepsString(learnStepsText);
     const parsedRelearn = parseStepsString(relearnStepsText);
     if (parsedLearn.length === 0) {
@@ -197,6 +203,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
         }
       : null;
 
+    submitInFlightRef.current = true;
     updateOptionsMutation.mutate({
       studySetId,
       timezoneOffsetMinutes: new Date().getTimezoneOffset(),
@@ -232,6 +239,8 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
+    if (updateOptionsMutation.isLoading || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     updateOptionsMutation.mutate({
       studySetId,
       resetToDefaults: true,
@@ -939,6 +948,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
             size="sm"
             onClick={handleResetDefaults}
             isLoading={updateOptionsMutation.isLoading}
+            isDisabled={updateOptionsMutation.isLoading}
           >
             Reset Defaults
           </Button>
@@ -952,6 +962,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                 colorScheme="orange"
                 onClick={() => handleSave(true)}
                 isLoading={updateOptionsMutation.isLoading}
+                isDisabled={updateOptionsMutation.isLoading}
               >
                 Save to All Subdecks
               </Button>
@@ -960,6 +971,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
               colorScheme="orange"
               onClick={() => handleSave(false)}
               isLoading={updateOptionsMutation.isLoading}
+              isDisabled={updateOptionsMutation.isLoading}
             >
               Save Options
             </Button>

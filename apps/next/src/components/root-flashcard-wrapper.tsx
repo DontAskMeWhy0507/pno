@@ -65,6 +65,69 @@ export const RootFlashcardWrapper: React.FC<RootFlashcardWrapperProps> = ({
   const starTerm = useContainerContext((s) => s.starTerm);
   const unstarTerm = useContainerContext((s) => s.unstarTerm);
 
+  const handleEditTerm = React.useCallback(
+    (term: FacingTerm, focusDef: boolean) => {
+      setEditTerm(term);
+      setFocusDefinition(focusDef);
+      setEditModalOpen(true);
+    },
+    [],
+  );
+
+  const handleStarTerm = React.useCallback(
+    (term: FacingTerm) => {
+      if (!authed) {
+        menuEventChannel.emit("openSignup", {
+          message: "Create an account for free to customize and star terms",
+        });
+        return;
+      }
+
+      if (!starredTerms.includes(term.id)) {
+        if (entityType === "set") {
+          setStarMutation.mutate({
+            termId: term.id,
+            containerId: container.id,
+          });
+        } else {
+          folderStarMutation.mutate({
+            termId: term.id,
+            studySetId: term.studySetId,
+          });
+        }
+
+        starTerm(term.id);
+      } else {
+        unstarMutation.mutate({
+          termId: term.id,
+        });
+        unstarTerm(term.id);
+      }
+    },
+    [
+      authed,
+      starredTerms,
+      entityType,
+      container?.id,
+      setStarMutation.mutate,
+      folderStarMutation.mutate,
+      unstarMutation.mutate,
+      starTerm,
+      unstarTerm,
+    ],
+  );
+
+  const contextValue = React.useMemo(
+    () => ({
+      terms,
+      termOrder,
+      h,
+      editTerm: handleEditTerm,
+      starTerm: handleStarTerm,
+    }),
+    [terms, termOrder, h, handleEditTerm, handleStarTerm],
+  );
+
   const FlashcardWrapper = enableCardsSorting
     ? SortFlashcardWrapper
     : DefaultFlashcardWrapper;
@@ -76,47 +139,7 @@ export const RootFlashcardWrapper: React.FC<RootFlashcardWrapperProps> = ({
   if (!termOrder.length) return <FlashcardsEmpty h={h} />;
 
   return (
-    <RootFlashcardContext.Provider
-      value={{
-        terms,
-        termOrder,
-        h,
-        editTerm: (term, focusDefinition) => {
-          setEditTerm(term);
-          setFocusDefinition(focusDefinition);
-          setEditModalOpen(true);
-        },
-        starTerm: (term) => {
-          if (!authed) {
-            menuEventChannel.emit("openSignup", {
-              message: "Create an account for free to customize and star terms",
-            });
-            return;
-          }
-
-          if (!starredTerms.includes(term.id)) {
-            if (entityType === "set") {
-              setStarMutation.mutate({
-                termId: term.id,
-                containerId: container.id,
-              });
-            } else {
-              folderStarMutation.mutate({
-                termId: term.id,
-                studySetId: term.studySetId,
-              });
-            }
-
-            starTerm(term.id);
-          } else {
-            unstarMutation.mutate({
-              termId: term.id,
-            });
-            unstarTerm(term.id);
-          }
-        },
-      }}
-    >
+    <RootFlashcardContext.Provider value={contextValue}>
       <Wrapper>
         <Box w="full" minH={h} zIndex="100">
           <EditTermModal

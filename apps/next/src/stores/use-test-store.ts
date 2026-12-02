@@ -56,6 +56,8 @@ export interface TestStoreProps {
   starredTerms: string[];
   outline: OutlineEntry[];
   timeline: TestQuestion[];
+  answeredCount: number;
+  allAnswered: boolean;
   specialCharacters: string[];
   startedAt?: Date;
   endedAt?: Date;
@@ -126,6 +128,8 @@ export const DEFAULT_PROPS: TestStoreProps = {
   starredTerms: [],
   outline: [],
   timeline: [],
+  answeredCount: 0,
+  allAnswered: false,
   specialCharacters: [],
 };
 
@@ -169,6 +173,8 @@ export const createTestStore = (
             answerMode,
             outline: [],
             timeline: [],
+            answeredCount: 0,
+            allAnswered: true,
             specialCharacters: [],
             startedAt: new Date(),
             endedAt: undefined,
@@ -295,7 +301,8 @@ export const createTestStore = (
             }
             case TestQuestionType.Match: {
               const terms = takeNRandom(pool, count);
-              pool = pool.filter((t) => !terms.find((x) => x.id == t.id));
+              const takenIds = new Set(terms.map((x) => x.id));
+              pool = pool.filter((t) => !takenIds.has(t.id));
               if (terms.length)
                 timeline.push(generateMatchQuestion(terms, answerMode));
               break;
@@ -322,6 +329,8 @@ export const createTestStore = (
           answerMode,
           outline: consolidated,
           timeline,
+          answeredCount: 0,
+          allAnswered: timeline.length === 0,
           specialCharacters,
           startedAt: new Date(),
           endedAt: undefined,
@@ -344,24 +353,55 @@ export const createTestStore = (
         completed = true,
         ignoreDelegate = false,
       ) => {
+        let shouldDelegate = false;
         set((state) => {
-          const question = state.timeline[index]!;
-          question.answered = completed;
-          question.data.answer = data;
-
-          if (completed && !ignoreDelegate)
-            behaviors?.onAnswerDelegate?.(index);
-          return { timeline: [...state.timeline] };
+          const target = state.timeline[index];
+          if (!target) return {};
+          const wasAnswered = target.answered;
+          const nextTimeline = state.timeline.map((q, idx) =>
+            idx === index
+              ? ({
+                  ...q,
+                  answered: completed,
+                  data: { ...q.data, answer: data },
+                } as TestQuestion)
+              : q,
+          );
+          const nextAnsweredCount =
+            state.answeredCount + (completed ? 1 : 0) - (wasAnswered ? 1 : 0);
+          shouldDelegate = completed && !ignoreDelegate;
+          return {
+            timeline: nextTimeline,
+            answeredCount: nextAnsweredCount,
+            allAnswered: nextAnsweredCount === nextTimeline.length,
+          };
         });
+        if (shouldDelegate) behaviors?.onAnswerDelegate?.(index);
       },
       clearAnswer: (index) => {
         set((state) => {
           const question = state.timeline[index];
           if (!question) return {};
-          question.answered = false;
-          question.data.answer =
-            question.type === TestQuestionType.Match ? [] : undefined;
-          return { timeline: [...state.timeline] };
+          const nextTimeline = state.timeline.map((q, idx) =>
+            idx === index
+              ? ({
+                  ...q,
+                  answered: false,
+                  data: {
+                    ...q.data,
+                    answer: q.type === TestQuestionType.Match ? [] : undefined,
+                  },
+                } as TestQuestion)
+              : q,
+          );
+          const nextAnsweredCount = question.answered
+            ? Math.max(0, state.answeredCount - 1)
+            : state.answeredCount;
+          return {
+            timeline: nextTimeline,
+            answeredCount: nextAnsweredCount,
+            allAnswered: nextAnsweredCount === nextTimeline.length,
+          };
         });
       },
       setEndedAt: (date) => {
@@ -421,6 +461,8 @@ export const createTestStore = (
             },
           ]);
         };
+
+        const updatedWriteQuestions = new Map<number, TestQuestion>();
 
         for (const [index, question] of state.timeline.entries()) {
           switch (question.type) {
@@ -490,20 +532,26 @@ export const createTestStore = (
                     : data.term.word,
                 ) == EvaluationResult.Correct;
 
-              data.evaluation = evaluation;
-              data.cortexResponse = cortexResponse;
+              updatedWriteQuestions.set(index, {
+                ...question,
+                data: {
+                  ...data,
+                  evaluation,
+                  cortexResponse,
+                },
+              });
 
-              if (data.evaluation) {
+              if (evaluation) {
                 increment(question.type);
                 answerCorrectly(index);
 
-                if ((data.cortexResponse?.entailment?.score ?? 1) < 0.7) {
+                if ((cortexResponse?.entailment?.score ?? 1) < 0.7) {
                   pushRemark(data.term.id, true, CORRECT_IS_SIMILAR);
                   break;
                 }
               }
 
-              pushRemark(data.term.id, data.evaluation);
+              pushRemark(data.term.id, evaluation);
 
               break;
             }
@@ -532,6 +580,13 @@ export const createTestStore = (
           }
         }
 
+        const nextTimeline =
+          updatedWriteQuestions.size > 0
+            ? state.timeline.map(
+                (q, idx) => updatedWriteQuestions.get(idx) ?? q,
+              )
+            : state.timeline;
+
         set({
           result: {
             score,
@@ -539,14 +594,16 @@ export const createTestStore = (
             byQuestion,
             remarks,
           },
-          timeline: [...state.timeline],
+          timeline: nextTimeline,
         });
       },
       reset: () => {
         set({
           result: undefined,
-          outline: Array.from([]),
-          timeline: Array.from([]),
+          outline: [],
+          timeline: [],
+          answeredCount: 0,
+          allAnswered: false,
         });
 
         const state = get();

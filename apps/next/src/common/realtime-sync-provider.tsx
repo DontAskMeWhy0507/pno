@@ -21,7 +21,14 @@ export default function RealtimeSyncProvider() {
 
   const seededRecentUserRef = React.useRef<string | null>(null);
   const prevQuizVersionRef = React.useRef<string | null>(null);
+  const prevAnkiVersionRef = React.useRef<string | null>(null);
   const prevIeltsVersionRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    prevQuizVersionRef.current = null;
+    prevAnkiVersionRef.current = null;
+    prevIeltsVersionRef.current = null;
+  }, [userId]);
 
   React.useEffect(() => {
     if (typeof document === "undefined") return;
@@ -69,8 +76,19 @@ export default function RealtimeSyncProvider() {
     ) {
       void utils.recent.get.invalidate();
       void utils.studySets.byId.invalidate();
+      void utils.anki.getDeckTree.invalidate();
     }
     prevQuizVersionRef.current = versions.quizVersion;
+
+    if (
+      prevAnkiVersionRef.current !== null &&
+      prevAnkiVersionRef.current !== versions.ankiVersion
+    ) {
+      void utils.anki.getDeckTree.invalidate();
+      void utils.anki.getReviewQueue.invalidate();
+      void utils.recent.get.invalidate();
+    }
+    prevAnkiVersionRef.current = versions.ankiVersion;
 
     if (
       prevIeltsVersionRef.current !== null &&
@@ -87,6 +105,8 @@ export default function RealtimeSyncProvider() {
     return subscribeSync((msg) => {
       if (msg.scope === "quiz" || msg.scope === "all") {
         void utils.recent.get.invalidate();
+        void utils.anki.getDeckTree.invalidate();
+        void utils.anki.getReviewQueue.invalidate();
         if (msg.entityId) {
           void utils.studySets.byId.invalidate({ studySetId: msg.entityId });
         } else {

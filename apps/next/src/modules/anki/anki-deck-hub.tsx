@@ -1,10 +1,9 @@
 import dynamic from "next/dynamic";
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 
 import {
-  flattenAnkiDeckTree,
   getAncestorDeckNames,
   getDeckShortName,
 } from "@pno/lib/src/anki/deck-tree";
@@ -13,6 +12,9 @@ import { outfit } from "@pno/lib/chakra-theme";
 import { api } from "@pno/trpc";
 
 import {
+  Alert,
+  AlertDescription,
+  AlertIcon,
   Badge,
   Box,
   Button,
@@ -97,6 +99,89 @@ export interface AnkiDeckHubProps {
   data: SetData;
 }
 
+interface EditAnkiDeckModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialTitle: string;
+  initialDescription: string;
+  isSaving: boolean;
+  onSubmit: (title: string, description: string) => void;
+}
+
+const EditAnkiDeckModal: React.FC<EditAnkiDeckModalProps> = ({
+  isOpen,
+  onClose,
+  initialTitle,
+  initialDescription,
+  isSaving,
+  onSubmit,
+}) => {
+  const [titleInput, setTitleInput] = useState(initialTitle);
+  const [descInput, setDescInput] = useState(initialDescription);
+
+  useEffect(() => {
+    if (isOpen) {
+      setTitleInput(initialTitle);
+      setDescInput(initialDescription);
+    }
+  }, [isOpen, initialTitle, initialDescription]);
+
+  const handleSave = () => {
+    const trimmed = titleInput.trim();
+    if (isSaving || !trimmed) return;
+    onSubmit(trimmed, descInput.trim());
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      isCentered
+      size={{ base: "full", md: "md" }}
+    >
+      <ModalOverlay />
+      <ModalContent>
+        <ModalHeader fontFamily={outfit.style.fontFamily} fontWeight={800}>
+          Edit Anki Deck
+        </ModalHeader>
+        <ModalCloseButton rounded="full" top={4} right={4} />
+        <ModalBody>
+          <Stack spacing={4}>
+            <FormControl isRequired>
+              <FormLabel fontWeight={700}>Deck Title</FormLabel>
+              <Input
+                value={titleInput}
+                onChange={(e) => setTitleInput(e.target.value)}
+              />
+            </FormControl>
+            <FormControl>
+              <FormLabel fontWeight={700}>Description</FormLabel>
+              <Textarea
+                value={descInput}
+                onChange={(e) => setDescInput(e.target.value)}
+                rows={3}
+              />
+            </FormControl>
+          </Stack>
+        </ModalBody>
+        <ModalFooter gap={3}>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            colorScheme="blue"
+            isLoading={isSaving}
+            isDisabled={!titleInput.trim() || isSaving}
+            onClick={handleSave}
+          >
+            Save
+          </Button>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+};
+
 export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const router = useRouter();
   const toast = useToast();
@@ -111,55 +196,81 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
   const [isEditDeckOpen, setIsEditDeckOpen] = useState(false);
-  const [deckTitleInput, setDeckTitleInput] = useState(data.title);
-  const [deckDescInput, setDeckDescInput] = useState(data.description || "");
   const [deleteDeckModalOpen, setDeleteDeckModalOpen] = useState(false);
+
+  const navigatingRef = useRef(false);
+  useEffect(() => {
+    const resetNav = () => {
+      navigatingRef.current = false;
+    };
+    router.events.on("routeChangeComplete", resetNav);
+    router.events.on("routeChangeError", resetNav);
+    return () => {
+      navigatingRef.current = false;
+      router.events.off("routeChangeComplete", resetNav);
+      router.events.off("routeChangeError", resetNav);
+    };
+  }, [router.events]);
+
+  const navigateOnce = useCallback(
+    (targetUrl: string) => {
+      if (navigatingRef.current) return;
+      navigatingRef.current = true;
+      void router
+        .push(targetUrl)
+        .then((ok) => {
+          if (!ok) navigatingRef.current = false;
+        })
+        .catch(() => {
+          navigatingRef.current = false;
+        });
+    },
+    [router],
+  );
 
   const { data: session, status } = useSession();
   const isOwner = session?.user?.id === data.userId;
 
+  const rawAnkiTemplate = (data as SetData & { ankiTemplate?: unknown })
+    .ankiTemplate;
   const deckTemplate = useMemo(
-    () =>
-      parseAnkiDeckTemplate(
-        (data as SetData & { ankiTemplate?: unknown }).ankiTemplate,
-      ),
-    [data],
+    () => parseAnkiDeckTemplate(rawAnkiTemplate),
+    [rawAnkiTemplate],
   );
 
   const timezoneOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), []);
   const queueQuery = api.anki.getReviewQueue.useQuery(
-    { studySetId: data.id, timezoneOffsetMinutes },
+    {
+      studySetId: data.id,
+      timezoneOffsetMinutes,
+      ignoreDailyLimit: false,
+      includeCards: false,
+    },
     { staleTime: 0, refetchOnMount: "always", enabled: status === "authenticated" },
   );
 
-  const hasAncestors = data.title.includes("::");
-  const deckTreeQuery = api.anki.getDeckTree.useQuery(
-    { timezoneOffsetMinutes },
-    {
-      staleTime: 0,
-      refetchOnMount: "always",
-      enabled: status === "authenticated" && isOwner && hasAncestors,
-    },
-  );
-
   const ancestorBreadcrumbs = useMemo(() => {
+    if (queueQuery.data?.ancestors) {
+      return queueQuery.data.ancestors;
+    }
     const ancestors = getAncestorDeckNames(data.title);
     if (ancestors.length === 0) return [];
-    const flat = flattenAnkiDeckTree(deckTreeQuery.data?.tree ?? []);
-    const byTitle = new Map(flat.map((n) => [n.title, n.id]));
     return ancestors.map((fullTitle) => ({
       fullTitle,
       shortName: getDeckShortName(fullTitle),
-      id: byTitle.get(fullTitle) ?? null,
+      id: null as string | null,
     }));
-  }, [data.title, deckTreeQuery.data?.tree]);
+  }, [data.title, queueQuery.data?.ancestors]);
 
   const shortDeckTitle = useMemo(
     () => getDeckShortName(data.title),
     [data.title],
   );
   const subdecks = queueQuery.data?.subdecks ?? [];
+  const isQueueLoading = status === "loading" || queueQuery.isInitialLoading;
   const totalCardsCount = queueQuery.data?.totalCards ?? data.terms.length;
+  const directCardsCount =
+    queueQuery.data?.directCardsCount ?? data.terms.length;
 
   const updateDeckMutation = api.anki.updateDeck.useMutation({
     onMutate: async (vars) => {
@@ -211,15 +322,15 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
       setIsEditDeckOpen(false);
       return { prevSet, prevRecent, byIdInput };
     },
-    onSuccess: async () => {
+    onSuccess: () => {
       broadcastSync("quiz", data.id);
-      await Promise.all([
+      toast({ title: "Deck details updated", status: "success", duration: 2000 });
+      void Promise.all([
         utils.studySets.invalidate(),
         utils.recent.get.invalidate(),
         utils.anki.getDeckTree.invalidate(),
         utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
       ]);
-      toast({ title: "Deck details updated", status: "success", duration: 2000 });
     },
     onError: (err, _vars, ctx) => {
       if (ctx?.prevSet) {
@@ -261,17 +372,23 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
       }
       return { prevRecent };
     },
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       if (ctx?.prevRecent) {
         utils.recent.get.setData(undefined, ctx.prevRecent);
         if (session?.user?.id) {
           writeRecentCache(session.user.id, ctx.prevRecent);
         }
       }
+      toast({
+        title: "Failed to delete deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
     },
     onSuccess: async () => {
       broadcastSync("quiz", data.id);
-      await Promise.all([
+      void Promise.all([
         utils.recent.get.invalidate(),
         utils.anki.getDeckTree.invalidate(),
       ]);
@@ -279,12 +396,17 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
     },
   });
 
-  const counts = queueQuery.data?.counts || {
-    new: data.terms.length,
-    learn: 0,
-    review: 0,
-    totalDue: data.terms.length,
-  };
+  const counts = queueQuery.data?.counts ?? null;
+
+  const handleAddCard = useCallback(() => {
+    setEditingCard(null);
+    setIsCardModalOpen(true);
+  }, []);
+
+  const handleEditCard = useCallback((card: EditableAnkiCard) => {
+    setEditingCard(card);
+    setIsCardModalOpen(true);
+  }, []);
 
   return (
     <Container maxW="5xl" px={{ base: 3, sm: 6 }} py={{ base: 4, md: 8 }}>
@@ -295,7 +417,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             size="sm"
             variant="ghost"
             leftIcon={<IconArrowLeft size={16} />}
-            onClick={() => router.push("/home")}
+            onClick={() => navigateOnce("/home")}
           >
             Home
           </Button>
@@ -330,7 +452,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                             variant="link"
                             colorScheme="purple"
                             fontWeight={600}
-                            onClick={() => router.push(`/${crumb.id}`)}
+                            onClick={() => navigateOnce(`/${crumb.id}`)}
                           >
                             {crumb.shortName}
                           </Button>
@@ -360,7 +482,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                     size={{ base: "md", md: "lg" }}
                     colorScheme="orange"
                     leftIcon={<IconPlayerPlay size={18} />}
-                    onClick={() => router.push(`/${data.id}/anki`)}
+                    onClick={() => navigateOnce(`/${data.id}/anki`)}
                     fontSize="md"
                     px={{ base: 6, md: 8 }}
                     h={{ base: "44px", md: "52px" }}
@@ -427,11 +549,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                         h={{ base: "40px", md: "44px" }}
                         variant="ghost"
                         leftIcon={<IconEdit size={16} />}
-                        onClick={() => {
-                          setDeckTitleInput(data.title);
-                          setDeckDescInput(data.description || "");
-                          setIsEditDeckOpen(true);
-                        }}
+                        onClick={() => setIsEditDeckOpen(true)}
                       >
                         Edit Deck
                       </Button>
@@ -454,6 +572,26 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         </Card>
 
         {/* SRS Status Summary Grid (compact 3-column row even on phones) */}
+        {queueQuery.isError && (
+          <Alert status="error" rounded="xl" justifyContent="space-between" flexWrap="wrap" gap={2}>
+            <HStack spacing={2}>
+              <AlertIcon />
+              <AlertDescription fontSize="sm">
+                {queueQuery.error?.message ||
+                  "Unable to load due counts for this deck right now."}
+              </AlertDescription>
+            </HStack>
+            <Button
+              size="xs"
+              colorScheme="red"
+              variant="outline"
+              onClick={() => void queueQuery.refetch()}
+            >
+              Retry
+            </Button>
+          </Alert>
+        )}
+
         <SimpleGrid columns={3} gap={{ base: 2, sm: 4 }}>
           <Card
             bg={cardBg}
@@ -483,7 +621,13 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                   New
                 </Text>
                 <Heading size={{ base: "md", sm: "lg" }} color="blue.500">
-                  {queueQuery.isLoading ? <Spinner size="sm" /> : counts.new}
+                  {isQueueLoading ? (
+                    <Spinner size="sm" />
+                  ) : counts ? (
+                    counts.new
+                  ) : (
+                    "—"
+                  )}
                 </Heading>
               </Stack>
             </HStack>
@@ -517,7 +661,13 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                   Learning
                 </Text>
                 <Heading size={{ base: "md", sm: "lg" }} color="red.500">
-                  {queueQuery.isLoading ? <Spinner size="sm" /> : counts.learn}
+                  {isQueueLoading ? (
+                    <Spinner size="sm" />
+                  ) : counts ? (
+                    counts.learn
+                  ) : (
+                    "—"
+                  )}
                 </Heading>
               </Stack>
             </HStack>
@@ -551,7 +701,13 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                   To Review
                 </Text>
                 <Heading size={{ base: "md", sm: "lg" }} color="green.500">
-                  {queueQuery.isLoading ? <Spinner size="sm" /> : counts.review}
+                  {isQueueLoading ? (
+                    <Spinner size="sm" />
+                  ) : counts ? (
+                    counts.review
+                  ) : (
+                    "—"
+                  )}
                 </Heading>
               </Stack>
             </HStack>
@@ -565,19 +721,21 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
               <Icon as={IconFlame} boxSize={5} color="orange.400" flexShrink={0} />
               <Text fontSize="sm" color={secondaryColor}>
                 Total cards:{" "}
-                {queueQuery.isLoading ? (
+                {isQueueLoading ? (
                   <Spinner size="xs" mx={1} />
+                ) : queueQuery.isError ? (
+                  <b>—</b>
                 ) : (
                   <>
                     <b>{totalCardsCount.toLocaleString()}</b>
                     {subdecks.length > 0 &&
-                      totalCardsCount !== data.terms.length && (
+                      totalCardsCount !== directCardsCount && (
                         <>
                           {" "}
-                          ({data.terms.length.toLocaleString()} directly in this
+                          ({directCardsCount.toLocaleString()} directly in this
                           deck ·{" "}
                           {(
-                            totalCardsCount - data.terms.length
+                            totalCardsCount - directCardsCount
                           ).toLocaleString()}{" "}
                           in {subdecks.length} subdecks)
                         </>
@@ -621,7 +779,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         </Card>
 
         {/* Subdecks */}
-        {queueQuery.isLoading && subdecks.length === 0 && (
+        {isQueueLoading && subdecks.length === 0 && (
           <HStack spacing={2} color={secondaryColor} fontSize="sm">
             <Spinner size="xs" />
             <Text>Loading subdecks &amp; due counts...</Text>
@@ -646,15 +804,12 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           rootStudySetId={data.id}
           rootTitle={data.title}
           subdecks={subdecks}
+          totalCardsCount={totalCardsCount}
+          subdecksCount={subdecks.length}
+          isQueueLoading={isQueueLoading}
           isOwner={isOwner}
-          onAddCard={() => {
-            setEditingCard(null);
-            setIsCardModalOpen(true);
-          }}
-          onEditCard={(card) => {
-            setEditingCard(card);
-            setIsCardModalOpen(true);
-          }}
+          onAddCard={handleAddCard}
+          onEditCard={handleEditCard}
         />
       </Stack>
 
@@ -667,6 +822,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
             setEditingCard(null);
           }}
           studySetId={editingCard?.studySetId ?? data.id}
+          rootStudySetId={data.id}
           deckTemplate={deckTemplate}
           card={editingCard}
         />
@@ -708,58 +864,21 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
       )}
 
       {/* Edit Deck Title & Description Modal */}
-      <Modal
+      <EditAnkiDeckModal
         isOpen={isEditDeckOpen}
         onClose={() => setIsEditDeckOpen(false)}
-        isCentered
-        size={{ base: "full", md: "md" }}
-      >
-        <ModalOverlay />
-        <ModalContent>
-          <ModalHeader fontFamily={outfit.style.fontFamily} fontWeight={800}>
-            Edit Anki Deck
-          </ModalHeader>
-          <ModalCloseButton rounded="full" top={4} right={4} />
-          <ModalBody>
-            <Stack spacing={4}>
-              <FormControl isRequired>
-                <FormLabel fontWeight={700}>Deck Title</FormLabel>
-                <Input
-                  value={deckTitleInput}
-                  onChange={(e) => setDeckTitleInput(e.target.value)}
-                />
-              </FormControl>
-              <FormControl>
-                <FormLabel fontWeight={700}>Description</FormLabel>
-                <Textarea
-                  value={deckDescInput}
-                  onChange={(e) => setDeckDescInput(e.target.value)}
-                  rows={3}
-                />
-              </FormControl>
-            </Stack>
-          </ModalBody>
-          <ModalFooter gap={3}>
-            <Button variant="ghost" onClick={() => setIsEditDeckOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              colorScheme="blue"
-              isLoading={updateDeckMutation.isLoading}
-              isDisabled={!deckTitleInput.trim()}
-              onClick={() =>
-                updateDeckMutation.mutate({
-                  studySetId: data.id,
-                  title: deckTitleInput.trim(),
-                  description: deckDescInput.trim(),
-                })
-              }
-            >
-              Save
-            </Button>
-          </ModalFooter>
-        </ModalContent>
-      </Modal>
+        initialTitle={data.title}
+        initialDescription={data.description || ""}
+        isSaving={updateDeckMutation.isLoading}
+        onSubmit={(title, description) => {
+          if (updateDeckMutation.isLoading) return;
+          updateDeckMutation.mutate({
+            studySetId: data.id,
+            title,
+            description,
+          });
+        }}
+      />
 
       <ConfirmModal
         isOpen={deleteDeckModalOpen}
@@ -774,7 +893,10 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
         }
         actionText="Delete Deck"
         isLoading={deleteDeckMutation.isLoading}
-        onConfirm={() => deleteDeckMutation.mutate({ studySetId: data.id })}
+        onConfirm={() => {
+          if (deleteDeckMutation.isLoading) return;
+          deleteDeckMutation.mutate({ studySetId: data.id });
+        }}
         destructive
       />
     </Container>

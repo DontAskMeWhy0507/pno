@@ -2,35 +2,51 @@ import { useRouter } from "next/router";
 import React from "react";
 import LoadingBar, { type LoadingBarRef } from "react-top-loading-bar";
 
+const HOME_PATH_REGEX = /^\/home$/;
+const SET_PATH_REGEX =
+  /^\/c[a-zA-Z0-9_-]{20,32}(?:\/(?:anki|learn|test|flashcards|match(?:\/leaderboard)?|edit|create|collab|blocks|crossword|gravity))?$/;
+const PROFILE_PATH_REGEX = /^\/@[a-zA-Z0-9-_]+$/;
+const FOLDER_PATH_REGEX =
+  /^\/@[a-zA-Z0-9-_]+\/folders\/[^/]+(?:\/(?:flashcards|match(?:\/leaderboard)?))?$/;
+
+export function shouldShowTopLoadingBar(url: string): boolean {
+  const path = url.split(/[?#]/)[0] ?? url;
+  return (
+    HOME_PATH_REGEX.test(path) ||
+    SET_PATH_REGEX.test(path) ||
+    PROFILE_PATH_REGEX.test(path) ||
+    FOLDER_PATH_REGEX.test(path)
+  );
+}
+
 export const TopLoadingBar = () => {
   const router = useRouter();
 
   const barRef = React.useRef<LoadingBarRef>(null);
+  const startedRef = React.useRef(false);
 
   React.useEffect(() => {
-    const setRegex = /^\/c([a-zA-Z0-9_-]{24})$/;
-    const profileRegex = /^\/@([a-zA-Z0-9-_]+)$/;
-    const folderRegex = /^\/@([a-zA-Z0-9-_]+)\/folders\/[^\/]*$/;
-
-    const unified = new RegExp(
-      `^(${[setRegex, profileRegex, folderRegex]
-        .map((r) => r.source)
-        .join("|")})$`,
-    );
-
     const routeChangeStart = (url: string) => {
-      if (unified.test(url)) barRef.current?.continuousStart(20, 750);
+      if (shouldShowTopLoadingBar(url)) {
+        startedRef.current = true;
+        barRef.current?.continuousStart(20, 750);
+      }
     };
-    const routeChangeComplete = (url: string) => {
-      if (unified.test(url)) barRef.current?.complete();
+    const routeChangeFinish = () => {
+      if (startedRef.current) {
+        startedRef.current = false;
+        barRef.current?.complete();
+      }
     };
 
     router.events.on("routeChangeStart", routeChangeStart);
-    router.events.on("routeChangeComplete", routeChangeComplete);
+    router.events.on("routeChangeComplete", routeChangeFinish);
+    router.events.on("routeChangeError", routeChangeFinish);
 
     return () => {
       router.events.off("routeChangeStart", routeChangeStart);
-      router.events.off("routeChangeComplete", routeChangeComplete);
+      router.events.off("routeChangeComplete", routeChangeFinish);
+      router.events.off("routeChangeError", routeChangeFinish);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

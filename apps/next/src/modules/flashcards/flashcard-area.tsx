@@ -14,16 +14,27 @@ export const FlashcardArea = () => {
     () => [...terms].sort((a, b) => a.rank - b.rank).map((t) => t.id),
     [terms],
   );
-
-  const shuffle = useContainerContext((s) => s.shuffleFlashcards);
-  const [termOrder, setTermOrder] = React.useState<string[]>(
-    shuffle ? shuffleArray(Array.from(_termOrder)) : _termOrder,
+  const termOrderKey = React.useMemo(
+    () => _termOrder.join("\0"),
+    [_termOrder],
   );
 
+  const shuffle = useContainerContext((s) => s.shuffleFlashcards);
+  const [termOrder, setTermOrder] = React.useState<string[]>(() =>
+    shuffle ? shuffleArray(Array.from(_termOrder)) : _termOrder,
+  );
+  const prevDepsRef = React.useRef({ shuffle, termOrderKey });
+
   React.useEffect(() => {
+    if (
+      prevDepsRef.current.shuffle === shuffle &&
+      prevDepsRef.current.termOrderKey === termOrderKey
+    ) {
+      return;
+    }
+    prevDepsRef.current = { shuffle, termOrderKey };
     setTermOrder(shuffle ? shuffleArray(Array.from(_termOrder)) : _termOrder);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shuffle, JSON.stringify(_termOrder)]);
+  }, [shuffle, termOrderKey, _termOrder]);
 
   return (
     <RootFlashcardWrapper

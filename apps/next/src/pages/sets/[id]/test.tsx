@@ -69,50 +69,24 @@ const TestContainer = () => {
 
   const [hasUnansweredOpen, setHasUnansweredOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
-  const submitTimeoutRef = React.useRef<number | null>(null);
   const submittingRef = React.useRef(false);
 
-  React.useEffect(() => {
-    return () => {
-      if (submitTimeoutRef.current !== null) {
-        window.clearTimeout(submitTimeoutRef.current);
-      }
-    };
-  }, []);
+  const finishSubmit = (cortexGraded: Parameters<typeof submit>[0] = []) => {
+    submit(cortexGraded);
+    setLoading(false);
+    submittingRef.current = false;
+  };
 
   const bulkGrade = api.cortex.bulkGrade.useMutation({
     onSuccess: (data) => {
-      const endedAt = store.getState().endedAt?.getTime() ?? Date.now();
-      stateSubmit(data, Date.now() - endedAt);
+      finishSubmit(data);
     },
     onError: () => {
       // Fall back to deterministic local grading instead of hanging on LoadingView
-      const endedAt = store.getState().endedAt?.getTime() ?? Date.now();
-      stateSubmit([], Date.now() - endedAt);
+      finishSubmit([]);
     },
     retry: (count) => count <= 2,
   });
-
-  const stateSubmit = (
-    cortexGraded: Parameters<typeof submit>[0] = [],
-    apiElapsedMs: number,
-  ) => {
-    const doSubmit = () => {
-      submit(cortexGraded);
-      setLoading(false);
-      submittingRef.current = false;
-    };
-
-    if (apiElapsedMs > 2000) doSubmit();
-    else
-      submitTimeoutRef.current = window.setTimeout(
-        doSubmit,
-        Math.max(
-          0,
-          Math.floor(Math.random() * 2000) + 2000 - Math.min(1000, apiElapsedMs),
-        ),
-      );
-  };
 
   const checkAllAnswered = () => {
     return store.getState().timeline.every((question) => question.answered);
@@ -190,11 +164,12 @@ const TestContainer = () => {
     submittingRef.current = true;
     setHasUnansweredOpen(false);
     setEndedAt(new Date());
-    setLoading(true);
 
     const cortexEligible = getCortexEligible();
-    if (!cortexEligible.length) stateSubmit([], 0);
-    else {
+    if (!cortexEligible.length) {
+      finishSubmit([]);
+    } else {
+      setLoading(true);
       bulkGrade.mutate({ answers: cortexEligible });
     }
   };

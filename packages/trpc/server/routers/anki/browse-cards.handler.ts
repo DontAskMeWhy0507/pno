@@ -52,6 +52,8 @@ export const browseCardsHandler = async ({
       totalSubtreeCards: 0,
       page: 1,
       pageSize: input.pageSize,
+      offset: input.offset ?? 0,
+      limit: input.limit ?? input.pageSize,
       totalPages: 1,
       subdeckOptions: [],
       stateCounts: {
@@ -115,6 +117,8 @@ export const browseCardsHandler = async ({
       totalSubtreeCards,
       page: 1,
       pageSize: input.pageSize,
+      offset: input.offset ?? 0,
+      limit: input.limit ?? input.pageSize,
       totalPages: 1,
       subdeckOptions,
       stateCounts: {
@@ -128,6 +132,12 @@ export const browseCardsHandler = async ({
     };
   }
 
+  const needle = foldAnkiSearchText(input.search.trim());
+  const needsSearch = needle.length > 0;
+  const needsAlphaSort =
+    input.sortBy === "alpha_asc" || input.sortBy === "alpha_desc";
+
+  // Step 1: Lightweight scalar scan (avoid wordRichText/assetUrl and avoid HTML-stripping unless searching/alpha-sorting)
   const [terms, schedules] = await Promise.all([
     ctx.prisma.term.findMany({
       where: { studySetId: { in: queryDeckIds }, ephemeral: false },
@@ -136,10 +146,8 @@ export const browseCardsHandler = async ({
         id: true,
         studySetId: true,
         rank: true,
-        word: true,
-        definition: true,
-        wordRichText: true,
-        assetUrl: true,
+        ...(needsSearch || needsAlphaSort ? { word: true } : {}),
+        ...(needsSearch ? { definition: true } : {}),
       },
     }),
     ctx.prisma.ankiCardSchedule.findMany({
@@ -157,7 +165,6 @@ export const browseCardsHandler = async ({
   ]);
 
   const scheduleByTermId = new Map(schedules.map((s) => [s.termId, s]));
-  const needle = foldAnkiSearchText(input.search.trim());
 
   const stateCounts = {
     all: 0,
@@ -168,17 +175,13 @@ export const browseCardsHandler = async ({
     suspended: 0,
   };
 
-  type EnrichedRow = {
+  type LightweightRow = {
     id: string;
     studySetId: string;
     deckTitle: string;
     deckShortName: string;
     deckIdx: number;
     rank: number;
-    word: string;
-    definition: string;
-    wordRichText: unknown;
-    assetUrl: string | null;
     frontPreview: string;
     backPreview: string;
     state: AnkiBrowserCardState;
@@ -190,7 +193,7 @@ export const browseCardsHandler = async ({
     due: Date | null;
   };
 
-  const searchFiltered: EnrichedRow[] = [];
+  const searchFiltered: LightweightRow[] = [];
 
   for (const t of terms) {
     const deckMeta = deckMetaById.get(t.studySetId);
@@ -212,10 +215,15 @@ export const browseCardsHandler = async ({
       state = "young";
     }
 
-    const frontPreview = stripAnkiHtmlToPlainText(t.word);
-    const backPreview = stripAnkiHtmlToPlainText(t.definition);
+    const rawWord = (t as { word?: string }).word ?? "";
+    const rawDefinition = (t as { definition?: string }).definition ?? "";
+    const frontPreview =
+      needsSearch || needsAlphaSort ? stripAnkiHtmlToPlainText(rawWord) : "";
+    const backPreview = needsSearch
+      ? stripAnkiHtmlToPlainText(rawDefinition)
+      : "";
 
-    if (needle) {
+    if (needsSearch) {
       const hay = foldAnkiSearchText(
         `${frontPreview} ${backPreview} ${deckShortName}`,
       );
@@ -238,10 +246,6 @@ export const browseCardsHandler = async ({
       deckShortName,
       deckIdx: deckOrderIndex.get(t.studySetId) ?? 0,
       rank: t.rank,
-      word: t.word,
-      definition: t.definition,
-      wordRichText: t.wordRichText,
-      assetUrl: t.assetUrl,
       frontPreview: frontPreview || "(Card)",
       backPreview,
       state,
@@ -269,7 +273,7 @@ export const browseCardsHandler = async ({
           }) || a.rank - b.rank
         );
       case "due_asc": {
-        const rankTier = (r: EnrichedRow) =>
+        const rankTier = (r: LightweightRow) =>
           r.due && r.state !== "suspended" ? 0 : r.state === "new" ? 1 : 2;
         const tierDiff = rankTier(a) - rankTier(b);
         if (tierDiff !== 0) return tierDiff;
@@ -277,7 +281,7 @@ export const browseCardsHandler = async ({
         return a.deckIdx - b.deckIdx || a.rank - b.rank;
       }
       case "due_desc": {
-        const rankTier = (r: EnrichedRow) =>
+        const rankTier = (r: LightweightRow) =>
           r.due && r.state !== "suspended" ? 0 : r.state === "new" ? 1 : 2;
         const tierDiff = rankTier(a) - rankTier(b);
         if (tierDiff !== 0) return tierDiff;
@@ -299,11 +303,56 @@ export const browseCardsHandler = async ({
 
   const totalCount = searchFiltered.length;
   const totalPages = Math.max(1, Math.ceil(totalCount / input.pageSize));
-  const safePage = Math.min(Math.max(1, input.page), totalPages);
-  const start = (safePage - 1) * input.pageSize;
-  const items = searchFiltered
-    .slice(start, start + input.pageSize)
-    .map(({ deckIdx: _deckIdx, ...rest }) => rest);
+  const sliceLimit = input.limit ?? input.pageSize;
+  const start =
+    typeof input.offset === "number"
+      ? input.offset
+      : (Math.min(Math.max(1, input.page), totalPages) - 1) * input.pageSize;
+  const safePage =
+    typeof input.offset === "number"
+      ? Math.min(Math.floor(input.offset / input.pageSize) + 1, totalPages)
+      : Math.min(Math.max(1, input.page), totalPages);
+  const paged = searchFiltered.slice(start, start + sliceLimit);
+
+  // Step 2: Fetch full content & strip HTML ONLY for the <= 15 sliced items
+  const pagedIds = paged.map((r) => r.id);
+  const fullTerms =
+    pagedIds.length > 0
+      ? await ctx.prisma.term.findMany({
+          where: { id: { in: pagedIds } },
+          select: {
+            id: true,
+            word: true,
+            definition: true,
+            wordRichText: true,
+            assetUrl: true,
+          },
+        })
+      : [];
+  const fullById = new Map(fullTerms.map((t) => [t.id, t]));
+
+  const items = paged.map(({ deckIdx: _deckIdx, ...rest }) => {
+    const full = fullById.get(rest.id);
+    const word = full?.word ?? "";
+    const definition = full?.definition ?? "";
+    const frontPreview =
+      needsSearch || needsAlphaSort
+        ? rest.frontPreview
+        : stripAnkiHtmlToPlainText(word) || "(Card)";
+    const backPreview = needsSearch
+      ? rest.backPreview
+      : stripAnkiHtmlToPlainText(definition);
+
+    return {
+      ...rest,
+      word,
+      definition,
+      wordRichText: full?.wordRichText ?? null,
+      assetUrl: full?.assetUrl ?? null,
+      frontPreview,
+      backPreview,
+    };
+  });
 
   return {
     items,
@@ -311,6 +360,8 @@ export const browseCardsHandler = async ({
     totalSubtreeCards,
     page: safePage,
     pageSize: input.pageSize,
+    offset: start,
+    limit: sliceLimit,
     totalPages,
     subdeckOptions,
     stateCounts,

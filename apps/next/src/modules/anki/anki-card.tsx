@@ -78,17 +78,18 @@ export interface AnkiCardProps {
   answerRef?: React.RefObject<HTMLDivElement>;
 }
 
-export const AnkiCard: React.FC<AnkiCardProps> = ({
-  frontHtml,
-  backHtml,
-  assetUrl,
-  customCss,
-  isAnswerShown,
-  replaySignal = 0,
-  disableAutoPlay = false,
-  onFlip,
-  answerRef,
-}) => {
+export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
+  ({
+    frontHtml,
+    backHtml,
+    assetUrl,
+    customCss,
+    isAnswerShown,
+    replaySignal = 0,
+    disableAutoPlay = false,
+    onFlip,
+    answerRef,
+  }) => {
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
   const clozeBg = useColorModeValue("orange.100", "orange.900");
@@ -259,9 +260,15 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
     startSideQueue,
   ]);
 
-  // Replay active side's full audio sequence on R hotkey
+  const prevReplaySignalRef = useRef(replaySignal);
+
+  // Replay active side's full audio sequence on R hotkey only when replaySignal increments
   useEffect(() => {
-    if (replaySignal <= 0) return;
+    if (replaySignal <= 0 || replaySignal === prevReplaySignalRef.current) {
+      prevReplaySignalRef.current = replaySignal;
+      return;
+    }
+    prevReplaySignalRef.current = replaySignal;
     stopAllAnkiAudio();
     if (isAnswerShown) {
       const target =
@@ -296,6 +303,44 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
       }
     },
     [triggerClip],
+  );
+
+  const handleManualPlay = useCallback(() => {
+    autoQueueRef.current = null;
+  }, []);
+
+  const frontClipEndHandlers = useMemo(
+    () =>
+      frontAudioSources.map(
+        (_, idx) => () =>
+          handleClipEnded("front", idx, frontAudioSources.length),
+      ),
+    [frontAudioSources, handleClipEnded],
+  );
+
+  const backClipEndHandlers = useMemo(
+    () =>
+      newBackAudioSources.map(
+        (_, idx) => () =>
+          handleClipEnded("back", idx, newBackAudioSources.length),
+      ),
+    [newBackAudioSources, handleClipEnded],
+  );
+
+  const handlePlayAllFront = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      startSideQueue("front", frontAudioSources);
+    },
+    [frontAudioSources, startSideQueue],
+  );
+
+  const handlePlayAllBack = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      startSideQueue("back", newBackAudioSources);
+    },
+    [newBackAudioSources, startSideQueue],
   );
 
   const showSeparateAsset =
@@ -415,12 +460,8 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
                         : undefined
                     }
                     playTrigger={triggers[`front-${i}`] ?? 0}
-                    onEnded={() =>
-                      handleClipEnded("front", i, frontAudioSources.length)
-                    }
-                    onManualPlay={() => {
-                      autoQueueRef.current = null;
-                    }}
+                    onEnded={frontClipEndHandlers[i]}
+                    onManualPlay={handleManualPlay}
                   />
                 </WrapItem>
               ))}
@@ -433,10 +474,7 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
                     variant="ghost"
                     colorScheme="gray"
                     leftIcon={<IconPlayerPlay size={15} />}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      startSideQueue("front", frontAudioSources);
-                    }}
+                    onClick={handlePlayAllFront}
                   >
                     Play All
                   </Button>
@@ -541,16 +579,8 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
                             : undefined
                         }
                         playTrigger={triggers[`back-${i}`] ?? 0}
-                        onEnded={() =>
-                          handleClipEnded(
-                            "back",
-                            i,
-                            newBackAudioSources.length,
-                          )
-                        }
-                        onManualPlay={() => {
-                      autoQueueRef.current = null;
-                    }}
+                        onEnded={backClipEndHandlers[i]}
+                        onManualPlay={handleManualPlay}
                       />
                     </WrapItem>
                   ))}
@@ -563,10 +593,7 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
                         variant="ghost"
                         colorScheme="gray"
                         leftIcon={<IconPlayerPlay size={15} />}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          startSideQueue("back", newBackAudioSources);
-                        }}
+                        onClick={handlePlayAllBack}
                       >
                         Play All
                       </Button>
@@ -580,6 +607,9 @@ export const AnkiCard: React.FC<AnkiCardProps> = ({
       </CardBody>
     </Card>
   );
-};
+  },
+);
+
+AnkiCard.displayName = "AnkiCard";
 
 export default AnkiCard;

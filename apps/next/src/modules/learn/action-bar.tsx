@@ -1,3 +1,4 @@
+import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { api } from "@pno/trpc";
@@ -5,23 +6,23 @@ import { api } from "@pno/trpc";
 import { Box, Button, Container, Flex, Text } from "@chakra-ui/react";
 
 import { useAuthedSet } from "../../hooks/use-set";
-import { useLearnContext } from "../../stores/use-learn-store";
+import { LearnContext, useLearnContext } from "../../stores/use-learn-store";
 import { AnyKeyPressLayer } from "./any-key-press-layer";
 
 export const ActionBar = () => {
   const { container } = useAuthedSet();
+  const store = React.useContext(LearnContext)!;
   const status = useLearnContext((s) => s.status);
   const roundSummary = useLearnContext((s) => s.roundSummary);
-  const roundTimeline = useLearnContext((s) => s.roundTimeline);
-  const roundCounter = useLearnContext((s) => s.roundCounter);
   const acknowledgeIncorrect = useLearnContext((s) => s.acknowledgeIncorrect);
   const nextRound = useLearnContext((s) => s.nextRound);
 
   const put = api.studiableTerms.put.useMutation();
+  const lastTransitionKeyRef = React.useRef<string | null>(null);
 
-  const handleAcknowledgeIncorrect = () => {
-    if (status !== "incorrect") return;
-    const active = roundTimeline[roundCounter];
+  const handleAcknowledgeIncorrect = (s: ReturnType<typeof store.getState>) => {
+    if (s.status !== "incorrect") return;
+    const active = s.roundTimeline[s.roundCounter];
     if (!active) return;
 
     acknowledgeIncorrect();
@@ -41,7 +42,18 @@ export const ActionBar = () => {
   const visible = status == "incorrect" || !!roundSummary;
 
   const handleAction = () => {
-    status == "incorrect" ? handleAcknowledgeIncorrect() : nextRound();
+    const s = store.getState();
+    if (s.status !== "incorrect" && !s.roundSummary) return;
+
+    const transitionKey = `${s.currentRound}:${s.roundCounter}:${s.status ?? ""}:${s.roundSummary ? 1 : 0}`;
+    if (lastTransitionKeyRef.current === transitionKey) return;
+    lastTransitionKeyRef.current = transitionKey;
+
+    if (s.status === "incorrect") {
+      handleAcknowledgeIncorrect(s);
+    } else {
+      nextRound();
+    }
   };
 
   return (

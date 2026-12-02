@@ -1,5 +1,5 @@
 import { useRouter } from "next/router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { ANKI_DECK_PRESETS, type AnkiPresetDefinition } from "@pno/lib/src/anki/presets";
 import { outfit } from "@pno/lib/chakra-theme";
@@ -65,12 +65,10 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
   const borderColor = useColorModeValue("gray.200", "gray.700");
   const subColor = useColorModeValue("gray.600", "gray.400");
 
+  const submitRef = useRef(false);
+
   const createDeckMutation = api.anki.createDeck.useMutation({
-    onSuccess: async (created) => {
-      await Promise.all([
-        utils.recent.get.invalidate(),
-        utils.anki.getDeckTree.invalidate(),
-      ]);
+    onSuccess: (created) => {
       setTitle("");
       setDescription("");
       onClose();
@@ -80,8 +78,12 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
         status: "success",
         duration: 2500,
       });
+      void Promise.all([
+        utils.recent.get.invalidate(),
+        utils.anki.getDeckTree.invalidate(),
+      ]);
       if (!skipRedirect) {
-        await router.push(`/${created.id}`);
+        void router.push(`/${created.id}`);
       }
     },
     onError: (err) => {
@@ -92,11 +94,21 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
         duration: 3500,
       });
     },
+    onSettled: () => {
+      submitRef.current = false;
+    },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (
+      createDeckMutation.isLoading ||
+      submitRef.current ||
+      !title.trim()
+    ) {
+      return;
+    }
+    submitRef.current = true;
     createDeckMutation.mutate({
       title: title.trim(),
       description: description.trim(),
@@ -238,7 +250,7 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
               type="submit"
               colorScheme="blue"
               isLoading={createDeckMutation.isLoading}
-              isDisabled={!title.trim()}
+              isDisabled={!title.trim() || createDeckMutation.isLoading}
             >
               Create Deck
             </Button>

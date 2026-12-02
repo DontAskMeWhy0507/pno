@@ -30,6 +30,28 @@ const STORAGE_KEY_COLLECTIONS = 'ielts_collections_list_v1';
 const STORAGE_KEY_DELETED_COLLECTIONS = 'ielts_deleted_collections_v2';
 
 const fullExamCache = new Map<string, Exam>();
+const storageJsonCache = new Map<string, { raw: string | null; value: unknown }>();
+
+function readCachedStorageJson<T>(key: string, fallback: () => T): T {
+  const raw = localStorage.getItem(key);
+  const hit = storageJsonCache.get(key);
+  if (hit && hit.raw === raw) {
+    return hit.value as T;
+  }
+  const value = raw ? (JSON.parse(raw) as T) : fallback();
+  storageJsonCache.set(key, { raw, value });
+  return value;
+}
+
+function writeCachedStorageJson(key: string, value: unknown): void {
+  const raw = JSON.stringify(value);
+  localStorage.setItem(key, raw);
+  storageJsonCache.set(key, { raw, value });
+}
+
+function invalidateCachedStorageJson(key: string): void {
+  storageJsonCache.delete(key);
+}
 
 function catalogToSummaryExam(item: BuiltinCatalogItem): Exam {
   const cached = fullExamCache.get(item.id);
@@ -74,8 +96,8 @@ export function getExamQuestionCount(exam: Exam): number {
 export function getCustomExams(): Exam[] {
   try {
     if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(STORAGE_KEY_EXAMS);
-    return raw ? (JSON.parse(raw) as Exam[]) : [];
+    const list = readCachedStorageJson<Exam[]>(STORAGE_KEY_EXAMS, () => []);
+    return Array.isArray(list) ? [...list] : [];
   } catch {
     return [];
   }
@@ -84,8 +106,8 @@ export function getCustomExams(): Exam[] {
 export function getDeletedExamIds(): Set<string> {
   try {
     if (typeof localStorage === 'undefined') return new Set();
-    const raw = localStorage.getItem(STORAGE_KEY_DELETED);
-    return new Set(raw ? JSON.parse(raw) : []);
+    const list = readCachedStorageJson<string[]>(STORAGE_KEY_DELETED, () => []);
+    return new Set(Array.isArray(list) ? list : []);
   } catch {
     return new Set();
   }
@@ -94,7 +116,7 @@ export function getDeletedExamIds(): Set<string> {
 export function saveDeletedExamIds(deletedSet: Set<string>): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(STORAGE_KEY_DELETED, JSON.stringify(Array.from(deletedSet)));
+    writeCachedStorageJson(STORAGE_KEY_DELETED, Array.from(deletedSet));
   } catch (e) {
     console.error('Failed to save deleted exam IDs', e);
   }
@@ -131,7 +153,10 @@ export function getAllExams(): Exam[] {
   }
 }
 
-export async function loadFullExam(examOrId: string | Exam): Promise<Exam | undefined> {
+export async function loadFullExam(
+  examOrId: string | Exam,
+  options?: { signal?: AbortSignal }
+): Promise<Exam | undefined> {
   const id = typeof examOrId === 'string' ? examOrId : examOrId.id;
   const customList = getCustomExams();
   const customMatch = customList.find((e) => e.id === id);
@@ -156,7 +181,10 @@ export async function loadFullExam(examOrId: string | Exam): Promise<Exam | unde
 
   if (!dataFile) return undefined;
 
-  const res = await fetch(`/ielts-data/${encodeURIComponent(dataFile)}`);
+  const res = await fetch(
+    `/ielts-data/${encodeURIComponent(dataFile)}`,
+    options?.signal ? { signal: options.signal } : undefined
+  );
   if (!res.ok) {
     throw new Error(`Unable to load exam data (${res.status})`);
   }
@@ -198,7 +226,7 @@ export function saveExam(exam: Exam): void {
       customList.push(updatedExam);
     }
 
-    localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(customList));
+    writeCachedStorageJson(STORAGE_KEY_EXAMS, customList);
     if (updatedExam.parts && updatedExam.parts.length > 0) {
       fullExamCache.set(updatedExam.id, updatedExam);
     }
@@ -225,7 +253,7 @@ export function deleteExam(id: string): boolean {
     const customList = getCustomExams();
     if (customList.length > 0) {
       const filtered = customList.filter((e) => e.id !== id);
-      localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(filtered));
+      writeCachedStorageJson(STORAGE_KEY_EXAMS, filtered);
     }
     return true;
   } catch (error) {
@@ -386,8 +414,9 @@ export function getExamCollection(exam: Exam): string {
 
 export function getDeletedCollections(): Set<string> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_DELETED_COLLECTIONS);
-    return raw ? new Set(JSON.parse(raw)) : new Set();
+    if (typeof localStorage === 'undefined') return new Set();
+    const list = readCachedStorageJson<string[]>(STORAGE_KEY_DELETED_COLLECTIONS, () => []);
+    return new Set(Array.isArray(list) ? list : []);
   } catch {
     return new Set();
   }
@@ -395,7 +424,8 @@ export function getDeletedCollections(): Set<string> {
 
 export function saveDeletedCollections(set: Set<string>): void {
   try {
-    localStorage.setItem(STORAGE_KEY_DELETED_COLLECTIONS, JSON.stringify(Array.from(set)));
+    if (typeof localStorage === 'undefined') return;
+    writeCachedStorageJson(STORAGE_KEY_DELETED_COLLECTIONS, Array.from(set));
   } catch {
     // ignore
   }
@@ -403,8 +433,12 @@ export function saveDeletedCollections(set: Set<string>): void {
 
 export function getCustomCollections(): { id: string; name: string; description?: string }[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY_COLLECTIONS);
-    return raw ? (JSON.parse(raw) as { id: string; name: string; description?: string }[]) : [];
+    if (typeof localStorage === 'undefined') return [];
+    const list = readCachedStorageJson<{ id: string; name: string; description?: string }[]>(
+      STORAGE_KEY_COLLECTIONS,
+      () => []
+    );
+    return Array.isArray(list) ? [...list] : [];
   } catch {
     return [];
   }
@@ -492,7 +526,7 @@ export function createCollection(name: string, description?: string): { id: stri
       (c) => c.name.toLowerCase() !== trimmed.toLowerCase()
     );
     list.push(newCol);
-    localStorage.setItem(STORAGE_KEY_COLLECTIONS, JSON.stringify(list));
+    writeCachedStorageJson(STORAGE_KEY_COLLECTIONS, list);
   } catch (err) {
     console.error('Failed to create collection', err);
   }
@@ -543,7 +577,7 @@ export function deleteCollection(collectionName: string, deleteContainedExams = 
   try {
     const list = getCustomCollections();
     const filtered = list.filter((c) => c.name.toLowerCase() !== colTrim.toLowerCase());
-    localStorage.setItem(STORAGE_KEY_COLLECTIONS, JSON.stringify(filtered));
+    writeCachedStorageJson(STORAGE_KEY_COLLECTIONS, filtered);
   } catch (err) {
     console.error('Failed to delete collection', err);
   }
@@ -588,7 +622,7 @@ export function renameCollection(
         c.name.toLowerCase() !== newTrim.toLowerCase()
     );
     list.push(updatedCol);
-    localStorage.setItem(STORAGE_KEY_COLLECTIONS, JSON.stringify(list));
+    writeCachedStorageJson(STORAGE_KEY_COLLECTIONS, list);
   } catch (err) {
     console.error('Failed to rename collection', err);
   }
@@ -600,6 +634,8 @@ export function restoreDefaultExamsAndCollections(): void {
   try {
     localStorage.removeItem(STORAGE_KEY_DELETED);
     localStorage.removeItem(STORAGE_KEY_DELETED_COLLECTIONS);
+    invalidateCachedStorageJson(STORAGE_KEY_DELETED);
+    invalidateCachedStorageJson(STORAGE_KEY_DELETED_COLLECTIONS);
   } catch (err) {
     console.error('Failed to restore default exams and collections', err);
   }
@@ -612,12 +648,12 @@ export function replaceLocalExamsAndCollections(params: {
   deletedCollections: string[];
 }) {
   try {
-    localStorage.setItem(STORAGE_KEY_EXAMS, JSON.stringify(params.customExams));
-    localStorage.setItem(STORAGE_KEY_DELETED, JSON.stringify(params.deletedExamIds));
-    localStorage.setItem(STORAGE_KEY_COLLECTIONS, JSON.stringify(params.collections));
-    localStorage.setItem(
+    writeCachedStorageJson(STORAGE_KEY_EXAMS, params.customExams);
+    writeCachedStorageJson(STORAGE_KEY_DELETED, params.deletedExamIds);
+    writeCachedStorageJson(STORAGE_KEY_COLLECTIONS, params.collections);
+    writeCachedStorageJson(
       STORAGE_KEY_DELETED_COLLECTIONS,
-      JSON.stringify(params.deletedCollections.map((c) => c.toLowerCase())),
+      params.deletedCollections.map((c) => c.toLowerCase())
     );
     for (const ex of params.customExams) {
       if (ex.parts && ex.parts.length > 0) {

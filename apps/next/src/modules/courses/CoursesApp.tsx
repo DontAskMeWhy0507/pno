@@ -138,17 +138,18 @@ export default function CoursesApp() {
 
   // Load lightweight built-in manifest once
   React.useEffect(() => {
-    let active = true;
-    fetch("/courses-data/manifest.json")
+    const controller = new AbortController();
+    fetch("/courses-data/manifest.json", { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<CoursesManifest>;
       })
       .then((data) => {
-        if (active) setBaseManifest(data);
+        if (!controller.signal.aborted) setBaseManifest(data);
       })
       .catch((err) => {
-        if (active) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (!controller.signal.aborted) {
           setManifestError(
             err instanceof Error
               ? err.message
@@ -157,7 +158,7 @@ export default function CoursesApp() {
         }
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, []);
 
@@ -210,14 +211,27 @@ export default function CoursesApp() {
     [],
   );
 
+  const actionFetchAbortRef = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      actionFetchAbortRef.current?.abort();
+    };
+  }, []);
+
   const loadCourseDetailById = React.useCallback(
-    async (cid: string): Promise<CourseDetail> => {
+    async (cid: string, signal?: AbortSignal): Promise<CourseDetail> => {
       if (customCourses[cid]) return customCourses[cid]!;
       if (courseCache[cid]) return courseCache[cid]!;
-      const res = await fetch(`/courses-data/${encodeURIComponent(cid)}.json`);
+      const res = await fetch(
+        `/courses-data/${encodeURIComponent(cid)}.json`,
+        signal ? { signal } : undefined,
+      );
       if (!res.ok) throw new Error(`Course not found (${res.status})`);
       const detail = (await res.json()) as CourseDetail;
-      setCourseCache((prev) => ({ ...prev, [cid]: detail }));
+      if (!signal?.aborted) {
+        setCourseCache((prev) => ({ ...prev, [cid]: detail }));
+      }
       return detail;
     },
     [customCourses, courseCache],
@@ -231,31 +245,34 @@ export default function CoursesApp() {
       return;
     }
 
-    let active = true;
+    const controller = new AbortController();
     setLoadingCourseId(cid);
     setCourseError(null);
 
-    fetch(`/courses-data/${encodeURIComponent(cid)}.json`)
+    fetch(`/courses-data/${encodeURIComponent(cid)}.json`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!res.ok) throw new Error(`Course not found (${res.status})`);
         return res.json() as Promise<CourseDetail>;
       })
       .then((detail) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setCourseCache((prev) => ({ ...prev, [cid]: detail }));
       })
       .catch((err) => {
-        if (!active) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setCourseError(
           err instanceof Error ? err.message : "Failed to load course data.",
         );
       })
       .finally(() => {
-        if (active) setLoadingCourseId(null);
+        if (!controller.signal.aborted) setLoadingCourseId(null);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [route.courseId, customCourses, courseCache]);
 
@@ -372,13 +389,18 @@ export default function CoursesApp() {
   };
 
   const handleEditCourse = async (courseId: string) => {
+    actionFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    actionFetchAbortRef.current = controller;
     try {
-      const detail = await loadCourseDetailById(courseId);
+      const detail = await loadCourseDetailById(courseId, controller.signal);
+      if (controller.signal.aborted) return;
       setEditingTarget({
         course: structuredClone(detail),
         isNew: false,
       });
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       toast({
         title: "Failed to open course editor",
         description: err instanceof Error ? err.message : undefined,
@@ -436,8 +458,12 @@ export default function CoursesApp() {
   };
 
   const handleExportCourse = async (courseId: string) => {
+    actionFetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    actionFetchAbortRef.current = controller;
     try {
-      const detail = await loadCourseDetailById(courseId);
+      const detail = await loadCourseDetailById(courseId, controller.signal);
+      if (controller.signal.aborted) return;
       const blob = new Blob([JSON.stringify(detail, null, 2)], {
         type: "application/json",
       });
@@ -448,6 +474,7 @@ export default function CoursesApp() {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       toast({
         title: "Export failed",
         description: err instanceof Error ? err.message : undefined,
