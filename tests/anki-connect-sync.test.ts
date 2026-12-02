@@ -1,11 +1,13 @@
 import {
   computeDueDaysFromNow,
   extractMediaFilenamesFromHtml,
+  extractPrimaryFieldKey,
   mapAnkiConnectCardToSchedule,
   mapAnkiConnectDeckConfigToOptions,
   normalizeFrontMatchKey,
   shouldPullAnkiSchedule,
   shouldPushPnoSchedule,
+  stripAnkiPlayPlaceholders,
 } from "../packages/lib/src/anki/anki-connect-sync";
 
 const DAY_MS = 86_400_000;
@@ -251,10 +253,31 @@ describe("AnkiConnect sync helpers", () => {
     ]);
   });
 
-  test("normalizeFrontMatchKey strips HTML, sound tags, styles, and decodes entities", () => {
+  test("normalizeFrontMatchKey strips HTML, sound tags, anki:play tokens, styles, and decodes entities", () => {
     const html =
-      "<style>.card{color:red;}</style><div><b>Suede</b>&nbsp;&amp;&nbsp;&#39;Soft&#39; [sound:suede.mp3]</div>";
+      "<style>.card{color:red;}</style><div><b>Suede</b>&nbsp;&amp;&nbsp;&#39;Soft&#39; [sound:suede.mp3] [anki:play:q:0]</div>";
     expect(normalizeFrontMatchKey(html)).toBe("suede & 'soft'");
+    expect(
+      stripAnkiPlayPlaceholders("<div>agree [anki:play:q:0]</div>[anki:play:a:1]"),
+    ).toBe("<div>agree </div>");
+  });
+
+  test("extractPrimaryFieldKey prioritizes Word/Front/Expression and ignores empty or media-only fields", () => {
+    expect(
+      extractPrimaryFieldKey({
+        Sound: "[sound:01_0001.mp3]",
+        Image: '<img src="01_0001.jpg" />',
+        Example: "The students agree.",
+        Word: "<b>Agree</b>",
+      }),
+    ).toBe("agree");
+
+    expect(
+      extractPrimaryFieldKey({
+        Audio: "[anki:play:q:0]",
+        Prompt: "hello &amp; world",
+      }),
+    ).toBe("hello & world");
   });
 
   test("shouldPullAnkiSchedule and shouldPushPnoSchedule resolve progress conflicts cleanly", () => {

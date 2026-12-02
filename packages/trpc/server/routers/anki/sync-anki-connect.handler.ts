@@ -2,9 +2,11 @@ import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 
 import {
+  extractPrimaryFieldKey,
   mapAnkiConnectCardToSchedule,
   normalizeFrontMatchKey,
   shouldPullAnkiSchedule,
+  stripAnkiPlayPlaceholders,
 } from "@pno/lib/src/anki/anki-connect-sync";
 import { normalizeDeckName } from "@pno/lib/src/anki/deck-tree";
 import {
@@ -294,6 +296,7 @@ export const pullFromAnkiConnectHandler = async ({
   const termByCardId = new Map<number, (typeof existingTerms)[number]>();
   const termByNoteId = new Map<number, (typeof existingTerms)[number]>();
   const frontBuckets = new Map<string, (typeof existingTerms)[number][]>();
+  const fieldKeyBuckets = new Map<string, (typeof existingTerms)[number][]>();
 
   let nextRank = 0;
   for (const t of existingTerms) {
@@ -312,9 +315,25 @@ export const pullFromAnkiConnectHandler = async ({
       list.push(t);
       frontBuckets.set(fk, list);
     }
+    const rawAnkiFields = asRecord(t.wordRichText).ankiFields;
+    if (rawAnkiFields && typeof rawAnkiFields === "object" && !Array.isArray(rawAnkiFields)) {
+      const pk = extractPrimaryFieldKey(rawAnkiFields as Record<string, string>);
+      if (pk) {
+        const list = fieldKeyBuckets.get(pk) ?? [];
+        list.push(t);
+        fieldKeyBuckets.set(pk, list);
+      }
+    }
   }
 
   const usedTermIds = new Set<string>();
+
+  const hasExternalMedia = (t: (typeof existingTerms)[number]): boolean =>
+    t.word.includes("https://") ||
+    t.word.includes("http://") ||
+    t.definition.includes("https://") ||
+    t.definition.includes("http://") ||
+    Boolean(t.assetUrl && /^https?:\/\//i.test(t.assetUrl));
 
   type PreparedCard = {
     card: TPullFromAnkiConnectSchema["cards"][number];
@@ -328,12 +347,15 @@ export const pullFromAnkiConnectHandler = async ({
   const prepared: PreparedCard[] = [];
 
   for (const card of input.cards) {
+    const cleanFrontRaw = stripAnkiPlayPlaceholders(card.front);
+    const cleanBackRaw = stripAnkiPlayPlaceholders(card.back);
+
     const sanitizedFront = sanitizeAnkiHtml(
-      card.front,
+      cleanFrontRaw,
       resolvedMediaPrefix,
     ).html;
     const sanitizedBackRaw = sanitizeAnkiHtml(
-      card.back,
+      cleanBackRaw,
       resolvedMediaPrefix,
     ).html;
     const sanitizedBack = stripFrontSidePrefix(sanitizedFront, sanitizedBackRaw);
@@ -341,13 +363,13 @@ export const pullFromAnkiConnectHandler = async ({
     const normalizedFields: Record<string, string> = {};
     for (const [fKey, fVal] of Object.entries(card.fields ?? {})) {
       normalizedFields[fKey] = sanitizeAnkiHtml(
-        fVal,
+        stripAnkiPlayPlaceholders(fVal),
         resolvedMediaPrefix,
       ).html;
     }
 
     const assetUrl = extractFirstImageAssetUrl(
-      [card.front, card.back, ...Object.values(card.fields ?? {})],
+      [cleanFrontRaw, cleanBackRaw, ...Object.values(card.fields ?? {})],
       input.mediaBase ?? null,
     );
 
@@ -375,15 +397,32 @@ export const pullFromAnkiConnectHandler = async ({
         }
       }
     }
+    if (!matched) {
+      const pk = extractPrimaryFieldKey(card.fields);
+      if (pk) {
+        const candidates = (fieldKeyBuckets.get(pk) ?? []).filter(
+          (t) => !usedTermIds.has(t.id),
+        );
+        if (candidates.length === 1) {
+          matched = candidates[0]!;
+        }
+      }
+    }
 
     if (matched) {
       usedTermIds.add(matched.id);
     }
 
     const existingRich = matched ? asRecord(matched.wordRichText) : {};
+    const preserveExistingMedia = Boolean(
+      matched && !input.mediaBase && hasExternalMedia(matched),
+    );
     const wordRichText: Record<string, unknown> = {
       ...existingRich,
-      ankiFields: normalizedFields,
+      ankiFields:
+        preserveExistingMedia && existingRich.ankiFields
+          ? existingRich.ankiFields
+          : normalizedFields,
       ankiCardId: card.ankiCardId,
       ankiNoteId: card.ankiNoteId,
       ankiMod: card.mod,
@@ -391,10 +430,14 @@ export const pullFromAnkiConnectHandler = async ({
 
     prepared.push({
       card,
-      word,
-      definition,
+      word: preserveExistingMedia && matched ? matched.word : word,
+      definition:
+        preserveExistingMedia && matched ? matched.definition : definition,
       wordRichText,
-      assetUrl: assetUrl ?? matched?.assetUrl ?? null,
+      assetUrl:
+        preserveExistingMedia && matched
+          ? matched.assetUrl
+          : assetUrl ?? matched?.assetUrl ?? null,
       matchedTerm: matched,
     });
   }

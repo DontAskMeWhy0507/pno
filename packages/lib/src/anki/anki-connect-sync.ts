@@ -310,12 +310,21 @@ function isExternalOrApiUrl(src: string): boolean {
 }
 
 /**
+ * Removes Anki Desktop inline `[anki:play:q:0]` audio tokens that leak into `cardsInfo` HTML.
+ */
+export function stripAnkiPlayPlaceholders(html: string): string {
+  if (!html) return "";
+  return html.replace(/\[anki:play:[^\]]+\]/gi, "").trim();
+}
+
+/**
  * Normalizes HTML front content into a lowercase plain-text key for fallback card matching.
  */
 export function normalizeFrontMatchKey(html: string): string {
   if (!html) return "";
   return html
     .replace(/\[sound:[^\]]+\]/gi, " ")
+    .replace(/\[anki:play:[^\]]+\]/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<[^>]+>/g, " ")
@@ -328,6 +337,39 @@ export function normalizeFrontMatchKey(html: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+}
+
+const PRIMARY_FIELD_NAMES = ["word", "front", "expression", "term", "question"];
+
+/**
+ * Extracts and normalizes the primary text field from an `ankiFields` map for fallback matching.
+ */
+export function extractPrimaryFieldKey(
+  fields: Record<string, string> | null | undefined,
+): string {
+  if (!fields || typeof fields !== "object") return "";
+  const entries = Object.entries(fields);
+  if (entries.length === 0) return "";
+
+  for (const preferred of PRIMARY_FIELD_NAMES) {
+    const found = entries.find(
+      ([key, val]) =>
+        key.trim().toLowerCase() === preferred &&
+        normalizeFrontMatchKey(val).length > 0,
+    );
+    if (found) {
+      return normalizeFrontMatchKey(found[1]);
+    }
+  }
+
+  for (const [, val] of entries) {
+    const normalized = normalizeFrontMatchKey(val);
+    if (normalized.length > 0) {
+      return normalized;
+    }
+  }
+
+  return "";
 }
 
 /**
