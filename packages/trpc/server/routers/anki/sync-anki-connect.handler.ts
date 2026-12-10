@@ -14,8 +14,11 @@ import {
   parseAnkiDeckTemplate,
 } from "@pno/lib/src/anki/presets";
 import {
+  getAnkiDayKey,
   getAnkiDayStart,
   resolveDeckOptions,
+  type AnkiCardType,
+  type AnkiQueue,
 } from "@pno/lib/src/anki/srs";
 import {
   sanitizeAnkiHtml,
@@ -62,11 +65,41 @@ function asRecord(val: unknown): Record<string, unknown> {
 
 function readIntField(
   richText: unknown,
-  key: "ankiCardId" | "ankiNoteId",
+  key: "ankiCardId" | "ankiNoteId" | "ankiCardOrd",
 ): number | null {
   const rec = asRecord(richText);
   const v = rec[key];
   return typeof v === "number" && Number.isFinite(v) ? Math.trunc(v) : null;
+}
+
+function readAnkiNoteIdNum(term: {
+  ankiNoteId?: string | null;
+  wordRichText?: unknown;
+}): number | null {
+  const fromRich = readIntField(term.wordRichText, "ankiNoteId");
+  if (fromRich !== null) return fromRich;
+  if (typeof term.ankiNoteId === "string" && term.ankiNoteId.length > 0) {
+    const stripped = term.ankiNoteId.startsWith("ac:")
+      ? term.ankiNoteId.slice(3)
+      : term.ankiNoteId;
+    const parsed = Number(stripped);
+    if (Number.isInteger(parsed)) return parsed;
+  }
+  return null;
+}
+
+function readAnkiCardOrd(term: {
+  ankiCardOrd?: number | null;
+  wordRichText?: unknown;
+}): number | null {
+  if (typeof term.ankiCardOrd === "number" && Number.isFinite(term.ankiCardOrd)) {
+    return Math.trunc(term.ankiCardOrd);
+  }
+  return readIntField(term.wordRichText, "ankiCardOrd");
+}
+
+function formatAcNoteKey(ankiNoteId: number): string {
+  return `ac:${ankiNoteId}`.slice(0, 64);
 }
 
 function extractFirstImageAssetUrl(
@@ -276,6 +309,9 @@ export const pullFromAnkiConnectHandler = async ({
       wordRichText: true,
       assetUrl: true,
       rank: true,
+      ankiNoteId: true,
+      ankiCardOrd: true,
+      ankiTags: true,
     },
     orderBy: { rank: "asc" },
   });
@@ -293,42 +329,57 @@ export const pullFromAnkiConnectHandler = async ({
     existingSchedules.map((s) => [s.termId, s]),
   );
 
-  const termByCardId = new Map<number, (typeof existingTerms)[number]>();
-  const termByNoteId = new Map<number, (typeof existingTerms)[number]>();
-  const frontBuckets = new Map<string, (typeof existingTerms)[number][]>();
-  const fieldKeyBuckets = new Map<string, (typeof existingTerms)[number][]>();
+  type ExistingTermRow = (typeof existingTerms)[number];
+  const termByCardId = new Map<number, ExistingTermRow>();
+  const termByNoteAndOrd = new Map<string, ExistingTermRow>();
+  const frontBuckets = new Map<string, ExistingTermRow[]>();
+  const fieldKeyBuckets = new Map<string, ExistingTermRow[]>();
 
   let nextRank = 0;
   for (const t of existingTerms) {
     if (t.rank >= nextRank) nextRank = t.rank + 1;
     const cId = readIntField(t.wordRichText, "ankiCardId");
-    const nId = readIntField(t.wordRichText, "ankiNoteId");
+    const nId = readAnkiNoteIdNum(t);
+    const ord = readAnkiCardOrd(t);
     if (cId !== null && !termByCardId.has(cId)) {
       termByCardId.set(cId, t);
     }
-    if (nId !== null && !termByNoteId.has(nId)) {
-      termByNoteId.set(nId, t);
+    if (nId !== null && ord !== null) {
+      const compositeKey = `${nId}:${ord}`;
+      if (!termByNoteAndOrd.has(compositeKey)) {
+        termByNoteAndOrd.set(compositeKey, t);
+      }
     }
-    const fk = normalizeFrontMatchKey(t.word);
-    if (fk) {
-      const list = frontBuckets.get(fk) ?? [];
-      list.push(t);
-      frontBuckets.set(fk, list);
-    }
-    const rawAnkiFields = asRecord(t.wordRichText).ankiFields;
-    if (rawAnkiFields && typeof rawAnkiFields === "object" && !Array.isArray(rawAnkiFields)) {
-      const pk = extractPrimaryFieldKey(rawAnkiFields as Record<string, string>);
-      if (pk) {
-        const list = fieldKeyBuckets.get(pk) ?? [];
+    // Only index unlinked terms (without ankiCardId or ankiNoteId) for text/field fallback
+    // so multi-card notes sharing the same fields never collide across sibling cards.
+    if (cId === null && nId === null) {
+      const fk = normalizeFrontMatchKey(t.word);
+      if (fk) {
+        const list = frontBuckets.get(fk) ?? [];
         list.push(t);
-        fieldKeyBuckets.set(pk, list);
+        frontBuckets.set(fk, list);
+      }
+      const rawAnkiFields = asRecord(t.wordRichText).ankiFields;
+      if (
+        rawAnkiFields &&
+        typeof rawAnkiFields === "object" &&
+        !Array.isArray(rawAnkiFields)
+      ) {
+        const pk = extractPrimaryFieldKey(
+          rawAnkiFields as Record<string, string>,
+        );
+        if (pk) {
+          const list = fieldKeyBuckets.get(pk) ?? [];
+          list.push(t);
+          fieldKeyBuckets.set(pk, list);
+        }
       }
     }
   }
 
   const usedTermIds = new Set<string>();
 
-  const hasExternalMedia = (t: (typeof existingTerms)[number]): boolean =>
+  const hasExternalMedia = (t: ExistingTermRow): boolean =>
     t.word.includes("https://") ||
     t.word.includes("http://") ||
     t.definition.includes("https://") ||
@@ -341,7 +392,10 @@ export const pullFromAnkiConnectHandler = async ({
     definition: string;
     wordRichText: Record<string, unknown>;
     assetUrl: string | null;
-    matchedTerm: (typeof existingTerms)[number] | null;
+    ankiNoteKey: string;
+    ankiCardOrd: number | null;
+    ankiTags: string[] | undefined;
+    matchedTerm: ExistingTermRow | null;
   };
 
   const prepared: PreparedCard[] = [];
@@ -376,14 +430,17 @@ export const pullFromAnkiConnectHandler = async ({
     const word = safeTruncateHtml(sanitizedFront, 32000);
     const definition = safeTruncateHtml(sanitizedBack, 32000);
 
+    // Match strictly by ankiCardId first, then composite (ankiNoteId, ord) — NEVER bare ankiNoteId!
     let matched = termByCardId.get(card.ankiCardId) ?? null;
     if (matched && usedTermIds.has(matched.id)) {
       matched = null;
     }
-    if (!matched) {
-      const byNote = termByNoteId.get(card.ankiNoteId);
-      if (byNote && !usedTermIds.has(byNote.id)) {
-        matched = byNote;
+    if (!matched && typeof card.ord === "number") {
+      const byNoteAndOrd = termByNoteAndOrd.get(
+        `${card.ankiNoteId}:${card.ord}`,
+      );
+      if (byNoteAndOrd && !usedTermIds.has(byNoteAndOrd.id)) {
+        matched = byNoteAndOrd;
       }
     }
     if (!matched) {
@@ -417,6 +474,16 @@ export const pullFromAnkiConnectHandler = async ({
     const preserveExistingMedia = Boolean(
       matched && !input.mediaBase && hasExternalMedia(matched),
     );
+    const cardOrd =
+      typeof card.ord === "number"
+        ? card.ord
+        : matched
+          ? readAnkiCardOrd(matched)
+          : null;
+    const normalizedTags = Array.isArray(card.tags)
+      ? Array.from(new Set(card.tags.map((t) => t.trim()).filter(Boolean)))
+      : undefined;
+
     const wordRichText: Record<string, unknown> = {
       ...existingRich,
       ankiFields:
@@ -425,6 +492,8 @@ export const pullFromAnkiConnectHandler = async ({
           : normalizedFields,
       ankiCardId: card.ankiCardId,
       ankiNoteId: card.ankiNoteId,
+      ...(cardOrd !== null ? { ankiCardOrd: cardOrd } : {}),
+      ...(normalizedTags ? { ankiTags: normalizedTags } : {}),
       ankiMod: card.mod,
     };
 
@@ -438,6 +507,9 @@ export const pullFromAnkiConnectHandler = async ({
         preserveExistingMedia && matched
           ? matched.assetUrl
           : assetUrl ?? matched?.assetUrl ?? null,
+      ankiNoteKey: formatAcNoteKey(card.ankiNoteId),
+      ankiCardOrd: cardOrd,
+      ankiTags: normalizedTags,
       matchedTerm: matched,
     });
   }
@@ -466,6 +538,11 @@ export const pullFromAnkiConnectHandler = async ({
         definition: item.definition,
         wordRichText: item.wordRichText as Prisma.InputJsonValue,
         assetUrl: item.assetUrl,
+        ankiNoteId: item.ankiNoteKey,
+        ankiCardOrd: item.ankiCardOrd,
+        ...(item.ankiTags !== undefined
+          ? { ankiTags: item.ankiTags as Prisma.InputJsonValue }
+          : {}),
         rank,
         studySetId,
       })),
@@ -479,6 +556,11 @@ export const pullFromAnkiConnectHandler = async ({
         word: item.word,
         definition: item.definition,
         wordRichText: item.wordRichText as Prisma.InputJsonValue,
+        ankiNoteId: item.ankiNoteKey,
+        ...(item.ankiCardOrd !== null ? { ankiCardOrd: item.ankiCardOrd } : {}),
+        ...(item.ankiTags !== undefined
+          ? { ankiTags: item.ankiTags as Prisma.InputJsonValue }
+          : {}),
         ...(item.assetUrl ? { assetUrl: item.assetUrl } : {}),
       },
     });
@@ -506,7 +588,9 @@ export const pullFromAnkiConnectHandler = async ({
       userId: string;
       termId: string;
       studySetId: string;
-      queue: "New" | "Learning" | "Review" | "DayLearn" | "Suspended";
+      ankiNoteId: string;
+      queue: AnkiQueue;
+      cardType: AnkiCardType;
       step: number;
       interval: number;
       easeFactor: number;
@@ -514,11 +598,17 @@ export const pullFromAnkiConnectHandler = async ({
       lapses: number;
       due: Date;
       lastReviewedAt: Date | null;
+      buriedDayKey: string | null;
+      stability: number | null;
+      difficulty: number | null;
+      desiredRetention: number | null;
+      decay: number | null;
       createdAt: Date;
     }> = [];
 
     const schedulesToUpdate: Array<{
       termId: string;
+      ankiNoteId: string;
       mapped: ReturnType<typeof mapAnkiConnectCardToSchedule>;
     }> = [];
 
@@ -530,6 +620,11 @@ export const pullFromAnkiConnectHandler = async ({
       resolvedOpts.rolloverHour,
       input.timezoneOffsetMinutes,
     ).getTime();
+    const todayDayKey = getAnkiDayKey(
+      now,
+      resolvedOpts.rolloverHour,
+      input.timezoneOffsetMinutes,
+    );
 
     const buildScheduleInput = (
       card: TPullFromAnkiConnectSchema["cards"][number],
@@ -544,11 +639,21 @@ export const pullFromAnkiConnectHandler = async ({
           lapses: card.lapses,
           due: card.due,
           mod: card.mod,
+          stability: card.stability,
+          difficulty: card.difficulty,
+          desiredRetention: card.desiredRetention,
+          decay: card.decay,
+          data: card.data as
+            | string
+            | { s?: number; d?: number; dr?: number; decay?: number }
+            | null
+            | undefined,
         },
         {
           nowMs,
           dayStartMs,
           ankiToday: input.ankiToday ?? null,
+          todayDayKey,
           introducedToday: card.introducedToday,
           ratedToday: card.ratedToday,
         },
@@ -567,6 +672,7 @@ export const pullFromAnkiConnectHandler = async ({
         userId,
         termId,
         studySetId,
+        ankiNoteId: item.ankiNoteKey,
         ...mapped,
       });
     }
@@ -595,10 +701,15 @@ export const pullFromAnkiConnectHandler = async ({
           userId,
           termId,
           studySetId,
+          ankiNoteId: item.ankiNoteKey,
           ...mapped,
         });
       } else {
-        schedulesToUpdate.push({ termId, mapped });
+        schedulesToUpdate.push({
+          termId,
+          ankiNoteId: item.ankiNoteKey,
+          mapped,
+        });
       }
     }
 
@@ -610,25 +721,36 @@ export const pullFromAnkiConnectHandler = async ({
       schedulesUpdated += schedulesToCreate.length;
     }
 
-    await runWithConcurrency(schedulesToUpdate, 4, async ({ termId, mapped }) => {
-      await ctx.prisma.ankiCardSchedule.update({
-        where: {
-          userId_termId: { userId, termId },
-        },
-        data: {
-          queue: mapped.queue,
-          step: mapped.step,
-          interval: mapped.interval,
-          easeFactor: mapped.easeFactor,
-          reps: mapped.reps,
-          lapses: mapped.lapses,
-          due: mapped.due,
-          lastReviewedAt: mapped.lastReviewedAt,
-          createdAt: mapped.createdAt,
-        },
-      });
-      schedulesUpdated += 1;
-    });
+    await runWithConcurrency(
+      schedulesToUpdate,
+      4,
+      async ({ termId, ankiNoteId, mapped }) => {
+        await ctx.prisma.ankiCardSchedule.update({
+          where: {
+            userId_termId: { userId, termId },
+          },
+          data: {
+            queue: mapped.queue,
+            cardType: mapped.cardType,
+            ankiNoteId,
+            step: mapped.step,
+            interval: mapped.interval,
+            easeFactor: mapped.easeFactor,
+            reps: mapped.reps,
+            lapses: mapped.lapses,
+            due: mapped.due,
+            lastReviewedAt: mapped.lastReviewedAt,
+            buriedDayKey: mapped.buriedDayKey,
+            stability: mapped.stability,
+            difficulty: mapped.difficulty,
+            desiredRetention: mapped.desiredRetention,
+            decay: mapped.decay,
+            createdAt: mapped.createdAt,
+          },
+        });
+        schedulesUpdated += 1;
+      },
+    );
   }
 
   return {
@@ -685,6 +807,9 @@ export const getDeckSyncSnapshotHandler = async ({
         word: true,
         definition: true,
         wordRichText: true,
+        ankiNoteId: true,
+        ankiCardOrd: true,
+        ankiTags: true,
         rank: true,
       },
       orderBy: { rank: "asc" },
@@ -694,12 +819,18 @@ export const getDeckSyncSnapshotHandler = async ({
       select: {
         termId: true,
         queue: true,
+        cardType: true,
         interval: true,
         easeFactor: true,
         reps: true,
         lapses: true,
         due: true,
         lastReviewedAt: true,
+        buriedDayKey: true,
+        stability: true,
+        difficulty: true,
+        desiredRetention: true,
+        decay: true,
       },
     }),
   ]);
@@ -723,16 +854,24 @@ export const getDeckSyncSnapshotHandler = async ({
         definition: t.definition,
         ankiFields,
         ankiCardId: readIntField(t.wordRichText, "ankiCardId"),
-        ankiNoteId: readIntField(t.wordRichText, "ankiNoteId"),
+        ankiNoteId: readAnkiNoteIdNum(t),
+        ankiCardOrd: readAnkiCardOrd(t),
+        ankiTags: Array.isArray(t.ankiTags) ? (t.ankiTags as string[]) : [],
         schedule: sched
           ? {
               queue: sched.queue,
+              cardType: sched.cardType,
               interval: sched.interval,
               easeFactor: sched.easeFactor,
               reps: sched.reps,
               lapses: sched.lapses,
               due: sched.due.toISOString(),
               lastReviewedAt: sched.lastReviewedAt?.toISOString() ?? null,
+              buriedDayKey: sched.buriedDayKey,
+              stability: sched.stability,
+              difficulty: sched.difficulty,
+              desiredRetention: sched.desiredRetention,
+              decay: sched.decay,
             }
           : null,
       };
@@ -771,10 +910,13 @@ export const linkAnkiConnectIdsHandler = async ({
     await ctx.prisma.term.update({
       where: { id: existing.id },
       data: {
+        ankiNoteId: formatAcNoteKey(link.ankiNoteId),
+        ...(typeof link.ord === "number" ? { ankiCardOrd: link.ord } : {}),
         wordRichText: {
           ...rich,
           ankiCardId: link.ankiCardId,
           ankiNoteId: link.ankiNoteId,
+          ...(typeof link.ord === "number" ? { ankiCardOrd: link.ord } : {}),
         } as Prisma.InputJsonValue,
       },
     });

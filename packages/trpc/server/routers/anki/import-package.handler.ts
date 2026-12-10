@@ -16,6 +16,7 @@ import {
   mapAnkiRevlogToRecord,
   summarizeRevlogsByCard,
 } from "@pno/lib/src/anki/progress";
+import { getAnkiDayKey } from "@pno/lib/src/anki/srs";
 import {
   sanitizeAnkiHtml,
   stripFrontSidePrefix,
@@ -270,6 +271,10 @@ export async function importAnkiBuffer(
   const existingAncestorByTitle = new Map<string, string>();
 
   const now = new Date();
+  const todayDayKey = getAnkiDayKey(now);
+  const importId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const buildApkgNoteKey = (noteId: string): string =>
+    `apkg:${importId}:${noteId}`.slice(0, 64);
   const revlogSummaryByCard = importProgress
     ? summarizeRevlogsByCard(parsed.revlogs)
     : new Map();
@@ -388,15 +393,23 @@ export async function importAnkiBuffer(
                 resolvedMediaPrefix,
               ).html;
             }
+            const noteKey = buildApkgNoteKey(c.noteId);
             return {
               word: safeTruncate(rewrittenFront, 32000),
               definition: safeTruncate(rewrittenBack, 32000),
               wordRichText: {
                 ankiFields: normalizedFields,
+                ankiCardId: c.id,
+                ankiNoteId: c.noteId,
+                ...(c.ord !== undefined ? { ankiCardOrd: c.ord } : {}),
+                ...(c.tags.length > 0 ? { ankiTags: c.tags } : {}),
                 ...(c.clozeOrdinal !== undefined
                   ? { clozeOrdinal: c.clozeOrdinal }
                   : {}),
               },
+              ankiNoteId: noteKey,
+              ankiCardOrd: c.ord ?? null,
+              ...(c.tags.length > 0 ? { ankiTags: c.tags } : {}),
               rank: offset + idx,
               studySetId: studySet.id,
               assetUrl,
@@ -418,7 +431,17 @@ export async function importAnkiBuffer(
           userId: string;
           termId: string;
           studySetId: string;
-          queue: "New" | "Learning" | "Review" | "DayLearn" | "Suspended";
+          ankiNoteId: string;
+          queue:
+            | "New"
+            | "Learning"
+            | "Review"
+            | "DayLearn"
+            | "Suspended"
+            | "UserBuried"
+            | "SchedBuried"
+            | "PreviewRepeat";
+          cardType: "New" | "Learning" | "Review" | "Relearning";
           step: number;
           interval: number;
           easeFactor: number;
@@ -426,6 +449,11 @@ export async function importAnkiBuffer(
           lapses: number;
           due: Date;
           lastReviewedAt: Date | null;
+          buriedDayKey: string | null;
+          stability: number | null;
+          difficulty: number | null;
+          desiredRetention: number | null;
+          decay: number | null;
           createdAt: Date;
         }> = [];
 
@@ -441,12 +469,14 @@ export async function importAnkiBuffer(
             collectionCreatedAt: parsed.collectionCreatedAt,
             revlogSummary: revlogSummaryByCard.get(c.id),
             now,
+            todayDayKey,
           });
           if (mappedSchedule) {
             scheduleRows.push({
               userId,
               termId,
               studySetId: studySet.id,
+              ankiNoteId: buildApkgNoteKey(c.noteId),
               ...mappedSchedule,
             });
           }

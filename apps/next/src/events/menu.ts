@@ -1,4 +1,5 @@
 import { eventBus } from "../lib/event-bus";
+import type { FavoriteItem } from "../lib/favorites";
 
 export const menuEventChannel = eventBus<{
   createFolder: (setId?: string) => void;
@@ -9,6 +10,7 @@ export const menuEventChannel = eventBus<{
   openCommandMenu: () => void;
   openFavorites: () => void;
   favoritesChanged: () => void;
+  favoritesLocalWrite: (items: FavoriteItem[]) => void;
   ieltsNavigate: (path: string) => void;
   folderWithSetCreated: (setId: string) => void;
   openChangelog: () => void;

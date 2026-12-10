@@ -133,6 +133,59 @@ function getDeckWithDescendants(
   return result;
 }
 
+function parseCardFsrsData(card: AnkiConnectCardInfo): {
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
+} {
+  let parsed: Record<string, unknown> | null = null;
+  if (typeof card.data === "string" && card.data.trim()) {
+    try {
+      const obj = JSON.parse(card.data) as unknown;
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        parsed = obj as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+  } else if (
+    card.data &&
+    typeof card.data === "object" &&
+    !Array.isArray(card.data)
+  ) {
+    parsed = card.data as Record<string, unknown>;
+  }
+
+  const pick = (direct: unknown, fallback: unknown): number | null => {
+    if (typeof direct === "number" && Number.isFinite(direct)) return direct;
+    if (typeof fallback === "number" && Number.isFinite(fallback)) return fallback;
+    return null;
+  };
+
+  return {
+    stability: pick(card.stability, parsed?.s),
+    difficulty: pick(card.difficulty, parsed?.d),
+    desiredRetention: pick(card.desiredRetention, parsed?.dr),
+    decay: pick(card.decay, parsed?.decay),
+  };
+}
+
+function pnoActiveQueueToAnkiInt(queue: string): number {
+  switch (queue) {
+    case "Learning":
+      return 1;
+    case "Review":
+      return 2;
+    case "DayLearn":
+      return 3;
+    case "PreviewRepeat":
+      return 4;
+    default:
+      return 0;
+  }
+}
+
 function buildFieldDisplayFrontBack(card: AnkiConnectCardInfo): {
   front: string;
   back: string;
@@ -554,6 +607,42 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
         const deckPrefix = `[${deckIdx + 1}/${targets.length}] ${deckName}`;
 
         let latestAnkiCards: AnkiConnectCardInfo[] = [];
+        const ankiNoteTagsByNoteId = new Map<number, string[]>();
+        const ankiCardOrdByCardId = new Map<number, number>();
+
+        const hydrateNoteMetadata = async (cards: AnkiConnectCardInfo[]) => {
+          const missingNoteIds = Array.from(
+            new Set(
+              cards
+                .map((c) => c.note)
+                .filter(
+                  (nid) =>
+                    typeof nid === "number" &&
+                    Number.isFinite(nid) &&
+                    !ankiNoteTagsByNoteId.has(nid),
+                ),
+            ),
+          );
+          if (missingNoteIds.length === 0) return;
+          try {
+            const noteInfos = await notesInfo(missingNoteIds, cfg);
+            for (const ni of noteInfos) {
+              ankiNoteTagsByNoteId.set(
+                ni.noteId,
+                Array.isArray(ni.tags) ? ni.tags : [],
+              );
+              if (Array.isArray(ni.cards)) {
+                ni.cards.forEach((cid, idx) => {
+                  if (!ankiCardOrdByCardId.has(cid)) {
+                    ankiCardOrdByCardId.set(cid, idx);
+                  }
+                });
+              }
+            }
+          } catch {
+            // Optional note tags enhancement; ignore if notesInfo fails
+          }
+        };
 
         if (syncMode === "pull" || syncMode === "two-way") {
           setProgressPct(basePct);
@@ -572,6 +661,7 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
 
           const fetchedInfos = await cardsInfo(cardIds, cfg);
           latestAnkiCards = fetchedInfos.filter((c) => c.deckName === deckName);
+          await hydrateNoteMetadata(latestAnkiCards);
 
           if (latestAnkiCards.length === 0) {
             await pullMutation.mutateAsync({
@@ -680,9 +770,17 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 forceOverwriteProgress,
                 cards: chunk.map((c) => {
                   const { front, back, fields } = buildFieldDisplayFrontBack(c);
+                  const fsrs = parseCardFsrsData(c);
+                  const resolvedOrd =
+                    typeof c.ord === "number" && Number.isFinite(c.ord)
+                      ? Math.max(0, Math.trunc(c.ord))
+                      : ankiCardOrdByCardId.get(c.cardId);
+                  const noteTags = ankiNoteTagsByNoteId.get(c.note);
                   return {
                     ankiCardId: c.cardId,
                     ankiNoteId: c.note,
+                    ...(resolvedOrd !== undefined ? { ord: resolvedOrd } : {}),
+                    ...(noteTags !== undefined ? { tags: noteTags } : {}),
                     front,
                     back,
                     fields,
@@ -694,6 +792,11 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     lapses: c.lapses,
                     due: c.due,
                     mod: c.mod,
+                    stability: fsrs.stability,
+                    difficulty: fsrs.difficulty,
+                    desiredRetention: fsrs.desiredRetention,
+                    decay: fsrs.decay,
+                    ...(c.data !== undefined ? { data: c.data } : {}),
                     introducedToday: introducedTodaySet.has(c.cardId),
                     ratedToday: ratedTodaySet.has(c.cardId),
                   };
@@ -723,11 +826,20 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
               const fetched = await cardsInfo(cardIds, cfg);
               latestAnkiCards = fetched.filter((c) => c.deckName === deckName);
             }
+            await hydrateNoteMetadata(latestAnkiCards);
 
             const ankiByCardId = new Map<number, AnkiConnectCardInfo>();
+            const ankiByNoteAndOrd = new Map<string, AnkiConnectCardInfo>();
             const ankiByFront = new Map<string, AnkiConnectCardInfo[]>();
             for (const ac of latestAnkiCards) {
               ankiByCardId.set(ac.cardId, ac);
+              const ord =
+                typeof ac.ord === "number" && Number.isFinite(ac.ord)
+                  ? Math.trunc(ac.ord)
+                  : ankiCardOrdByCardId.get(ac.cardId);
+              if (ord !== undefined) {
+                ankiByNoteAndOrd.set(`${ac.note}:${ord}`, ac);
+              }
               const { front } = buildFieldDisplayFrontBack(ac);
               const fk = normalizeFrontMatchKey(front);
               if (fk) {
@@ -739,6 +851,13 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
 
             const toSuspend: number[] = [];
             const toUnsuspend: number[] = [];
+            const specificCardUpdates: Array<{
+              card: number;
+              keys: string[];
+              newValues: unknown[];
+            }> = [];
+            const leechNotesToAdd = new Set<number>();
+            const leechNotesToRemove = new Set<number>();
             const easeCardIds: number[] = [];
             const easeValues: number[] = [];
             const dueGroups = new Map<string, number[]>();
@@ -747,6 +866,7 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
               termId: string;
               ankiCardId: number;
               ankiNoteId: number;
+              ord?: number;
             }> = [];
 
             const nowMs = Date.now();
@@ -755,15 +875,34 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 card.ankiCardId !== null
                   ? (ankiByCardId.get(card.ankiCardId) ?? null)
                   : null;
-              if (!matched) {
+              if (
+                !matched &&
+                card.ankiNoteId !== null &&
+                card.ankiCardOrd !== null
+              ) {
+                matched =
+                  ankiByNoteAndOrd.get(
+                    `${card.ankiNoteId}:${card.ankiCardOrd}`,
+                  ) ?? null;
+              }
+              if (
+                !matched &&
+                card.ankiCardId === null &&
+                card.ankiNoteId === null
+              ) {
                 const fk = normalizeFrontMatchKey(card.word);
                 const cands = fk ? (ankiByFront.get(fk) ?? []) : [];
                 if (cands.length === 1) {
                   matched = cands[0]!;
+                  const matchedOrd =
+                    typeof matched.ord === "number"
+                      ? Math.trunc(matched.ord)
+                      : ankiCardOrdByCardId.get(matched.cardId);
                   linksToSave.push({
                     termId: card.termId,
                     ankiCardId: matched.cardId,
                     ankiNoteId: matched.note,
+                    ...(matchedOrd !== undefined ? { ord: matchedOrd } : {}),
                   });
                 }
               }
@@ -773,14 +912,27 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 continue;
               }
 
+              const matchedFsrs = parseCardFsrsData(matched);
+
               if (
                 syncProgress &&
                 card.schedule &&
-                shouldPushPnoSchedule(card.schedule, {
-                  reps: matched.reps,
-                  mod: matched.mod,
-                  queue: matched.queue,
-                })
+                shouldPushPnoSchedule(
+                  {
+                    reps: card.schedule.reps,
+                    lastReviewedAt: card.schedule.lastReviewedAt,
+                    queue: card.schedule.queue,
+                    stability: card.schedule.stability,
+                    difficulty: card.schedule.difficulty,
+                  },
+                  {
+                    reps: matched.reps,
+                    mod: matched.mod,
+                    queue: matched.queue,
+                    stability: matchedFsrs.stability,
+                    difficulty: matchedFsrs.difficulty,
+                  },
+                )
               ) {
                 const pnoSuspended = card.schedule.queue === "Suspended";
                 const ankiSuspended = matched.queue === -1;
@@ -788,6 +940,85 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   toSuspend.push(matched.cardId);
                 } else if (!pnoSuspended && ankiSuspended) {
                   toUnsuspend.push(matched.cardId);
+                }
+
+                const specificKeys: string[] = [];
+                const specificValues: unknown[] = [];
+
+                // Sync UserBuried (-3) / SchedBuried (-2) / unbury via setSpecificValueOfCard
+                const pnoBuryQueue =
+                  card.schedule.queue === "UserBuried"
+                    ? -3
+                    : card.schedule.queue === "SchedBuried"
+                      ? -2
+                      : null;
+                const ankiIsBuried = matched.queue === -2 || matched.queue === -3;
+                if (pnoBuryQueue !== null && matched.queue !== pnoBuryQueue) {
+                  specificKeys.push("queue");
+                  specificValues.push(pnoBuryQueue);
+                } else if (
+                  pnoBuryQueue === null &&
+                  !pnoSuspended &&
+                  ankiIsBuried
+                ) {
+                  specificKeys.push("queue");
+                  specificValues.push(
+                    pnoActiveQueueToAnkiInt(card.schedule.queue),
+                  );
+                }
+
+                // Sync FSRS memory state into cards.data JSON if present on PNO
+                if (
+                  typeof card.schedule.stability === "number" &&
+                  Number.isFinite(card.schedule.stability) &&
+                  typeof card.schedule.difficulty === "number" &&
+                  Number.isFinite(card.schedule.difficulty)
+                ) {
+                  let baseData: Record<string, unknown> = {};
+                  if (typeof matched.data === "string" && matched.data.trim()) {
+                    try {
+                      const parsed = JSON.parse(matched.data) as unknown;
+                      if (
+                        parsed &&
+                        typeof parsed === "object" &&
+                        !Array.isArray(parsed)
+                      ) {
+                        baseData = { ...(parsed as Record<string, unknown>) };
+                      }
+                    } catch {
+                      baseData = {};
+                    }
+                  } else if (
+                    matched.data &&
+                    typeof matched.data === "object" &&
+                    !Array.isArray(matched.data)
+                  ) {
+                    baseData = { ...(matched.data as Record<string, unknown>) };
+                  }
+                  baseData.s = Number(card.schedule.stability.toFixed(4));
+                  baseData.d = Number(card.schedule.difficulty.toFixed(4));
+                  if (
+                    typeof card.schedule.desiredRetention === "number" &&
+                    Number.isFinite(card.schedule.desiredRetention)
+                  ) {
+                    baseData.dr = card.schedule.desiredRetention;
+                  }
+                  if (
+                    typeof card.schedule.decay === "number" &&
+                    Number.isFinite(card.schedule.decay)
+                  ) {
+                    baseData.decay = card.schedule.decay;
+                  }
+                  specificKeys.push("data");
+                  specificValues.push(JSON.stringify(baseData));
+                }
+
+                if (specificKeys.length > 0) {
+                  specificCardUpdates.push({
+                    card: matched.cardId,
+                    keys: specificKeys,
+                    newValues: specificValues,
+                  });
                 }
 
                 if (card.schedule.queue === "Review") {
@@ -812,6 +1043,23 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   easeCardIds.push(matched.cardId);
                   easeValues.push(card.schedule.easeFactor);
                 }
+
+                // Sync "leech" tag on note when schedule is pushed
+                const pnoHasLeech = (card.ankiTags ?? []).some(
+                  (t) => t.trim().toLowerCase() === "leech",
+                );
+                const ankiNoteTags = ankiNoteTagsByNoteId.get(matched.note);
+                if (ankiNoteTags !== undefined) {
+                  const ankiHasLeech = ankiNoteTags.some(
+                    (t) => t.trim().toLowerCase() === "leech",
+                  );
+                  if (pnoHasLeech && !ankiHasLeech) {
+                    leechNotesToAdd.add(matched.note);
+                  } else if (!pnoHasLeech && ankiHasLeech) {
+                    leechNotesToRemove.add(matched.note);
+                  }
+                }
+
                 resultSummary.progressPushedToAnki += 1;
               }
             }
@@ -823,6 +1071,52 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
             }
             for (const [daysSpec, ids] of dueGroups.entries()) {
               await setDueDate(ids, daysSpec, cfg);
+            }
+            if (specificCardUpdates.length > 0) {
+              let specificWarned = false;
+              for (const upd of specificCardUpdates) {
+                try {
+                  await invokeAnkiConnect(
+                    "setSpecificValueOfCard",
+                    {
+                      card: upd.card,
+                      keys: upd.keys,
+                      newValues: upd.newValues,
+                      warning_check: true,
+                    },
+                    cfg,
+                  );
+                } catch {
+                  if (!specificWarned) {
+                    specificWarned = true;
+                    resultSummary.warnings.push(
+                      `${deckName}: AnkiConnect did not accept setSpecificValueOfCard for buried/FSRS fields (fell back to SM-2 due/ease sync).`,
+                    );
+                  }
+                }
+              }
+            }
+            if (leechNotesToAdd.size > 0) {
+              await invokeAnkiConnect(
+                "addTags",
+                { notes: Array.from(leechNotesToAdd), tags: "leech" },
+                cfg,
+              ).catch(() => {
+                resultSummary.warnings.push(
+                  `${deckName}: Could not push "leech" tag to Anki Desktop.`,
+                );
+              });
+            }
+            if (leechNotesToRemove.size > 0) {
+              await invokeAnkiConnect(
+                "removeTags",
+                { notes: Array.from(leechNotesToRemove), tags: "leech" },
+                cfg,
+              ).catch(() => {
+                resultSummary.warnings.push(
+                  `${deckName}: Could not remove "leech" tag on Anki Desktop.`,
+                );
+              });
             }
 
             if (newCardsToAdd.length > 0) {

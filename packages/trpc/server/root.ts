@@ -7,6 +7,7 @@ import { cortexRouter } from "./routers/cortex/_router";
 import { coursesRouter } from "./routers/courses/_router";
 import { devRouter } from "./routers/dev";
 import { discoverableRouter } from "./routers/discoverable";
+import { favoritesRouter } from "./routers/favorites/_router";
 import { foldersRouter } from "./routers/folders/_router";
 import { ieltsRouter } from "./routers/ielts/_router";
 import { imagesRouter } from "./routers/images/_router";
@@ -20,6 +21,7 @@ import { studiableTermsRouter } from "./routers/studiable-terms";
 import { studySetsRouter } from "./routers/study-sets/_router";
 import { syncRouter } from "./routers/sync";
 import { termsRouter } from "./routers/terms/_router";
+import { trackerRouter } from "./routers/tracker/_router";
 import { userRouter } from "./routers/user/_router";
 import { createTRPCRouter } from "./trpc";
 
@@ -50,6 +52,8 @@ export const appRouter = createTRPCRouter({
   shareResolver: shareResolverRouter,
   ielts: ieltsRouter,
   courses: coursesRouter,
+  tracker: trackerRouter,
+  favorites: favoritesRouter,
   sync: syncRouter,
   dev: devRouter,
 });

@@ -183,6 +183,9 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
             <Button as={Link} href="/ielts" variant="outline" colorScheme="purple">
               IELTS
             </Button>
+            <Button as={Link} href="/courses" variant="outline" colorScheme="teal">
+              Data Courses
+            </Button>
           </HStack>
         </VStack>
       </VStack>

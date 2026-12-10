@@ -11,7 +11,6 @@ import {
   Tooltip,
   VStack,
   useColorModeValue,
-  useMediaQuery,
 } from "@chakra-ui/react";
 
 import { IconBuildingSkyscraper } from "@tabler/icons-react";
@@ -27,25 +26,20 @@ const computeMap = (
   invite = false,
   orgMembership = false,
   organizationBound = false,
-  isMobile = false,
 ) => {
   const base = [
     "",
     "/theme",
     "/username",
-    "/account-type",
-    "/command-menu",
     "/invite",
     "/subscribe",
     "/done",
   ];
   const remove = (index: string) => base.splice(base.indexOf(index), 1);
 
-  if (isMobile) remove("/command-menu");
   if (!invite) remove("/invite");
   if (organizationBound) {
     if (!orgMembership) remove("/subscribe");
-    remove("/account-type");
   }
 
   return base;
@@ -64,7 +58,6 @@ export const PresentWrapper: React.FC<React.PropsWithChildren> = ({
 }) => {
   const router = useRouter();
   const callbackUrl = router.query.callbackUrl as string;
-  const isMobile = useMediaQuery("(max-width: 768px)")[0];
 
   useUnauthedRedirect();
   const { data: me } = useMe();
@@ -73,7 +66,7 @@ export const PresentWrapper: React.FC<React.PropsWithChildren> = ({
   const hasMembership = !!me?.orgMembership;
 
   const hasInvite = !!me?.orgInvites.length;
-  const map = computeMap(hasInvite, hasMembership, isBound, isMobile);
+  const map = computeMap(hasInvite, hasMembership, isBound);
 
   const currentStep = router.pathname.replace("/onboarding", "");
 

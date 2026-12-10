@@ -119,15 +119,46 @@ export const components = {
       ghost: () => ({
         borderRadius: "lg",
       }),
-      solid: () => ({
-        bg: "blue.400",
-        borderRadius: "lg",
-        color: "white",
-        shadow: "inset 0 1px 0 0 rgb(255 255 255/.2)",
-        _hover: {
-          bg: "blue.300",
-        },
-      }),
+      solid: ({ colorScheme = "blue", colorMode }: StyleFunctionProps) => {
+        if (colorScheme === "blue") {
+          return {
+            bg: "blue.400",
+            borderRadius: "lg",
+            color: "white",
+            shadow: "inset 0 1px 0 0 rgb(255 255 255/.2)",
+            _hover: {
+              bg: "blue.300",
+              _disabled: {
+                bg: "blue.400",
+              },
+            },
+          };
+        }
+        if (colorScheme === "gray") {
+          const bg = colorMode === "light" ? "gray.100" : "whiteAlpha.200";
+          return {
+            bg,
+            borderRadius: "lg",
+            color: colorMode === "light" ? "gray.800" : "whiteAlpha.900",
+            _hover: {
+              bg: colorMode === "light" ? "gray.200" : "whiteAlpha.300",
+              _disabled: { bg },
+            },
+          };
+        }
+        const darkText = colorScheme === "yellow" || colorScheme === "cyan";
+        const bg = `${colorScheme}.500`;
+        return {
+          bg,
+          borderRadius: "lg",
+          color: darkText ? "gray.900" : "white",
+          shadow: "inset 0 1px 0 0 rgb(255 255 255/.2)",
+          _hover: {
+            bg: colorMode === "light" ? `${colorScheme}.600` : `${colorScheme}.400`,
+            _disabled: { bg },
+          },
+        };
+      },
     },
   },
   Modal: {

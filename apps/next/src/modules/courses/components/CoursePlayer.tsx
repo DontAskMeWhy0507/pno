@@ -40,6 +40,7 @@ import {
   IconList,
 } from "@tabler/icons-react";
 
+import { FavoriteToggleButton } from "../../../components/favorite-toggle-button";
 import type {
   CourseDetail,
   CourseLesson,
@@ -388,6 +389,17 @@ export const CoursePlayer: React.FC<CoursePlayerProps> = ({
               </Stack>
 
               <HStack spacing={2} flexShrink={0} flexWrap="wrap">
+                <FavoriteToggleButton
+                  size="sm"
+                  stopPropagation={false}
+                  item={{
+                    id: `course:${course.id}`,
+                    kind: "course",
+                    title: course.title,
+                    subtitle: `${course.track} · ${flatLessons.length} lessons`,
+                    href: `/courses/${encodeURIComponent(course.id)}`,
+                  }}
+                />
                 {onEditCourse && (
                   <Button
                     size="sm"

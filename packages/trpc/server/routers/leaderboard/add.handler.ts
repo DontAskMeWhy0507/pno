@@ -67,7 +67,16 @@ export const addHandler = async ({ ctx, input }: AddOptions) => {
     },
   });
 
-  if (input.time < MATCH_MIN_TIME) {
+  const isScoreMode = input.mode === "Blocks" || input.mode === "Gravity";
+
+  if (isScoreMode) {
+    if (!Number.isFinite(input.time) || input.time <= 0) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Score must be greater than 0.",
+      });
+    }
+  } else if (input.time < MATCH_MIN_TIME) {
     throw new TRPCError({
       code: "UNPROCESSABLE_CONTENT",
       message: "This site is not for robots.",
@@ -84,8 +93,10 @@ export const addHandler = async ({ ctx, input }: AddOptions) => {
     },
   });
 
-  if (highscore && highscore.time < input.time) {
-    return null;
+  if (highscore) {
+    if (isScoreMode ? highscore.time >= input.time : highscore.time < input.time) {
+      return null;
+    }
   }
 
   await ctx.prisma.highscore.upsert({

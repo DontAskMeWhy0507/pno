@@ -1,3 +1,4 @@
+import { useSession } from "next-auth/react";
 import React from "react";
 
 import { api } from "@pno/trpc";
@@ -16,6 +17,7 @@ import {
 } from "@chakra-ui/react";
 
 import { menuEventChannel } from "../../events/menu";
+import { broadcastSync } from "../../lib/sync-bus";
 import { CourseEditor } from "./components/CourseEditor";
 import { CoursePlayer } from "./components/CoursePlayer";
 import { CoursesCatalog } from "./components/CoursesCatalog";
@@ -47,6 +49,8 @@ import {
 
 export default function CoursesApp() {
   const toast = useToast();
+  const { data: session, status } = useSession();
+  const userId = session?.user?.id ?? null;
   const {
     isOpen: isImportOpen,
     onOpen: onImportOpen,
@@ -90,46 +94,133 @@ export default function CoursesApp() {
   const [progress, setProgress] = React.useState<CoursesProgressStore>(() =>
     loadCoursesProgress(),
   );
+  const progressRef = React.useRef(progress);
+  progressRef.current = progress;
+  const progressSyncTimersRef = React.useRef<Map<string, number>>(new Map());
+  const migratedUserRef = React.useRef<string | null>(null);
   const [syncStatus, setSyncStatus] = React.useState<
     "synced" | "saving" | "offline"
   >("synced");
 
   const upsertCourseMutation = api.courses.upsertCourse.useMutation({
     onMutate: () => setSyncStatus("saving"),
-    onSuccess: () => setSyncStatus("synced"),
+    onSuccess: () => {
+      setSyncStatus("synced");
+      broadcastSync("courses");
+    },
     onError: () => setSyncStatus("offline"),
   });
 
   const deleteCourseMutation = api.courses.deleteCourse.useMutation({
     onMutate: () => setSyncStatus("saving"),
-    onSuccess: () => setSyncStatus("synced"),
+    onSuccess: () => {
+      setSyncStatus("synced");
+      broadcastSync("courses");
+    },
     onError: () => setSyncStatus("offline"),
   });
 
   const restoreDefaultsMutation = api.courses.restoreDefaults.useMutation({
     onMutate: () => setSyncStatus("saving"),
-    onSuccess: () => setSyncStatus("synced"),
+    onSuccess: () => {
+      setSyncStatus("synced");
+      broadcastSync("courses");
+    },
     onError: () => setSyncStatus("offline"),
   });
 
   const saveProgressMutation = api.courses.saveProgress.useMutation({
     onMutate: () => setSyncStatus("saving"),
-    onSuccess: () => setSyncStatus("synced"),
+    onSuccess: () => {
+      setSyncStatus("synced");
+      broadcastSync("courses");
+    },
     onError: () => setSyncStatus("offline"),
   });
 
+  React.useEffect(() => {
+    const timers = progressSyncTimersRef.current;
+    return () => {
+      for (const id of timers.values()) {
+        window.clearTimeout(id);
+      }
+      timers.clear();
+    };
+  }, []);
+
   api.courses.bootstrap.useQuery(undefined, {
+    enabled: status === "authenticated",
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    staleTime: 10_000,
     onSuccess: (data) => {
+      const localCustomBefore = loadCustomCourses();
+      const localProgBefore = loadCoursesProgress();
+
       const hydrated = hydrateCoursesFromCloud(
         data.customCourses,
         data.progressList,
       );
       setCustomCourses(hydrated.custom);
       setDeletedIds(hydrated.deleted);
+      progressRef.current = hydrated.progress;
       setProgress(hydrated.progress);
       setSyncStatus("synced");
+
+      if (userId && migratedUserRef.current !== userId) {
+        migratedUserRef.current = userId;
+        const cloudDeletedSet = new Set(
+          data.customCourses.filter((c) => c.deleted).map((c) => c.courseId),
+        );
+        const cloudCourseUpdatedMap = new Map<string, number>();
+        for (const c of data.customCourses) {
+          if (c.deleted) continue;
+          const ts =
+            c.data &&
+            typeof c.data === "object" &&
+            typeof (c.data as { updatedAt?: unknown }).updatedAt === "number"
+              ? (c.data as { updatedAt: number }).updatedAt
+              : 0;
+          cloudCourseUpdatedMap.set(c.courseId, ts);
+        }
+
+        for (const [cid, localCourse] of Object.entries(localCustomBefore)) {
+          if (cloudDeletedSet.has(cid)) continue;
+          const cloudTs = cloudCourseUpdatedMap.get(cid);
+          if (cloudTs === undefined || (localCourse.updatedAt ?? 0) > cloudTs) {
+            upsertCourseMutation.mutate({
+              courseId: localCourse.id,
+              title: localCourse.title,
+              track: localCourse.track,
+              level: localCourse.level,
+              data: localCourse as unknown as Record<string, unknown>,
+            });
+          }
+        }
+
+        const cloudProgUpdatedMap = new Map<string, number>();
+        for (const p of data.progressList) {
+          const ts =
+            p.state &&
+            typeof p.state === "object" &&
+            typeof (p.state as { updatedAt?: unknown }).updatedAt === "number"
+              ? (p.state as { updatedAt: number }).updatedAt
+              : 0;
+          cloudProgUpdatedMap.set(p.courseId, ts);
+        }
+
+        for (const [cid, localProg] of Object.entries(localProgBefore.courses)) {
+          if (cloudDeletedSet.has(cid)) continue;
+          const cloudTs = cloudProgUpdatedMap.get(cid);
+          if (cloudTs === undefined || (localProg.updatedAt ?? 0) > cloudTs) {
+            saveProgressMutation.mutate({
+              courseId: cid,
+              state: localProg as unknown as Record<string, unknown>,
+            });
+          }
+        }
+      }
     },
     onError: () => {
       setSyncStatus("offline");
@@ -293,24 +384,58 @@ export default function CoursesApp() {
     return allIds[0];
   }, [activeCourse, route.lessonId, progress]);
 
-  React.useEffect(() => {
-    if (activeCourse && resolvedLessonId) {
-      setProgress((prev) =>
-        setLastVisitedLesson(prev, activeCourse.id, resolvedLessonId),
-      );
-    }
-  }, [activeCourse, resolvedLessonId]);
-
   const syncCourseProgress = React.useCallback(
     (nextStore: CoursesProgressStore, cid: string) => {
+      if (status !== "authenticated") return;
+      const existingTimer = progressSyncTimersRef.current.get(cid);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+        progressSyncTimersRef.current.delete(cid);
+      }
       const state = getCourseProgress(nextStore, cid);
       saveProgressMutation.mutate({
         courseId: cid,
         state: state as unknown as Record<string, unknown>,
       });
     },
-    [saveProgressMutation],
+    [status, saveProgressMutation],
   );
+
+  const scheduleCourseProgressSync = React.useCallback(
+    (cid: string, delayMs: number) => {
+      if (status !== "authenticated") return;
+      const existingTimer = progressSyncTimersRef.current.get(cid);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
+      }
+      setSyncStatus("saving");
+      const timerId = window.setTimeout(() => {
+        progressSyncTimersRef.current.delete(cid);
+        const state = getCourseProgress(progressRef.current, cid);
+        saveProgressMutation.mutate({
+          courseId: cid,
+          state: state as unknown as Record<string, unknown>,
+        });
+      }, delayMs);
+      progressSyncTimersRef.current.set(cid, timerId);
+    },
+    [status, saveProgressMutation],
+  );
+
+  React.useEffect(() => {
+    if (activeCourse && resolvedLessonId) {
+      const next = setLastVisitedLesson(
+        progressRef.current,
+        activeCourse.id,
+        resolvedLessonId,
+      );
+      if (next !== progressRef.current) {
+        progressRef.current = next;
+        setProgress(next);
+        scheduleCourseProgressSync(activeCourse.id, 1000);
+      }
+    }
+  }, [activeCourse, resolvedLessonId, scheduleCourseProgressSync]);
 
   const handleOpenCourse = (courseId: string, lessonId?: string) => {
     const targetLesson =
@@ -320,32 +445,41 @@ export default function CoursesApp() {
 
   const handleToggleComplete = (lessonId: string, force?: boolean) => {
     if (!activeCourse) return;
-    setProgress((prev) => {
-      const next = toggleLessonCompleted(
-        prev,
-        activeCourse.id,
-        lessonId,
-        force,
-      );
-      syncCourseProgress(next, activeCourse.id);
-      return next;
-    });
+    const next = toggleLessonCompleted(
+      progressRef.current,
+      activeCourse.id,
+      lessonId,
+      force,
+    );
+    progressRef.current = next;
+    setProgress(next);
+    syncCourseProgress(next, activeCourse.id);
   };
 
   const handleSaveQuiz = (lessonId: string, state: QuizLessonProgress) => {
     if (!activeCourse) return;
-    setProgress((prev) => {
-      const next = saveQuizState(prev, activeCourse.id, lessonId, state);
-      syncCourseProgress(next, activeCourse.id);
-      return next;
-    });
+    const next = saveQuizState(
+      progressRef.current,
+      activeCourse.id,
+      lessonId,
+      state,
+    );
+    progressRef.current = next;
+    setProgress(next);
+    syncCourseProgress(next, activeCourse.id);
   };
 
   const handleSavePracticeDraft = (lessonId: string, code: string) => {
     if (!activeCourse) return;
-    setProgress((prev) =>
-      savePracticeDraft(prev, activeCourse.id, lessonId, code),
+    const next = savePracticeDraft(
+      progressRef.current,
+      activeCourse.id,
+      lessonId,
+      code,
     );
+    progressRef.current = next;
+    setProgress(next);
+    scheduleCourseProgressSync(activeCourse.id, 800);
   };
 
   const handleCreateNew = () => {

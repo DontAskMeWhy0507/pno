@@ -1,10 +1,11 @@
 import { useSession } from "next-auth/react";
 import React from "react";
 
+import type { SetFolderEntity } from "@pno/interfaces";
 import type { StudySet } from "@pno/prisma/client";
 import { api } from "@pno/trpc";
 
-import { HStack, Text, Badge } from "@chakra-ui/react";
+import { Badge, Box, Flex, HStack, Stack, Text } from "@chakra-ui/react";
 
 import { IconPointFilled, IconProgress } from "@tabler/icons-react";
 
@@ -15,10 +16,11 @@ import { GenericCollaboratorsFooter } from "./generic-collaborators-footer";
 
 export interface StudySetCardProps {
   studySet: Pick<StudySet, "id" | "title" | "visibility" | "type"> & {
-    tags?: any;
+    tags?: unknown;
     description?: string | null;
   };
   numTerms: number;
+  ankiStats?: SetFolderEntity["ankiStats"];
   collaborators?: { total: number; avatars: string[] };
   draft?: boolean;
   user: {
@@ -33,6 +35,7 @@ export interface StudySetCardProps {
 export const StudySetCard: React.FC<StudySetCardProps> = ({
   studySet,
   numTerms,
+  ankiStats,
   collaborators,
   draft,
   user,
@@ -50,6 +53,10 @@ export const StudySetCard: React.FC<StudySetCardProps> = ({
     (studySet.description?.toLowerCase().includes("anki") ?? false);
 
   const cardUrl = draft ? `/${studySet.id}/create` : `/${studySet.id}`;
+  const totalCards = ankiStats?.total ?? numTerms;
+  const learnedCards = ankiStats?.learnedCount ?? 0;
+  const learnedPct =
+    totalCards > 0 ? Math.round((learnedCards / totalCards) * 100) : 0;
 
   const handlePrefetch = React.useCallback(() => {
     if (draft || status !== "authenticated" || prefetchedRef.current) return;
@@ -69,7 +76,20 @@ export const StudySetCard: React.FC<StudySetCardProps> = ({
       title={studySet.title || "Untitled"}
       numItems={numTerms}
       url={cardUrl}
-      itemsLabel={isAnki ? "cards" : "term"}
+      itemsLabel={isAnki ? "card" : "term"}
+      favoriteItem={
+        draft
+          ? undefined
+          : {
+              id: `set:${studySet.id}`,
+              kind: isAnki ? "anki" : "quiz",
+              title: studySet.title || "Untitled",
+              subtitle: isAnki
+                ? plural(totalCards, "card")
+                : plural(numTerms, "term"),
+              href: isAnki ? `/${studySet.id}/anki` : cardUrl,
+            }
+      }
       label={
         draft ? (
           <>
@@ -81,9 +101,88 @@ export const StudySetCard: React.FC<StudySetCardProps> = ({
             </HStack>
           </>
         ) : isAnki ? (
-          <Badge colorScheme="purple" fontSize="xs" px={1.5} py={0.5} rounded="md">
-            Anki SRS
-          </Badge>
+          <HStack spacing={2} flexWrap="wrap">
+            <Badge
+              colorScheme="purple"
+              fontSize="xs"
+              px={1.5}
+              py={0.5}
+              rounded="md"
+            >
+              Anki SRS
+            </Badge>
+            <Text fontSize="sm" fontWeight={500}>
+              {plural(totalCards, "card")}
+            </Text>
+            {studySet.visibility !== "Public" &&
+              visibilityIcon(studySet.visibility, 15)}
+          </HStack>
+        ) : undefined
+      }
+      extraContent={
+        !draft && isAnki ? (
+          <Stack spacing={1.5} pt={0.5}>
+            <Flex justify="space-between" align="center" gap={2} flexWrap="wrap">
+              <HStack spacing={1.5}>
+                {ankiStats ? (
+                  ankiStats.dueCount > 0 || ankiStats.newCount > 0 ? (
+                    <>
+                      {ankiStats.dueCount > 0 && (
+                        <Badge
+                          colorScheme="orange"
+                          variant="subtle"
+                          fontSize="2xs"
+                          px={1.5}
+                          py={0.5}
+                          rounded="md"
+                        >
+                          {ankiStats.dueCount} due
+                        </Badge>
+                      )}
+                      {ankiStats.newCount > 0 && (
+                        <Badge
+                          colorScheme="blue"
+                          variant="subtle"
+                          fontSize="2xs"
+                          px={1.5}
+                          py={0.5}
+                          rounded="md"
+                        >
+                          {ankiStats.newCount} new
+                        </Badge>
+                      )}
+                    </>
+                  ) : (
+                    <Badge
+                      colorScheme="green"
+                      variant="subtle"
+                      fontSize="2xs"
+                      px={1.5}
+                      py={0.5}
+                      rounded="md"
+                    >
+                      All caught up
+                    </Badge>
+                  )
+                ) : (
+                  <Text fontSize="xs" color="gray.500">
+                    Ready to study
+                  </Text>
+                )}
+              </HStack>
+              <Text fontSize="2xs" fontWeight={700} color="purple.400">
+                {learnedPct}% studied
+              </Text>
+            </Flex>
+            <Box>
+              <progress
+                className="anki-card-progress"
+                value={learnedCards}
+                max={Math.max(1, totalCards)}
+                aria-label={`${studySet.title || "Anki deck"} progress: ${learnedPct}% studied`}
+              />
+            </Box>
+          </Stack>
         ) : undefined
       }
       reverseTitle={draft}

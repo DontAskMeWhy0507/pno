@@ -9,6 +9,7 @@ import {
 import { api } from "@pno/trpc";
 
 import {
+  Badge,
   Box,
   Button,
   FormControl,
@@ -38,13 +39,18 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import {
+  IconAdjustmentsHorizontal,
   IconChartBar,
   IconEdit,
+  IconEye,
+  IconFilter,
   IconMinus,
   IconPlayerPlay,
   IconPlus,
+  IconRefresh,
   IconSettings,
   IconTrash,
+  IconTrashOff,
 } from "@tabler/icons-react";
 
 import { ConfirmModal } from "../../components/confirm-modal";
@@ -67,15 +73,27 @@ const AnkiCreateDeckModal = dynamic(
     ),
   { ssr: false },
 );
+const AnkiCustomStudyModal = dynamic(
+  () =>
+    import("./anki-custom-study-modal").then((m) => m.AnkiCustomStudyModal),
+  { ssr: false },
+);
+
+export type DeckTreeDisplayNode = AnkiDeckTreeNode & {
+  buriedCount?: number;
+  isFilteredDeck?: boolean;
+  ankiConfigPresetId?: string | null;
+  children: DeckTreeDisplayNode[];
+};
 
 const COLLAPSED_STORAGE_KEY = "anki-collapsed-decks";
 
 function filterTreeByQuery(
-  nodes: AnkiDeckTreeNode[],
+  nodes: DeckTreeDisplayNode[],
   qLower: string,
-): AnkiDeckTreeNode[] {
+): DeckTreeDisplayNode[] {
   if (!qLower) return nodes;
-  const result: AnkiDeckTreeNode[] = [];
+  const result: DeckTreeDisplayNode[] = [];
   for (const node of nodes) {
     const filteredChildren = filterTreeByQuery(node.children, qLower);
     const selfMatches =
@@ -95,18 +113,18 @@ function filterTreeByQuery(
 }
 
 export interface AnkiDeckTreeProps {
-  nodes: AnkiDeckTreeNode[];
+  nodes: DeckTreeDisplayNode[];
   searchQuery?: string;
   isOwner?: boolean;
   onDeckChanged?: () => void;
 }
 
-function updateNodeInTree(
-  nodes: AnkiDeckTreeNode[],
+function updateNodeInTree<T extends DeckTreeDisplayNode>(
+  nodes: T[],
   targetId: string,
   title: string,
   description: string,
-): AnkiDeckTreeNode[] {
+): T[] {
   return nodes.map((node) => ({
     ...node,
     ...(node.id === targetId
@@ -118,23 +136,23 @@ function updateNodeInTree(
       : {}),
     children:
       node.children.length > 0
-        ? updateNodeInTree(node.children, targetId, title, description)
+        ? updateNodeInTree(node.children as T[], targetId, title, description)
         : node.children,
   }));
 }
 
-function removeNodeFromTree(
-  nodes: AnkiDeckTreeNode[],
+function removeNodeFromTree<T extends DeckTreeDisplayNode>(
+  nodes: T[],
   targetId: string,
-): AnkiDeckTreeNode[] {
-  const next: AnkiDeckTreeNode[] = [];
+): T[] {
+  const next: T[] = [];
   for (const node of nodes) {
     if (node.id === targetId) continue;
     next.push({
       ...node,
       children:
         node.children.length > 0
-          ? removeNodeFromTree(node.children, targetId)
+          ? removeNodeFromTree(node.children as T[], targetId)
           : node.children,
     });
   }
@@ -277,17 +295,19 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
     });
   };
 
-  const [optionsTarget, setOptionsTarget] = useState<AnkiDeckTreeNode | null>(
+  const [optionsTarget, setOptionsTarget] = useState<DeckTreeDisplayNode | null>(
     null,
   );
   const [statsTargetId, setStatsTargetId] = useState<string | null>(null);
+  const [customStudyTarget, setCustomStudyTarget] =
+    useState<DeckTreeDisplayNode | null>(null);
   const [subdeckParentTitle, setSubdeckParentTitle] = useState<string | null>(
     null,
   );
-  const [renameTarget, setRenameTarget] = useState<AnkiDeckTreeNode | null>(
+  const [renameTarget, setRenameTarget] = useState<DeckTreeDisplayNode | null>(
     null,
   );
-  const [deleteTarget, setDeleteTarget] = useState<AnkiDeckTreeNode | null>(
+  const [deleteTarget, setDeleteTarget] = useState<DeckTreeDisplayNode | null>(
     null,
   );
 
@@ -445,6 +465,89 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
     },
   });
 
+  const rebuildFilteredMutation = api.anki.rebuildFilteredDeck.useMutation({
+    onSuccess: (res) => {
+      onDeckChanged?.();
+      toast({
+        title: "Filtered deck rebuilt",
+        description: `${res.cardCount} ${res.cardCount === 1 ? "card" : "cards"} gathered.`,
+        status: "success",
+        duration: 2400,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to rebuild filtered deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+    onSettled: () => {
+      void Promise.all([
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
+        utils.anki.browseCards.invalidate(),
+      ]);
+    },
+  });
+
+  const emptyFilteredMutation = api.anki.emptyFilteredDeck.useMutation({
+    onSuccess: (res) => {
+      onDeckChanged?.();
+      toast({
+        title: "Filtered deck emptied",
+        description: `Returned ${res.restoredCount} ${res.restoredCount === 1 ? "card" : "cards"} to home decks.`,
+        status: "info",
+        duration: 2400,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to empty filtered deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+    onSettled: () => {
+      void Promise.all([
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
+        utils.anki.browseCards.invalidate(),
+      ]);
+    },
+  });
+
+  const unburyDeckMutation = api.anki.unburyDeck.useMutation({
+    onSuccess: (res) => {
+      onDeckChanged?.();
+      toast({
+        title:
+          res.unburiedCount > 0
+            ? `Unburied ${res.unburiedCount} ${res.unburiedCount === 1 ? "card" : "cards"}`
+            : "No buried cards to restore",
+        status: "success",
+        duration: 2200,
+      });
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to unbury deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+    onSettled: () => {
+      void Promise.all([
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.getReviewQueue.invalidate(),
+        utils.anki.browseCards.invalidate(),
+      ]);
+    },
+  });
+
   const qLower = searchQuery.trim().toLowerCase();
   const visibleRoots = useMemo(
     () => filterTreeByQuery(nodes, qLower),
@@ -452,9 +555,9 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
   );
 
   const flatRows = useMemo(() => {
-    const rows: Array<{ node: AnkiDeckTreeNode; depth: number }> = [];
+    const rows: Array<{ node: DeckTreeDisplayNode; depth: number }> = [];
     const expandAll = qLower.length > 0;
-    function walk(node: AnkiDeckTreeNode, depth: number) {
+    function walk(node: DeckTreeDisplayNode, depth: number) {
       rows.push({ node, depth });
       if (node.children.length > 0 && (expandAll || !collapsedIds.has(node.id))) {
         for (const child of node.children) {
@@ -600,13 +703,44 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                     _hover={{ textDecoration: "underline", color: "purple.500" }}
                     cursor="pointer"
                   >
-                    <Text
-                      fontSize={{ base: "sm", sm: "md" }}
-                      fontWeight={depth === 0 || hasChildren ? 700 : 500}
-                      noOfLines={1}
-                    >
-                      {node.shortName}
-                    </Text>
+                    <HStack spacing={2} minW={0}>
+                      <Text
+                        fontSize={{ base: "sm", sm: "md" }}
+                        fontWeight={depth === 0 || hasChildren ? 700 : 500}
+                        color={node.isFilteredDeck ? "cyan.500" : undefined}
+                        noOfLines={1}
+                      >
+                        {node.shortName}
+                      </Text>
+                      {node.isFilteredDeck && (
+                        <Badge
+                          colorScheme="cyan"
+                          variant="subtle"
+                          fontSize="2xs"
+                          rounded="md"
+                          flexShrink={0}
+                        >
+                          <HStack spacing={0.5}>
+                            <Icon as={IconFilter} boxSize={2.5} />
+                            <Text>Filtered</Text>
+                          </HStack>
+                        </Badge>
+                      )}
+                      {(node.buriedCount ?? 0) > 0 && (
+                        <Tooltip label={`${node.buriedCount} buried card(s) today`}>
+                          <Badge
+                            colorScheme="gray"
+                            variant="subtle"
+                            fontSize="2xs"
+                            rounded="md"
+                            flexShrink={0}
+                            display={{ base: "none", md: "inline-flex" }}
+                          >
+                            {node.buriedCount} buried
+                          </Badge>
+                        </Tooltip>
+                      )}
+                    </HStack>
                   </Box>
                 </HStack>
 
@@ -689,6 +823,56 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
                           >
                             Study Now
                           </MenuItem>
+                          {node.isFilteredDeck ? (
+                            <>
+                              <MenuItem
+                                icon={<IconRefresh size={15} />}
+                                isDisabled={rebuildFilteredMutation.isLoading}
+                                onClick={() =>
+                                  rebuildFilteredMutation.mutate({
+                                    studySetId: node.id,
+                                    timezoneOffsetMinutes,
+                                  })
+                                }
+                              >
+                                Rebuild Filtered Deck
+                              </MenuItem>
+                              <MenuItem
+                                icon={<IconTrashOff size={15} />}
+                                isDisabled={emptyFilteredMutation.isLoading}
+                                onClick={() =>
+                                  emptyFilteredMutation.mutate({
+                                    studySetId: node.id,
+                                    timezoneOffsetMinutes,
+                                  })
+                                }
+                              >
+                                Empty Filtered Deck
+                              </MenuItem>
+                            </>
+                          ) : (
+                            <MenuItem
+                              icon={<IconAdjustmentsHorizontal size={15} />}
+                              onClick={() => setCustomStudyTarget(node)}
+                            >
+                              Custom Study
+                            </MenuItem>
+                          )}
+                          {(node.buriedCount ?? 0) > 0 && (
+                            <MenuItem
+                              icon={<IconEye size={15} />}
+                              isDisabled={unburyDeckMutation.isLoading}
+                              onClick={() =>
+                                unburyDeckMutation.mutate({
+                                  studySetId: node.id,
+                                  mode: "all",
+                                  timezoneOffsetMinutes,
+                                })
+                              }
+                            >
+                              Unbury ({node.buriedCount})
+                            </MenuItem>
+                          )}
                           <MenuItem
                             icon={<IconSettings size={15} />}
                             onClick={() => setOptionsTarget(node)}
@@ -749,6 +933,27 @@ export const AnkiDeckTree: React.FC<AnkiDeckTreeProps> = ({
           isOpen={Boolean(statsTargetId)}
           onClose={() => setStatsTargetId(null)}
           studySetId={statsTargetId}
+        />
+      )}
+
+      {customStudyTarget && (
+        <AnkiCustomStudyModal
+          isOpen={Boolean(customStudyTarget)}
+          onClose={() => setCustomStudyTarget(null)}
+          studySetId={customStudyTarget.id}
+          deckTitle={customStudyTarget.title}
+          fsrsEnabled={
+            customStudyTarget.options?.schedulerAlgorithm === "fsrs"
+          }
+          currentNewLimit={customStudyTarget.effectiveNewLimit}
+          currentReviewLimit={customStudyTarget.effectiveReviewLimit}
+          onCreated={(res) => {
+            onDeckChanged?.();
+            void utils.anki.getDeckTree.invalidate();
+            if (res.studySetId && res.studySetId !== customStudyTarget.id) {
+              navigateOnce(`/${res.studySetId}`);
+            }
+          }}
         />
       )}
 

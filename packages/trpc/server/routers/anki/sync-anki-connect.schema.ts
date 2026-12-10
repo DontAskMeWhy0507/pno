@@ -3,6 +3,8 @@ import { z } from "zod";
 export const ZAnkiConnectCardPayloadSchema = z.object({
   ankiCardId: z.number().int(),
   ankiNoteId: z.number().int(),
+  ord: z.number().int().min(0).optional(),
+  tags: z.array(z.string()).optional(),
   front: z.string(),
   back: z.string(),
   fields: z.record(z.string()).default({}),
@@ -14,6 +16,11 @@ export const ZAnkiConnectCardPayloadSchema = z.object({
   lapses: z.number().int(),
   due: z.number().int(),
   mod: z.number().int(),
+  stability: z.number().nullable().optional(),
+  difficulty: z.number().nullable().optional(),
+  desiredRetention: z.number().nullable().optional(),
+  decay: z.number().nullable().optional(),
+  data: z.union([z.string(), z.record(z.unknown())]).nullable().optional(),
   introducedToday: z.boolean().optional(),
   ratedToday: z.boolean().optional(),
 });
@@ -51,6 +58,7 @@ export const ZLinkAnkiConnectIdsSchema = z.object({
         termId: z.string().min(1),
         ankiCardId: z.number().int(),
         ankiNoteId: z.number().int(),
+        ord: z.number().int().min(0).optional(),
       }),
     )
     .max(500),

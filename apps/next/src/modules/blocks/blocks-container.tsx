@@ -1,3 +1,4 @@
+import { useSession } from "next-auth/react";
 import React, {
   useCallback,
   useEffect,
@@ -7,6 +8,7 @@ import React, {
 } from "react";
 
 import { Link } from "@pno/components";
+import { api } from "@pno/trpc";
 
 import {
   Badge,
@@ -181,29 +183,132 @@ export const BlocksContainer: React.FC = () => {
     }
   }, [pieces, selectedPieceId]);
 
-  // LocalStorage high score key
-  const highScoreKey = `pno_blocks_highscore_${set?.id || "default"}`;
+  // LocalStorage + Cloud high score sync
+  const { status: authStatus } = useSession();
+  const activeSetId = set?.id;
+  const highScoreKey = `pno_blocks_highscore_${activeSetId || "default"}`;
+  const highScoreRef = useRef(0);
+  highScoreRef.current = highScore;
+  const activeSetIdRef = useRef<string | undefined>(activeSetId);
+  activeSetIdRef.current = activeSetId;
+  const pendingCloudScoreRef = useRef<number | null>(null);
+  const cloudSaveTimerRef = useRef<number | null>(null);
+  const migratedSetIdRef = useRef<string | null>(null);
+
+  const highscoreQuery = api.leaderboard.highscore.useQuery(
+    {
+      entityId: activeSetId ?? "",
+      mode: "Blocks",
+      eligible: true,
+    },
+    {
+      enabled: Boolean(activeSetId) && authStatus === "authenticated",
+      refetchOnWindowFocus: true,
+    },
+  );
+
+  const saveHighScoreMutation = api.leaderboard.add.useMutation();
+  const saveHighScoreMutateRef = useRef(saveHighScoreMutation.mutate);
+  saveHighScoreMutateRef.current = saveHighScoreMutation.mutate;
 
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem(highScoreKey);
       const parsed = saved ? Number(saved) : 0;
-      setHighScore(Number.isFinite(parsed) && parsed > 0 ? parsed : 0);
+      const valid = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      highScoreRef.current = valid;
+      setHighScore(valid);
     } catch {
+      highScoreRef.current = 0;
       setHighScore(0);
     }
   }, [highScoreKey]);
 
   useEffect(() => {
+    if (!activeSetId || authStatus !== "authenticated" || !highscoreQuery.isFetched) {
+      return;
+    }
+    const cloudBest = highscoreQuery.data?.bestTime ?? 0;
+    const localBest = highScoreRef.current;
+
+    if (cloudBest > localBest) {
+      highScoreRef.current = cloudBest;
+      setHighScore(cloudBest);
+      try {
+        window.localStorage.setItem(highScoreKey, cloudBest.toString());
+      } catch {
+        // Storage unavailable
+      }
+    } else if (
+      localBest > cloudBest &&
+      migratedSetIdRef.current !== activeSetId
+    ) {
+      migratedSetIdRef.current = activeSetId;
+      saveHighScoreMutateRef.current({
+        entityId: activeSetId,
+        mode: "Blocks",
+        time: localBest,
+        eligible: true,
+      });
+    }
+  }, [
+    activeSetId,
+    authStatus,
+    highscoreQuery.isFetched,
+    highscoreQuery.data,
+    highScoreKey,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (cloudSaveTimerRef.current !== null) {
+        window.clearTimeout(cloudSaveTimerRef.current);
+        cloudSaveTimerRef.current = null;
+      }
+      const pending = pendingCloudScoreRef.current;
+      const eid = activeSetIdRef.current;
+      if (pending !== null && pending > 0 && eid) {
+        pendingCloudScoreRef.current = null;
+        saveHighScoreMutateRef.current({
+          entityId: eid,
+          mode: "Blocks",
+          time: pending,
+          eligible: true,
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     if (score > highScore) {
+      highScoreRef.current = score;
       setHighScore(score);
       try {
         window.localStorage.setItem(highScoreKey, score.toString());
       } catch {
         // Storage unavailable
       }
+      if (authStatus === "authenticated" && activeSetId) {
+        pendingCloudScoreRef.current = score;
+        if (cloudSaveTimerRef.current !== null) {
+          window.clearTimeout(cloudSaveTimerRef.current);
+        }
+        cloudSaveTimerRef.current = window.setTimeout(() => {
+          cloudSaveTimerRef.current = null;
+          const pending = pendingCloudScoreRef.current;
+          if (pending !== null && pending > 0) {
+            pendingCloudScoreRef.current = null;
+            saveHighScoreMutateRef.current({
+              entityId: activeSetId,
+              mode: "Blocks",
+              time: pending,
+              eligible: true,
+            });
+          }
+        }, 1500);
+      }
     }
-  }, [score, highScore, highScoreKey]);
+  }, [score, highScore, highScoreKey, authStatus, activeSetId]);
 
   const updateScore = useCallback((delta: number) => {
     setScore((prev) => prev + delta);

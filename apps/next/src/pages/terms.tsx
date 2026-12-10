@@ -27,8 +27,9 @@ const Terms = () => {
             </Heading>
             <Text color="gray.500">Effective November 2, 2026</Text>
             <Text>
-              PNO is a personal study and IELTS practice platform operated by
-              Vu Tien Tuan Trung. By using the site you agree to these terms.
+              PNO is a personal study, IELTS practice, and interactive data
+              courses platform operated by Vu Tien Tuan Trung. By using the site
+              you agree to these terms.
             </Text>
 
             <Heading as="h2" size="md">

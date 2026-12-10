@@ -125,6 +125,55 @@
 /* Unified PNO Typography & Dark/Light Mode Theme for IELTS Exam Rooms & Modals */
 :root {
   color-scheme: light dark;
+  --in-oklab: ;
+  --in-oklch: ;
+}
+
+@supports (background: linear-gradient(in oklab, white, black)) {
+  :root {
+    --in-oklab: in oklab;
+    --in-oklch: in oklch;
+  }
+}
+
+@media (min-width: 62em) {
+  .workspace-card-subgrid {
+    grid-row: span 4;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-rows: subgrid;
+  }
+}
+
+.anki-card-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  inline-size: 100%;
+  block-size: 6px;
+  border-radius: 9999px;
+  background: #edf2f7;
+}
+
+:root[data-theme="dark"] .anki-card-progress,
+[data-theme="dark"] .anki-card-progress {
+  background: #2d3748;
+}
+
+.anki-card-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.anki-card-progress::-webkit-progress-value {
+  background: #805ad5;
+  border-radius: 9999px;
+  transition: inline-size 0.3s ease;
+}
+
+.anki-card-progress::-moz-progress-bar {
+  background: #805ad5;
+  border-radius: 9999px;
+  transition: inline-size 0.3s ease;
 }
 
 html {

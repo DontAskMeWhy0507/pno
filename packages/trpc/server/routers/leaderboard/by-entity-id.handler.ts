@@ -31,7 +31,7 @@ export const byEntityIdHandler = async ({ ctx, input }: ByEntityIdOptions) => {
           },
         },
         orderBy: {
-          time: "asc",
+          time: input.mode === "Match" ? "asc" : "desc",
         },
       },
       studySet: true,

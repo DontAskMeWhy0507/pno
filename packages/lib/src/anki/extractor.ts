@@ -52,6 +52,10 @@ export interface RawExtractedCollection {
     lapses: number;
     left: number;
     mod: number;
+    odid?: number;
+    odue?: number;
+    flags?: number;
+    data?: string;
   }>;
   revlogs: RawAnkiRevlog[];
   mediaMap: Record<string, string>;
@@ -463,11 +467,20 @@ export async function extractCollection(
       };
     }
 
-    // 4. Cards
-    const cards: RawExtractedCollection["cards"] = queryAll(
-      db,
-      "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left, mod FROM cards",
-    ).map((row) => ({
+    // 4. Cards (include odid, odue, flags, data when present for FSRS & filtered-deck handling)
+    let rawCardRows: Row[];
+    try {
+      rawCardRows = queryAll(
+        db,
+        "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left, mod, odid, odue, flags, data FROM cards",
+      );
+    } catch {
+      rawCardRows = queryAll(
+        db,
+        "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, left, mod FROM cards",
+      );
+    }
+    const cards: RawExtractedCollection["cards"] = rawCardRows.map((row) => ({
       id: String(row.id),
       noteId: String(row.nid),
       deckId: String(row.did),
@@ -481,6 +494,10 @@ export async function extractCollection(
       lapses: Number(row.lapses),
       left: Number(row.left ?? 0),
       mod: Number(row.mod ?? 0),
+      odid: row.odid !== undefined && row.odid !== null ? Number(row.odid) : 0,
+      odue: row.odue !== undefined && row.odue !== null ? Number(row.odue) : 0,
+      flags: row.flags !== undefined && row.flags !== null ? Number(row.flags) : 0,
+      data: typeof row.data === "string" ? row.data : "",
     }));
 
     // 5. Revlog (optional, read directly from result matrix to avoid per-row object allocation)

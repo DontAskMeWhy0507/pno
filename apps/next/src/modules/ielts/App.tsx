@@ -1,4 +1,5 @@
 import dynamic from 'next/dynamic';
+import { useSession } from 'next-auth/react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Exam, Part, ScoreReport, UserAnswerRecord } from './types/exam';
 import { getAllExams, loadFullExam, saveExam, isListeningExam } from './utils/storage';
@@ -190,6 +191,7 @@ export function App() {
   const [isLoadingExamData, setIsLoadingExamData] = useState(false);
 
   // Cloud sync state
+  const { status: authStatus } = useSession();
   const [recentAttempts, setRecentAttempts] = useState<CloudAttemptRow[]>([]);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const initialMigrationDoneRef = useRef(false);
@@ -286,6 +288,7 @@ export function App() {
 
   // tRPC Cloud Sync queries & mutations
   const bootstrapQuery = api.ielts.bootstrap.useQuery(undefined, {
+    enabled: authStatus === 'authenticated',
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,

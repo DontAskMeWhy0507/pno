@@ -1,10 +1,12 @@
-import { put } from "@vercel/blob";
 import fs from "fs";
 import type { NextApiRequest, NextApiResponse } from "next";
 import path from "path";
 
 import { getServerAuthSession } from "@pno/auth";
-import { uploadSingleMediaWithFailover } from "@pno/images/server/media-storage";
+import {
+  getMediaS3Config,
+  uploadSingleMediaWithFailover,
+} from "@pno/images/server/media-storage";
 
 export const config = {
   api: {
@@ -166,22 +168,15 @@ export default async function handler(
     });
   }
 
-  // 2. Vercel Blob fallback if configured
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    try {
-      const uploaded = await put(cloudKey, buffer, {
-        access: "public",
-        addRandomSuffix: false,
-      });
-      return res.status(200).json({
-        success: true,
-        url: uploaded.url,
-        filename,
-        size: buffer.length,
-      });
-    } catch (err) {
-      console.warn("Vercel Blob upload failed, trying local fallback:", err);
-    }
+  // 2. On Vercel serverless, filesystem is read-only; return transparent storage diagnostics
+  if (process.env.VERCEL === "1") {
+    const s3Configured = Boolean(getMediaS3Config());
+    const githubConfigured = Boolean(process.env.GITHUB_MEDIA_TOKEN?.trim());
+    return res.status(500).json({
+      error: `Media storage upload failed (s3Configured=${s3Configured}, githubConfigured=${githubConfigured})`,
+      s3Configured,
+      githubConfigured,
+    });
   }
 
   // 3. Local filesystem fallback (dev / self-hosted server)

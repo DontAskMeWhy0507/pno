@@ -7,8 +7,7 @@ import { EnabledFeature } from "@pno/lib/feature";
 
 import { menuEventChannel } from "../events/menu";
 import { useFeature } from "../hooks/use-feature";
-import tinykeys from "../lib/tinykeys";
-import { CommandMenu } from "./command-menu";
+import { FavoritesModal } from "./favorites-modal";
 
 const ImportFromQuizletModal = dynamic(
   () => import("./import-from-quizlet-modal"),
@@ -16,6 +15,10 @@ const ImportFromQuizletModal = dynamic(
 );
 const ImportFromAnkiModal = dynamic(
   () => import("./import-from-anki-modal"),
+  { ssr: false },
+);
+const AnkiConnectSyncModal = dynamic(
+  () => import("./anki-connect-sync-modal"),
   { ssr: false },
 );
 const AnkiCreateDeckModal = dynamic(
@@ -33,6 +36,10 @@ export default function GlobalShortcutLayer() {
   const [importIsEdit, setImportIsEdit] = React.useState(false);
   const [importModalOpen, setImportModalOpen] = React.useState(false);
   const [ankiImportModalOpen, setAnkiImportModalOpen] = React.useState(false);
+  const [ankiSyncModalOpen, setAnkiSyncModalOpen] = React.useState(false);
+  const [ankiSyncDeckName, setAnkiSyncDeckName] = React.useState<
+    string | undefined
+  >();
   const [ankiCreateModalOpen, setAnkiCreateModalOpen] = React.useState(false);
 
   const router = useRouter();
@@ -41,23 +48,16 @@ export default function GlobalShortcutLayer() {
   const earlyClassAccess = useFeature(EnabledFeature.EarlyClassAccess);
 
   React.useEffect(() => {
-    const unsub = tinykeys(window, {
-      "$mod+k": (e) => {
-        if (!session.data?.user) return;
-        e.preventDefault();
-        setOpen((prev) => !prev);
-      },
-    });
-
-    const openCmd = () => {
+    const openFavs = () => {
       if (!session.data?.user) return;
       setOpen(true);
     };
 
-    menuEventChannel.on("openCommandMenu", openCmd);
+    menuEventChannel.on("openFavorites", openFavs);
+    menuEventChannel.on("openCommandMenu", openFavs);
     return () => {
-      unsub();
-      menuEventChannel.off("openCommandMenu", openCmd);
+      menuEventChannel.off("openFavorites", openFavs);
+      menuEventChannel.off("openCommandMenu", openFavs);
     };
   }, [session.data?.user]);
 
@@ -73,6 +73,10 @@ export default function GlobalShortcutLayer() {
     const openAnkiImportDialog = () => {
       setAnkiImportModalOpen(true);
     };
+    const openAnkiConnectSync = (deckName?: string) => {
+      setAnkiSyncDeckName(deckName);
+      setAnkiSyncModalOpen(true);
+    };
     const openCreateAnkiDeck = () => {
       setAnkiCreateModalOpen(true);
     };
@@ -87,12 +91,14 @@ export default function GlobalShortcutLayer() {
     menuEventChannel.on("createFolder", createFolder);
     menuEventChannel.on("openImportDialog", openImportDialog);
     menuEventChannel.on("openAnkiImportDialog", openAnkiImportDialog);
+    menuEventChannel.on("openAnkiConnectSync", openAnkiConnectSync);
     menuEventChannel.on("openCreateAnkiDeck", openCreateAnkiDeck);
     menuEventChannel.on("createClass", createClass);
     return () => {
       menuEventChannel.off("createFolder", createFolder);
       menuEventChannel.off("openImportDialog", openImportDialog);
       menuEventChannel.off("openAnkiImportDialog", openAnkiImportDialog);
+      menuEventChannel.off("openAnkiConnectSync", openAnkiConnectSync);
       menuEventChannel.off("openCreateAnkiDeck", openCreateAnkiDeck);
       menuEventChannel.off("createClass", createClass);
     };
@@ -129,6 +135,16 @@ export default function GlobalShortcutLayer() {
           }}
         />
       )}
+      {ankiSyncModalOpen && (
+        <AnkiConnectSyncModal
+          isOpen={ankiSyncModalOpen}
+          initialDeckName={ankiSyncDeckName}
+          onClose={() => {
+            setAnkiSyncModalOpen(false);
+            setAnkiSyncDeckName(undefined);
+          }}
+        />
+      )}
       {ankiCreateModalOpen && (
         <AnkiCreateDeckModal
           isOpen={ankiCreateModalOpen}
@@ -137,11 +153,10 @@ export default function GlobalShortcutLayer() {
           }}
         />
       )}
-      <CommandMenu
+      <FavoritesModal
         isOpen={open}
         onClose={() => {
           setOpen(false);
-          menuEventChannel.emit("commandMenuClosed");
         }}
       />
     </>

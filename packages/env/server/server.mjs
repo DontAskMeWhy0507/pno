@@ -50,7 +50,6 @@ export const env = createEnv({
     ASSETS_BUCKET_NAME: z.string().optional(),
     ASSETS_BUCKET_URL: z.string().url().optional(),
     UNSPLASH_ACCESS_KEY: z.string().optional(),
-    BLOB_READ_WRITE_TOKEN: z.string().optional(),
     GITHUB_MEDIA_TOKEN: z.string().optional(),
     GITHUB_MEDIA_OWNER: z.string().optional(),
     GITHUB_MEDIA_REPO: z.string().optional(),

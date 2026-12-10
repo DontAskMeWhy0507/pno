@@ -1,10 +1,21 @@
-import type { AnkiDeckOptions, AnkiQueue } from "./srs";
+import {
+  getAnkiDayKey,
+  type AnkiCardType,
+  type AnkiDeckOptions,
+  type AnkiNewGatherOrder,
+  type AnkiNewSortOrder,
+  type AnkiQueue,
+  type AnkiReviewMix,
+  type AnkiReviewSortOrder,
+} from "./srs";
 
 const DAY_MS = 86_400_000;
+const FSRS_SYNC_EPSILON = 0.01;
 
 export interface AnkiConnectCardInfo {
   cardId: number;
   note: number;
+  ord?: number;
   deckName: string;
   modelName: string;
   question: string;
@@ -19,6 +30,11 @@ export interface AnkiConnectCardInfo {
   lapses: number;
   left: number;
   mod: number;
+  stability?: number | null;
+  difficulty?: number | null;
+  desiredRetention?: number | null;
+  decay?: number | null;
+  data?: string | { s?: number; d?: number; dr?: number; decay?: number } | null;
 }
 
 export interface AnkiConnectDeckConfig {
@@ -29,6 +45,7 @@ export interface AnkiConnectDeckConfig {
     delays?: number[];
     ints?: number[];
     initialFactor?: number;
+    bury?: boolean;
   };
   rev?: {
     perDay?: number;
@@ -36,6 +53,7 @@ export interface AnkiConnectDeckConfig {
     ivlFct?: number;
     ease4?: number;
     hardFactor?: number;
+    bury?: boolean;
   };
   lapse?: {
     delays?: number[];
@@ -44,10 +62,25 @@ export interface AnkiConnectDeckConfig {
     leechFails?: number;
     leechAction?: number;
   };
+  buryInterdayLearning?: boolean;
+  newMix?: number;
+  interdayLearningMix?: number;
+  reviewOrder?: number;
+  newSortOrder?: number;
+  newGatherPriority?: number;
+  fsrsParams6?: number[];
+  fsrsParams5?: number[];
+  fsrsWeights?: number[];
+  desiredRetention?: number;
+  sm2Retention?: number;
+  maxTaken?: number;
+  autoplay?: boolean;
+  timer?: number | boolean;
 }
 
 export interface MappedAnkiConnectSchedule {
   queue: AnkiQueue;
+  cardType: AnkiCardType;
   step: number;
   interval: number;
   easeFactor: number;
@@ -56,14 +89,67 @@ export interface MappedAnkiConnectSchedule {
   due: Date;
   lastReviewedAt: Date | null;
   createdAt: Date;
+  buriedDayKey: string | null;
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
 }
 
 export interface MapAnkiConnectScheduleOptions {
   nowMs?: number;
   dayStartMs?: number;
   ankiToday?: number | null;
+  todayDayKey?: string;
   introducedToday?: boolean;
   ratedToday?: boolean;
+}
+
+const ANKI_REVIEW_MIX_MAP: Record<number, AnkiReviewMix> = {
+  0: "mix",
+  1: "after_reviews",
+  2: "before_reviews",
+};
+
+const ANKI_REVIEW_ORDER_MAP: Record<number, AnkiReviewSortOrder> = {
+  0: "due_asc",
+  1: "day_then_deck",
+  2: "deck_then_day",
+  3: "interval_asc",
+  4: "interval_desc",
+  5: "ease_asc",
+  6: "ease_desc",
+  7: "retrievability_asc",
+  8: "random",
+  9: "added",
+  10: "reverse_added",
+  11: "retrievability_desc",
+  12: "relative_overdueness",
+};
+
+const ANKI_NEW_SORT_ORDER_MAP: Record<number, AnkiNewSortOrder> = {
+  0: "card_type",
+  1: "gather",
+  2: "card_type_random",
+  3: "random_note_card_type",
+  4: "random",
+};
+
+const ANKI_NEW_GATHER_PRIORITY_MAP: Record<number, AnkiNewGatherOrder> = {
+  0: "deck",
+  1: "lowest_position",
+  2: "highest_position",
+  3: "random_notes",
+  4: "random_cards",
+  5: "deck_random_notes",
+};
+
+function isFiniteNumberArray(val: unknown): val is number[] {
+  return (
+    Array.isArray(val) &&
+    val.length > 0 &&
+    val.every((n) => typeof n === "number" && Number.isFinite(n))
+  );
 }
 
 /**
@@ -80,7 +166,6 @@ export function mapAnkiConnectDeckConfigToOptions(
   }
   if (
     Array.isArray(cfg.new?.delays) &&
-    cfg.new.delays.length > 0 &&
     cfg.new.delays.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
   ) {
     out.learningStepsMinutes = cfg.new.delays.map((n) => Number(n));
@@ -98,6 +183,9 @@ export function mapAnkiConnectDeckConfigToOptions(
     cfg.new.initialFactor >= 1300
   ) {
     out.startingEaseFactor = Math.min(5000, Math.trunc(cfg.new.initialFactor));
+  }
+  if (typeof cfg.new?.bury === "boolean") {
+    out.buryNew = cfg.new.bury;
   }
 
   if (typeof cfg.rev?.perDay === "number" && Number.isFinite(cfg.rev.perDay)) {
@@ -118,10 +206,12 @@ export function mapAnkiConnectDeckConfigToOptions(
   if (typeof cfg.rev?.hardFactor === "number" && cfg.rev.hardFactor > 0) {
     out.hardIntervalMultiplier = Number(cfg.rev.hardFactor);
   }
+  if (typeof cfg.rev?.bury === "boolean") {
+    out.buryReviews = cfg.rev.bury;
+  }
 
   if (
     Array.isArray(cfg.lapse?.delays) &&
-    cfg.lapse.delays.length > 0 &&
     cfg.lapse.delays.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
   ) {
     out.relearningStepsMinutes = cfg.lapse.delays.map((n) => Number(n));
@@ -139,7 +229,131 @@ export function mapAnkiConnectDeckConfigToOptions(
     out.leechAction = cfg.lapse.leechAction === 1 ? "tag_only" : "suspend";
   }
 
+  if (typeof cfg.buryInterdayLearning === "boolean") {
+    out.buryInterdayLearning = cfg.buryInterdayLearning;
+  }
+
+  if (typeof cfg.newMix === "number" && ANKI_REVIEW_MIX_MAP[cfg.newMix]) {
+    out.newMix = ANKI_REVIEW_MIX_MAP[cfg.newMix];
+  }
+  if (
+    typeof cfg.interdayLearningMix === "number" &&
+    ANKI_REVIEW_MIX_MAP[cfg.interdayLearningMix]
+  ) {
+    out.interdayLearnMix = ANKI_REVIEW_MIX_MAP[cfg.interdayLearningMix];
+  }
+  if (
+    typeof cfg.reviewOrder === "number" &&
+    ANKI_REVIEW_ORDER_MAP[cfg.reviewOrder]
+  ) {
+    out.reviewSortOrder = ANKI_REVIEW_ORDER_MAP[cfg.reviewOrder];
+  }
+  if (
+    typeof cfg.newSortOrder === "number" &&
+    ANKI_NEW_SORT_ORDER_MAP[cfg.newSortOrder]
+  ) {
+    out.newCardSortOrder = ANKI_NEW_SORT_ORDER_MAP[cfg.newSortOrder];
+  }
+  if (
+    typeof cfg.newGatherPriority === "number" &&
+    ANKI_NEW_GATHER_PRIORITY_MAP[cfg.newGatherPriority]
+  ) {
+    out.newCardGatherOrder = ANKI_NEW_GATHER_PRIORITY_MAP[cfg.newGatherPriority];
+  }
+
+  const rawFsrsWeights = isFiniteNumberArray(cfg.fsrsParams6)
+    ? cfg.fsrsParams6
+    : isFiniteNumberArray(cfg.fsrsParams5)
+      ? cfg.fsrsParams5
+      : isFiniteNumberArray(cfg.fsrsWeights)
+        ? cfg.fsrsWeights
+        : null;
+  if (rawFsrsWeights) {
+    out.fsrsWeights = rawFsrsWeights.map((n) => Number(n));
+  }
+
+  if (
+    typeof cfg.desiredRetention === "number" &&
+    Number.isFinite(cfg.desiredRetention) &&
+    cfg.desiredRetention > 0 &&
+    cfg.desiredRetention < 1
+  ) {
+    out.fsrsDesiredRetention = Number(cfg.desiredRetention);
+  }
+  if (
+    typeof cfg.sm2Retention === "number" &&
+    Number.isFinite(cfg.sm2Retention) &&
+    cfg.sm2Retention > 0 &&
+    cfg.sm2Retention < 1
+  ) {
+    out.fsrsHistoricalRetention = Number(cfg.sm2Retention);
+  }
+
+  if (typeof cfg.maxTaken === "number" && Number.isFinite(cfg.maxTaken) && cfg.maxTaken > 0) {
+    out.capAnswerTimeSecs = Math.max(5, Math.min(3600, Math.trunc(cfg.maxTaken)));
+  }
+  if (typeof cfg.autoplay === "boolean") {
+    out.disableAutoplay = !cfg.autoplay;
+  }
+  if (typeof cfg.timer === "number" || typeof cfg.timer === "boolean") {
+    out.showTimer = Boolean(cfg.timer);
+  }
+
   return out;
+}
+
+function mapCardType(rawType: number): AnkiCardType {
+  switch (rawType) {
+    case 0:
+      return "New";
+    case 1:
+      return "Learning";
+    case 2:
+      return "Review";
+    case 3:
+      return "Relearning";
+    default:
+      return "New";
+  }
+}
+
+function parseOptionalFsrsData(
+  card: Pick<
+    AnkiConnectCardInfo,
+    "stability" | "difficulty" | "desiredRetention" | "decay" | "data"
+  >,
+): {
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
+} {
+  let parsed: Record<string, unknown> | null = null;
+  if (typeof card.data === "string" && card.data.trim()) {
+    try {
+      const obj = JSON.parse(card.data) as unknown;
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        parsed = obj as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+  } else if (card.data && typeof card.data === "object" && !Array.isArray(card.data)) {
+    parsed = card.data as Record<string, unknown>;
+  }
+
+  const pick = (direct: unknown, fallback: unknown): number | null => {
+    if (typeof direct === "number" && Number.isFinite(direct)) return direct;
+    if (typeof fallback === "number" && Number.isFinite(fallback)) return fallback;
+    return null;
+  };
+
+  return {
+    stability: pick(card.stability, parsed?.s),
+    difficulty: pick(card.difficulty, parsed?.d),
+    desiredRetention: pick(card.desiredRetention, parsed?.dr),
+    decay: pick(card.decay, parsed?.decay),
+  };
 }
 
 /**
@@ -149,7 +363,13 @@ export function mapAnkiConnectCardToSchedule(
   card: Pick<
     AnkiConnectCardInfo,
     "queue" | "type" | "interval" | "factor" | "reps" | "lapses" | "due" | "mod"
-  >,
+  > &
+    Partial<
+      Pick<
+        AnkiConnectCardInfo,
+        "stability" | "difficulty" | "desiredRetention" | "decay" | "data"
+      >
+    >,
   nowOrOptions: number | MapAnkiConnectScheduleOptions = Date.now(),
 ): MappedAnkiConnectSchedule {
   const opts: MapAnkiConnectScheduleOptions =
@@ -161,36 +381,40 @@ export function mapAnkiConnectCardToSchedule(
       ? Math.trunc(opts.ankiToday)
       : null;
 
+  const cardType = mapCardType(card.type);
   const isBuried = card.queue === -2 || card.queue === -3;
 
   let queue: AnkiQueue = "New";
-  if (isBuried) {
-    if (card.type === 2) queue = "Review";
-    else if (card.type === 1 || card.type === 3) queue = "Learning";
-    else queue = "New";
-  } else {
-    switch (card.queue) {
-      case -1:
-        queue = "Suspended";
-        break;
-      case 0:
-        queue = "New";
-        break;
-      case 1:
-        queue = "Learning";
-        break;
-      case 2:
-        queue = "Review";
-        break;
-      case 3:
-        queue = "DayLearn";
-        break;
-      default:
-        if (card.type === 2) queue = "Review";
-        else if (card.type === 1 || card.type === 3) queue = "Learning";
-        else queue = "New";
-        break;
-    }
+  switch (card.queue) {
+    case -3:
+      queue = "UserBuried";
+      break;
+    case -2:
+      queue = "SchedBuried";
+      break;
+    case -1:
+      queue = "Suspended";
+      break;
+    case 0:
+      queue = "New";
+      break;
+    case 1:
+      queue = "Learning";
+      break;
+    case 2:
+      queue = "Review";
+      break;
+    case 3:
+      queue = "DayLearn";
+      break;
+    case 4:
+      queue = "PreviewRepeat";
+      break;
+    default:
+      if (card.type === 2) queue = "Review";
+      else if (card.type === 1 || card.type === 3) queue = "Learning";
+      else queue = "New";
+      break;
   }
 
   const easeFactor =
@@ -199,23 +423,32 @@ export function mapAnkiConnectCardToSchedule(
   const reps = Math.max(0, Math.trunc(card.reps || 0));
   const lapses = Math.max(0, Math.trunc(card.lapses || 0));
 
+  // Determine underlying scheduling queue for due calculation (buried/suspended preserve original due!)
+  const effectiveDueQueue: AnkiQueue =
+    isBuried || queue === "Suspended"
+      ? card.type === 2
+        ? "Review"
+        : card.type === 1 || card.type === 3
+          ? card.due > 1_000_000_000
+            ? "Learning"
+            : "DayLearn"
+          : "New"
+      : queue;
+
   let due: Date;
-  if (isBuried) {
-    // Postpone buried cards to tomorrow so PNO does not count them as due today
-    due = new Date(dayStartMs + DAY_MS);
-  } else if (queue === "Learning") {
+  if (effectiveDueQueue === "Learning") {
     due =
       card.due > 1_000_000_000
         ? new Date(card.due * 1000)
         : new Date(nowMs);
-  } else if (queue === "Review" || queue === "DayLearn") {
+  } else if (effectiveDueQueue === "Review" || effectiveDueQueue === "DayLearn") {
     if (ankiToday !== null) {
       const daysFromToday = card.due - ankiToday;
       due =
         daysFromToday <= 0
           ? new Date(dayStartMs)
           : new Date(dayStartMs + daysFromToday * DAY_MS);
-    } else if (queue === "DayLearn") {
+    } else if (effectiveDueQueue === "DayLearn") {
       due =
         card.due > 1_000_000_000
           ? new Date(card.due * 1000)
@@ -245,8 +478,14 @@ export function mapAnkiConnectCardToSchedule(
         : new Date(modMs);
   }
 
+  const buriedDayKey = isBuried
+    ? (opts.todayDayKey ?? getAnkiDayKey(new Date(nowMs)))
+    : null;
+  const fsrs = parseOptionalFsrsData(card);
+
   return {
     queue,
+    cardType,
     step: 0,
     interval,
     easeFactor,
@@ -255,6 +494,11 @@ export function mapAnkiConnectCardToSchedule(
     due,
     lastReviewedAt,
     createdAt,
+    buriedDayKey,
+    stability: fsrs.stability,
+    difficulty: fsrs.difficulty,
+    desiredRetention: fsrs.desiredRetention,
+    decay: fsrs.decay,
   };
 }
 
@@ -396,15 +640,57 @@ export function shouldPushPnoSchedule(
     reps: number;
     lastReviewedAt: Date | string | null;
     queue: string;
+    stability?: number | null;
+    difficulty?: number | null;
   },
-  anki: { reps: number; mod: number; queue: number },
+  anki: {
+    reps: number;
+    mod: number;
+    queue: number;
+    stability?: number | null;
+    difficulty?: number | null;
+  },
 ): boolean {
   const pnoSuspended = pno.queue === "Suspended";
   const ankiSuspended = anki.queue === -1;
   if (pnoSuspended !== ankiSuspended) return true;
+
+  const pnoBuryKind =
+    pno.queue === "UserBuried"
+      ? -3
+      : pno.queue === "SchedBuried"
+        ? -2
+        : 0;
+  const ankiBuryKind =
+    anki.queue === -3 ? -3 : anki.queue === -2 ? -2 : 0;
+  if (pnoBuryKind !== ankiBuryKind) return true;
+
   if (pno.reps > anki.reps) return true;
   if (pno.reps < anki.reps) return false;
   if (pno.reps === 0 && pno.queue === "New") return false;
+
+  const hasPnoStability =
+    typeof pno.stability === "number" && Number.isFinite(pno.stability);
+  const hasAnkiStability =
+    typeof anki.stability === "number" && Number.isFinite(anki.stability);
+  if (hasPnoStability) {
+    if (!hasAnkiStability) return true;
+    if (Math.abs(pno.stability! - anki.stability!) > FSRS_SYNC_EPSILON) {
+      return true;
+    }
+  }
+
+  const hasPnoDifficulty =
+    typeof pno.difficulty === "number" && Number.isFinite(pno.difficulty);
+  const hasAnkiDifficulty =
+    typeof anki.difficulty === "number" && Number.isFinite(anki.difficulty);
+  if (hasPnoDifficulty) {
+    if (!hasAnkiDifficulty) return true;
+    if (Math.abs(pno.difficulty! - anki.difficulty!) > FSRS_SYNC_EPSILON) {
+      return true;
+    }
+  }
+
   const pnoLastMs = pno.lastReviewedAt
     ? typeof pno.lastReviewedAt === "string"
       ? Date.parse(pno.lastReviewedAt)

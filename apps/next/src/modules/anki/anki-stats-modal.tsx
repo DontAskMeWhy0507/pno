@@ -16,6 +16,8 @@ import {
   ModalContent,
   ModalHeader,
   ModalOverlay,
+  Radio,
+  RadioGroup,
   SimpleGrid,
   Spinner,
   Stack,
@@ -129,8 +131,21 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
 }) => {
   const toast = useToast();
   const utils = api.useUtils();
+  const [scope, setScope] = useState<"deck" | "collection">(
+    studySetId ? "deck" : "collection",
+  );
   const [rangeDays, setRangeDays] = useState<number>(30);
+  const [futureDueRange, setFutureDueRange] = useState<30 | 90 | 365>(30);
   const [reviewsMode, setReviewsMode] = useState<"count" | "time">("count");
+  const [retentionFilter, setRetentionFilter] = useState<
+    "all" | "young" | "mature"
+  >("all");
+
+  useEffect(() => {
+    if (isOpen) {
+      setScope(studySetId ? "deck" : "collection");
+    }
+  }, [isOpen, studySetId]);
 
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
@@ -146,8 +161,13 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   const [pendingTermIds, setPendingTermIds] = useState<Set<string>>(new Set());
 
   const statsInput = useMemo(
-    () => ({ studySetId, rangeDays, timezoneOffsetMinutes }),
-    [studySetId, rangeDays, timezoneOffsetMinutes],
+    () => ({
+      studySetId: scope === "deck" ? studySetId : undefined,
+      scope,
+      rangeDays,
+      timezoneOffsetMinutes,
+    }),
+    [studySetId, scope, rangeDays, timezoneOffsetMinutes],
   );
 
   const statsQuery = api.anki.getStats.useQuery(statsInput, {
@@ -227,10 +247,41 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
 
   const stats = statsQuery.data?.stats;
   const suspendedCards = statsQuery.data?.suspendedCards ?? [];
+  const isFsrsDeck = statsQuery.data?.schedulerAlgorithm === "fsrs";
+  const desiredRetention =
+    statsQuery.data?.desiredRetention ?? stats?.fsrs?.desiredRetention ?? 0.9;
+
+  const futureDueSeries = useMemo(() => {
+    if (!stats) return [];
+    const sliced = stats.futureDue.days.slice(0, futureDueRange);
+    let cumulative = stats.futureDue.backlog;
+    return sliced.map((d) => {
+      cumulative += d.count;
+      return { ...d, cumulative };
+    });
+  }, [stats, futureDueRange]);
 
   const maxFuture = useMemo(() => {
-    if (!stats) return 1;
-    return Math.max(1, ...stats.futureDue.days.map((d) => d.count));
+    if (futureDueSeries.length === 0) return 1;
+    return Math.max(1, ...futureDueSeries.map((d) => d.count));
+  }, [futureDueSeries]);
+
+  const maxFsrsStability = useMemo(() => {
+    if (!stats?.fsrs) return 1;
+    return Math.max(1, ...stats.fsrs.stability.buckets.map((b) => b.count));
+  }, [stats]);
+
+  const maxFsrsDifficulty = useMemo(() => {
+    if (!stats?.fsrs) return 1;
+    return Math.max(1, ...stats.fsrs.difficulty.buckets.map((b) => b.count));
+  }, [stats]);
+
+  const maxFsrsRetrievability = useMemo(() => {
+    if (!stats?.fsrs) return 1;
+    return Math.max(
+      1,
+      ...stats.fsrs.retrievability.buckets.map((b) => b.count),
+    );
   }, [stats]);
 
   const maxReviewsDay = useMemo(() => {
@@ -285,23 +336,43 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                 </Text>
               )}
             </Stack>
-            <ButtonGroup size="xs" isAttached variant="outline">
-              {[
-                { label: "1 month", value: 30 },
-                { label: "3 months", value: 90 },
-                { label: "1 year", value: 365 },
-                { label: "All time", value: 0 },
-              ].map((opt) => (
-                <Button
-                  key={opt.value}
-                  colorScheme={rangeDays === opt.value ? "orange" : "gray"}
-                  variant={rangeDays === opt.value ? "solid" : "outline"}
-                  onClick={() => setRangeDays(opt.value)}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </ButtonGroup>
+            <HStack spacing={2} flexWrap="wrap">
+              {studySetId && (
+                <ButtonGroup size="xs" isAttached variant="outline">
+                  <Button
+                    colorScheme={scope === "deck" ? "purple" : "gray"}
+                    variant={scope === "deck" ? "solid" : "outline"}
+                    onClick={() => setScope("deck")}
+                  >
+                    This Deck
+                  </Button>
+                  <Button
+                    colorScheme={scope === "collection" ? "purple" : "gray"}
+                    variant={scope === "collection" ? "solid" : "outline"}
+                    onClick={() => setScope("collection")}
+                  >
+                    All Decks
+                  </Button>
+                </ButtonGroup>
+              )}
+              <ButtonGroup size="xs" isAttached variant="outline">
+                {[
+                  { label: "1 month", value: 30 },
+                  { label: "3 months", value: 90 },
+                  { label: "1 year", value: 365 },
+                  { label: "All time", value: 0 },
+                ].map((opt) => (
+                  <Button
+                    key={opt.value}
+                    colorScheme={rangeDays === opt.value ? "orange" : "gray"}
+                    variant={rangeDays === opt.value ? "solid" : "outline"}
+                    onClick={() => setRangeDays(opt.value)}
+                  >
+                    {opt.label}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            </HStack>
           </Flex>
         </ModalHeader>
         <ModalCloseButton rounded="full" top={3.5} right={3.5} />
@@ -376,6 +447,7 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                           { v: stats.cardCounts.young, c: "#48BB78" },
                           { v: stats.cardCounts.mature, c: "#276749" },
                           { v: stats.cardCounts.suspended, c: "#ECC94B" },
+                          { v: stats.cardCounts.buried ?? 0, c: "#718096" },
                         ].map((seg, i) =>
                           seg.v > 0 ? (
                             <Box
@@ -411,6 +483,10 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                       <HStack>
                         <Box w={2.5} h={2.5} rounded="sm" bg="#ECC94B" />
                         <Text>Suspended: <b>{stats.cardCounts.suspended}</b></Text>
+                      </HStack>
+                      <HStack>
+                        <Box w={2.5} h={2.5} rounded="sm" bg="#718096" />
+                        <Text>Buried: <b>{stats.cardCounts.buried ?? 0}</b></Text>
                       </HStack>
                     </SimpleGrid>
                   </CardBody>
@@ -493,61 +569,106 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                 <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">
                   <CardBody>
                     <Flex justify="space-between" align="center" mb={2} flexWrap="wrap" gap={2}>
-                      <Heading size="sm">Future Due</Heading>
-                      <HStack spacing={2} fontSize="xs" color={mutedText}>
+                      <HStack spacing={2}>
+                        <Heading size="sm">Future Due</Heading>
                         {stats.futureDue.backlog > 0 && (
                           <Badge colorScheme="red">
                             Backlog: {stats.futureDue.backlog}
                           </Badge>
                         )}
-                        <Text>
+                      </HStack>
+                      <HStack spacing={2} flexWrap="wrap">
+                        <Text fontSize="xs" color={mutedText}>
                           Avg: <b>{stats.futureDue.averageDue}</b>/day • Load:{" "}
                           <b>{stats.futureDue.dailyLoad}</b>
                         </Text>
+                        <ButtonGroup size="xs" isAttached variant="outline">
+                          {(
+                            [
+                              { label: "1 mo", value: 30 },
+                              { label: "3 mo", value: 90 },
+                              { label: "1 yr", value: 365 },
+                            ] as const
+                          ).map((opt) => (
+                            <Button
+                              key={opt.value}
+                              colorScheme={
+                                futureDueRange === opt.value ? "green" : "gray"
+                              }
+                              variant={
+                                futureDueRange === opt.value
+                                  ? "solid"
+                                  : "outline"
+                              }
+                              onClick={() => setFutureDueRange(opt.value)}
+                            >
+                              {opt.label}
+                            </Button>
+                          ))}
+                        </ButtonGroup>
                       </HStack>
                     </Flex>
 
-                    <Flex
-                      align="flex-end"
-                      h="130px"
-                      gap="2px"
-                      pt={2}
-                      borderBottomWidth="1px"
-                      borderColor={borderColor}
-                    >
-                      {stats.futureDue.days.slice(0, 60).map((d) => {
-                        const pct = (d.count / maxFuture) * 100;
-                        return (
-                          <Tooltip
-                            key={d.dayOffset}
-                            label={`+${d.dayOffset}d: ${d.count} due (${d.young} young, ${d.mature} mature)`}
-                            fontSize="xs"
-                          >
-                            <Flex
-                              flex="1"
-                              direction="column"
-                              justify="flex-end"
-                              h="full"
-                              minW="3px"
+                    <Box overflowX="auto">
+                      <Flex
+                        align="flex-end"
+                        h="130px"
+                        gap={futureDueSeries.length > 90 ? "1px" : "2px"}
+                        pt={2}
+                        minW={
+                          futureDueSeries.length > 90
+                            ? `${futureDueSeries.length * 3}px`
+                            : "full"
+                        }
+                        borderBottomWidth="1px"
+                        borderColor={borderColor}
+                      >
+                        {futureDueSeries.map((d) => {
+                          const pct = (d.count / maxFuture) * 100;
+                          return (
+                            <Tooltip
+                              key={d.dayOffset}
+                              label={`+${d.dayOffset}d: ${d.count} due (${d.young} young, ${d.mature} mature) • Cumulative: ${d.cumulative}`}
+                              fontSize="xs"
                             >
-                              {d.count > 0 && (
-                                <Box
-                                  h={`${Math.max(4, pct)}%`}
-                                  w="full"
-                                  bg="#38a169"
-                                  roundedTop="2px"
-                                />
-                              )}
-                            </Flex>
-                          </Tooltip>
-                        );
-                      })}
-                    </Flex>
-                    <HStack justify="space-between" fontSize="2xs" color={mutedText} mt={1}>
-                      <Text>Today</Text>
-                      <Text>
-                        +{Math.min(60, stats.futureDue.days.length)} days
-                      </Text>
+                              <Flex
+                                flex="1"
+                                direction="column"
+                                justify="flex-end"
+                                h="full"
+                                minW={futureDueSeries.length > 90 ? "2px" : "3px"}
+                              >
+                                {d.count > 0 && (
+                                  <Flex
+                                    direction="column"
+                                    h={`${Math.max(4, pct)}%`}
+                                    w="full"
+                                    roundedTop="2px"
+                                    overflow="hidden"
+                                  >
+                                    <Box flex={d.mature} bg="#276749" />
+                                    <Box flex={d.young} bg="#48BB78" />
+                                  </Flex>
+                                )}
+                              </Flex>
+                            </Tooltip>
+                          );
+                        })}
+                      </Flex>
+                    </Box>
+                    <HStack justify="space-between" fontSize="2xs" color={mutedText} mt={1.5}>
+                      <HStack spacing={3}>
+                        <Text>Today</Text>
+                        <HStack spacing={1}>
+                          <Box w={2} h={2} rounded="xs" bg="#48BB78" />
+                          <Text>Young</Text>
+                        </HStack>
+                        <HStack spacing={1}>
+                          <Box w={2} h={2} rounded="xs" bg="#276749" />
+                          <Text>Mature</Text>
+                        </HStack>
+                      </HStack>
+                      <Text>+{futureDueSeries.length} days</Text>
                     </HStack>
                   </CardBody>
                 </Card>
@@ -834,17 +955,62 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
               {/* Row 6: True Retention Table */}
               <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">
                 <CardBody>
-                  <Heading size="sm" mb={3}>
-                    True Retention
-                  </Heading>
+                  <Flex
+                    justify="space-between"
+                    align="center"
+                    flexWrap="wrap"
+                    gap={2}
+                    mb={3}
+                  >
+                    <HStack spacing={2} flexWrap="wrap">
+                      <Heading size="sm">True Retention</Heading>
+                      {isFsrsDeck && (
+                        <Badge colorScheme="purple" fontSize="2xs" rounded="md">
+                          Desired Retention: {Math.round(desiredRetention * 100)}%
+                        </Badge>
+                      )}
+                    </HStack>
+                    <RadioGroup
+                      size="sm"
+                      value={retentionFilter}
+                      onChange={(val) =>
+                        setRetentionFilter(val as "all" | "young" | "mature")
+                      }
+                    >
+                      <HStack spacing={3}>
+                        <Radio value="young" colorScheme="orange">
+                          <Text fontSize="xs">Young</Text>
+                        </Radio>
+                        <Radio value="mature" colorScheme="orange">
+                          <Text fontSize="xs">Mature</Text>
+                        </Radio>
+                        <Radio value="all" colorScheme="orange">
+                          <Text fontSize="xs">All</Text>
+                        </Radio>
+                      </HStack>
+                    </RadioGroup>
+                  </Flex>
                   <Box overflowX="auto">
                     <Table size="sm" variant="simple">
                       <Thead>
                         <Tr>
                           <Th>Past</Th>
-                          <Th isNumeric>Young Pass %</Th>
-                          <Th isNumeric>Mature Pass %</Th>
-                          <Th isNumeric>Total</Th>
+                          {(retentionFilter === "all" ||
+                            retentionFilter === "young") && (
+                            <Th isNumeric>Young Pass %</Th>
+                          )}
+                          {(retentionFilter === "all" ||
+                            retentionFilter === "mature") && (
+                            <Th isNumeric>Mature Pass %</Th>
+                          )}
+                          {retentionFilter === "all" ? (
+                            <Th isNumeric>Total</Th>
+                          ) : (
+                            <>
+                              <Th isNumeric>Passed</Th>
+                              <Th isNumeric>Failed</Th>
+                            </>
+                          )}
                           <Th isNumeric>Reviews</Th>
                         </Tr>
                       </Thead>
@@ -866,28 +1032,75 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                           ] as const
                         ).map((row) => {
                           const totalRev =
-                            row.data.youngPassed +
-                            row.data.youngFailed +
-                            row.data.maturePassed +
-                            row.data.matureFailed;
+                            retentionFilter === "young"
+                              ? row.data.youngTotal
+                              : retentionFilter === "mature"
+                                ? row.data.matureTotal
+                                : row.data.allTotal;
+                          const passedCount =
+                            retentionFilter === "young"
+                              ? row.data.youngPassed
+                              : row.data.maturePassed;
+                          const failedCount =
+                            retentionFilter === "young"
+                              ? row.data.youngFailed
+                              : row.data.matureFailed;
                           return (
                             <Tr key={row.label}>
                               <Td fontWeight={600}>{row.label}</Td>
-                              <Td isNumeric>
-                                {row.data.youngPct !== null
-                                  ? `${row.data.youngPct}%`
-                                  : "—"}
-                              </Td>
-                              <Td isNumeric>
-                                {row.data.maturePct !== null
-                                  ? `${row.data.maturePct}%`
-                                  : "—"}
-                              </Td>
-                              <Td isNumeric fontWeight={700}>
-                                {row.data.totalPct !== null
-                                  ? `${row.data.totalPct}%`
-                                  : "—"}
-                              </Td>
+                              {(retentionFilter === "all" ||
+                                retentionFilter === "young") && (
+                                <Td isNumeric>
+                                  <Tooltip
+                                    label={`${row.data.youngPassed} passed / ${row.data.youngFailed} failed`}
+                                    fontSize="xs"
+                                  >
+                                    <Text as="span">
+                                      {row.data.youngPct !== null
+                                        ? `${row.data.youngPct}%`
+                                        : "—"}
+                                    </Text>
+                                  </Tooltip>
+                                </Td>
+                              )}
+                              {(retentionFilter === "all" ||
+                                retentionFilter === "mature") && (
+                                <Td isNumeric>
+                                  <Tooltip
+                                    label={`${row.data.maturePassed} passed / ${row.data.matureFailed} failed`}
+                                    fontSize="xs"
+                                  >
+                                    <Text as="span">
+                                      {row.data.maturePct !== null
+                                        ? `${row.data.maturePct}%`
+                                        : "—"}
+                                    </Text>
+                                  </Tooltip>
+                                </Td>
+                              )}
+                              {retentionFilter === "all" ? (
+                                <Td isNumeric fontWeight={700}>
+                                  <Tooltip
+                                    label={`${row.data.allPassed} passed / ${row.data.allFailed} failed`}
+                                    fontSize="xs"
+                                  >
+                                    <Text as="span">
+                                      {row.data.totalPct !== null
+                                        ? `${row.data.totalPct}%`
+                                        : "—"}
+                                    </Text>
+                                  </Tooltip>
+                                </Td>
+                              ) : (
+                                <>
+                                  <Td isNumeric color="green.500">
+                                    {passedCount}
+                                  </Td>
+                                  <Td isNumeric color="red.400">
+                                    {failedCount}
+                                  </Td>
+                                </>
+                              )}
                               <Td isNumeric color={mutedText}>
                                 {totalRev}
                               </Td>
@@ -899,6 +1112,175 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                   </Box>
                 </CardBody>
               </Card>
+
+              {/* Row 7: FSRS Memory Stability, Difficulty & Retrievability Histograms */}
+              {stats.fsrs?.hasData && (
+                <SimpleGrid columns={{ base: 1, lg: 3 }} spacing={4}>
+                  {/* FSRS Memory Stability */}
+                  <Card
+                    bg={cardBg}
+                    borderWidth="1px"
+                    borderColor={borderColor}
+                    rounded="xl"
+                  >
+                    <CardBody>
+                      <Flex
+                        justify="space-between"
+                        align="center"
+                        mb={1}
+                        flexWrap="wrap"
+                        gap={1}
+                      >
+                        <Heading size="sm">FSRS Stability</Heading>
+                        <Badge colorScheme="purple" fontSize="2xs">
+                          {stats.fsrs.cardCount} cards
+                        </Badge>
+                      </Flex>
+                      <Text fontSize="xs" color={mutedText} mb={3}>
+                        Avg: <b>{stats.fsrs.stability.averageDays}d</b> •
+                        Median: <b>{stats.fsrs.stability.medianDays}d</b>
+                      </Text>
+                      <Stack spacing={1.5}>
+                        {stats.fsrs.stability.buckets.map((b) => (
+                          <HStack key={b.label} spacing={2.5} fontSize="xs">
+                            <Text w="56px" color={mutedText} flexShrink={0}>
+                              {b.label}
+                            </Text>
+                            <Box
+                              flex="1"
+                              h="10px"
+                              bg={barTrackBg}
+                              rounded="full"
+                              overflow="hidden"
+                            >
+                              <Box
+                                h="full"
+                                w={`${(b.count / maxFsrsStability) * 100}%`}
+                                bg="teal.400"
+                                rounded="full"
+                              />
+                            </Box>
+                            <Text w="28px" textAlign="right" fontWeight={700}>
+                              {b.count}
+                            </Text>
+                          </HStack>
+                        ))}
+                      </Stack>
+                    </CardBody>
+                  </Card>
+
+                  {/* FSRS Memory Difficulty */}
+                  <Card
+                    bg={cardBg}
+                    borderWidth="1px"
+                    borderColor={borderColor}
+                    rounded="xl"
+                  >
+                    <CardBody>
+                      <Flex
+                        justify="space-between"
+                        align="center"
+                        mb={1}
+                        flexWrap="wrap"
+                        gap={1}
+                      >
+                        <Heading size="sm">FSRS Difficulty</Heading>
+                        <Badge colorScheme="orange" fontSize="2xs">
+                          0%–100%
+                        </Badge>
+                      </Flex>
+                      <Text fontSize="xs" color={mutedText} mb={3}>
+                        Avg: <b>{stats.fsrs.difficulty.averageDifficultyPct}%</b>{" "}
+                        ({stats.fsrs.difficulty.averageDifficulty}) • Median:{" "}
+                        <b>{stats.fsrs.difficulty.medianDifficulty}</b>
+                      </Text>
+                      <Stack spacing={1.5}>
+                        {stats.fsrs.difficulty.buckets.map((b) => (
+                          <HStack key={b.label} spacing={2.5} fontSize="xs">
+                            <Text w="56px" color={mutedText} flexShrink={0}>
+                              {b.label}
+                            </Text>
+                            <Box
+                              flex="1"
+                              h="10px"
+                              bg={barTrackBg}
+                              rounded="full"
+                              overflow="hidden"
+                            >
+                              <Box
+                                h="full"
+                                w={`${(b.count / maxFsrsDifficulty) * 100}%`}
+                                bg="orange.400"
+                                rounded="full"
+                              />
+                            </Box>
+                            <Text w="28px" textAlign="right" fontWeight={700}>
+                              {b.count}
+                            </Text>
+                          </HStack>
+                        ))}
+                      </Stack>
+                    </CardBody>
+                  </Card>
+
+                  {/* FSRS Retrievability */}
+                  <Card
+                    bg={cardBg}
+                    borderWidth="1px"
+                    borderColor={borderColor}
+                    rounded="xl"
+                  >
+                    <CardBody>
+                      <Flex
+                        justify="space-between"
+                        align="center"
+                        mb={1}
+                        flexWrap="wrap"
+                        gap={1}
+                      >
+                        <Heading size="sm">FSRS Retrievability</Heading>
+                        <Badge colorScheme="purple" fontSize="2xs">
+                          Target {Math.round(desiredRetention * 100)}%
+                        </Badge>
+                      </Flex>
+                      <Text fontSize="xs" color={mutedText} mb={3}>
+                        Avg:{" "}
+                        <b>
+                          {stats.fsrs.retrievability.averageRetrievabilityPct}%
+                        </b>{" "}
+                        • Est. Knowledge:{" "}
+                        <b>{stats.fsrs.retrievability.estimatedKnowledge}</b>
+                      </Text>
+                      <Stack spacing={1.5}>
+                        {stats.fsrs.retrievability.buckets.map((b) => (
+                          <HStack key={b.label} spacing={2.5} fontSize="xs">
+                            <Text w="56px" color={mutedText} flexShrink={0}>
+                              {b.label}
+                            </Text>
+                            <Box
+                              flex="1"
+                              h="10px"
+                              bg={barTrackBg}
+                              rounded="full"
+                              overflow="hidden"
+                            >
+                              <Box
+                                h="full"
+                                w={`${(b.count / maxFsrsRetrievability) * 100}%`}
+                                bg="purple.400"
+                                rounded="full"
+                              />
+                            </Box>
+                            <Text w="28px" textAlign="right" fontWeight={700}>
+                              {b.count}
+                            </Text>
+                          </HStack>
+                        ))}
+                      </Stack>
+                    </CardBody>
+                  </Card>
+                </SimpleGrid>
+              )}
 
               {/* Suspended / Leech Cards */}
               {suspendedCards.length > 0 && (

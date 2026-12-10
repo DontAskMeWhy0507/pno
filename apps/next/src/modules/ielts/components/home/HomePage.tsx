@@ -39,7 +39,9 @@ import {
 } from '@tabler/icons-react';
 
 import { menuEventChannel } from '../../../../events/menu';
+import { FavoriteToggleButton } from '../../../../components/favorite-toggle-button';
 import { MenuOption } from '../../../../components/menu-option';
+import type { FavoriteItem } from '../../../../lib/favorites';
 import type { Exam } from '../../types/exam';
 import type { WritingExam } from '../../types/writing';
 import type { SpeakingExam } from '../../types/speaking';
@@ -150,6 +152,7 @@ interface UnifiedIeltsCardProps {
   onOpenDetail: () => void;
   onQuickStart: () => void;
   onDiscardProgress?: () => void;
+  favoriteItem?: Omit<FavoriteItem, 'addedAt'>;
 }
 
 const UnifiedIeltsCard: FC<UnifiedIeltsCardProps> = ({
@@ -167,6 +170,7 @@ const UnifiedIeltsCard: FC<UnifiedIeltsCardProps> = ({
   onOpenDetail,
   onQuickStart,
   onDiscardProgress,
+  favoriteItem,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const cardBg = useColorModeValue('white', 'gray.800');
@@ -302,6 +306,7 @@ const UnifiedIeltsCard: FC<UnifiedIeltsCardProps> = ({
               e.stopPropagation();
             }}
           >
+            {favoriteItem && <FavoriteToggleButton item={favoriteItem} />}
             <Menu
               placement="bottom-end"
               isOpen={menuOpen}
@@ -784,6 +789,13 @@ export const HomePage: FC<HomePageProps> = ({
           onDiscardProgress={
             savedProgress ? () => handleDiscardExam(test) : undefined
           }
+          favoriteItem={{
+            id: `ielts:${isListen ? 'listening' : 'reading'}:${test.id}`,
+            kind: 'ielts',
+            title: test.title,
+            subtitle: `IELTS ${skillLabel} • ${colName}`,
+            href: `/ielts/test/${isListen ? 'listening' : 'reading'}/${encodeURIComponent(test.id)}`,
+          }}
         />
       </GridItem>
     );
@@ -820,6 +832,13 @@ export const HomePage: FC<HomePageProps> = ({
           onDiscardProgress={
             savedW ? () => handleDiscardWriting(test.id, test.title) : undefined
           }
+          favoriteItem={{
+            id: `ielts:writing:${test.id}`,
+            kind: 'ielts',
+            title: test.title,
+            subtitle: `IELTS Writing • ${test.collection || 'My Tests'}`,
+            href: `/ielts/test/writing/${encodeURIComponent(test.id)}`,
+          }}
         />
       </GridItem>
     );
@@ -852,6 +871,13 @@ export const HomePage: FC<HomePageProps> = ({
           onDiscardProgress={
             savedS ? () => handleDiscardSpeaking(test.id, test.title) : undefined
           }
+          favoriteItem={{
+            id: `ielts:speaking:${test.id}`,
+            kind: 'ielts',
+            title: test.title,
+            subtitle: `IELTS Speaking • ${test.collection || 'My Tests'}`,
+            href: `/ielts/test/speaking/${encodeURIComponent(test.id)}`,
+          }}
         />
       </GridItem>
     );

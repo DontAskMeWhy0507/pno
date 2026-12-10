@@ -46,6 +46,7 @@ import {
   useToast,
 } from "@chakra-ui/react";
 import {
+  IconAdjustmentsHorizontal,
   IconArrowLeft,
   IconBrain,
   IconCards,
@@ -54,12 +55,15 @@ import {
   IconClock,
   IconCode,
   IconEdit,
+  IconEye,
+  IconFilter,
   IconFlame,
   IconPlayerPlay,
   IconPlus,
   IconRefresh,
   IconSettings,
   IconTrash,
+  IconTrashOff,
 } from "@tabler/icons-react";
 
 import { ConfirmModal } from "../../components/confirm-modal";
@@ -94,6 +98,11 @@ const AnkiDeckOptionsModal = dynamic(
 );
 const AnkiStatsModal = dynamic(
   () => import("./anki-stats-modal").then((m) => m.AnkiStatsModal),
+  { ssr: false },
+);
+const AnkiCustomStudyModal = dynamic(
+  () =>
+    import("./anki-custom-study-modal").then((m) => m.AnkiCustomStudyModal),
   { ssr: false },
 );
 
@@ -197,6 +206,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [isOptionsOpen, setIsOptionsOpen] = useState(false);
   const [isStatsOpen, setIsStatsOpen] = useState(false);
+  const [isCustomStudyOpen, setIsCustomStudyOpen] = useState(false);
   const [isEditDeckOpen, setIsEditDeckOpen] = useState(false);
   const [deleteDeckModalOpen, setDeleteDeckModalOpen] = useState(false);
 
@@ -418,6 +428,91 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   });
 
   const counts = queueQuery.data?.counts ?? null;
+  const isFilteredDeck = Boolean(
+    queueQuery.data?.deck?.isFilteredDeck ??
+      (data as SetData & { isFilteredDeck?: boolean }).isFilteredDeck,
+  );
+  const buriedCount =
+    queueQuery.data?.buriedCount ??
+    queueQuery.data?.dailyStats?.buriedCount ??
+    0;
+  const fsrsEnabled =
+    (queueQuery.data?.deck?.options?.schedulerAlgorithm ??
+      deckTemplate?.options?.schedulerAlgorithm) === "fsrs";
+
+  const rebuildFilteredMutation = api.anki.rebuildFilteredDeck.useMutation({
+    onSuccess: (res) => {
+      toast({
+        title: "Filtered deck rebuilt",
+        description: `${res.cardCount} ${res.cardCount === 1 ? "card" : "cards"} gathered.`,
+        status: "success",
+        duration: 2500,
+      });
+      void Promise.all([
+        utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.browseCards.invalidate({ studySetId: data.id }),
+      ]);
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to rebuild filtered deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+  });
+
+  const emptyFilteredMutation = api.anki.emptyFilteredDeck.useMutation({
+    onSuccess: (res) => {
+      toast({
+        title: "Filtered deck emptied",
+        description: `Returned ${res.restoredCount} ${res.restoredCount === 1 ? "card" : "cards"} to home decks.`,
+        status: "info",
+        duration: 2500,
+      });
+      void Promise.all([
+        utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.browseCards.invalidate({ studySetId: data.id }),
+      ]);
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to empty filtered deck",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+  });
+
+  const unburyDeckMutation = api.anki.unburyDeck.useMutation({
+    onSuccess: (res) => {
+      toast({
+        title:
+          res.unburiedCount > 0
+            ? `Unburied ${res.unburiedCount} ${res.unburiedCount === 1 ? "card" : "cards"}`
+            : "No buried cards to restore",
+        status: "success",
+        duration: 2200,
+      });
+      void Promise.all([
+        utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
+        utils.anki.getDeckTree.invalidate(),
+        utils.anki.browseCards.invalidate({ studySetId: data.id }),
+      ]);
+    },
+    onError: (err) => {
+      toast({
+        title: "Failed to unbury cards",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+  });
 
   const handleAddCard = useCallback(() => {
     setEditingCard(null);
@@ -484,12 +579,29 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                     ))}
                   </HStack>
                 )}
-                <Heading
-                  size={{ base: "lg", md: "xl" }}
-                  fontFamily={outfit.style.fontFamily}
-                >
-                  {shortDeckTitle}
-                </Heading>
+                <HStack spacing={2.5} align="center" flexWrap="wrap">
+                  <Heading
+                    size={{ base: "lg", md: "xl" }}
+                    fontFamily={outfit.style.fontFamily}
+                  >
+                    {shortDeckTitle}
+                  </Heading>
+                  {isFilteredDeck && (
+                    <Badge
+                      colorScheme="cyan"
+                      variant="subtle"
+                      fontSize="xs"
+                      px={2.5}
+                      py={1}
+                      rounded="full"
+                    >
+                      <HStack spacing={1}>
+                        <Icon as={IconFilter} boxSize={3} />
+                        <Text>Filtered</Text>
+                      </HStack>
+                    </Badge>
+                  )}
+                </HStack>
                 {data.description && (
                   <Text color={secondaryColor} fontSize={{ base: "sm", md: "md" }}>
                     {data.description}
@@ -550,6 +662,89 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                 </WrapItem>
                 {isOwner && (
                   <>
+                    {isFilteredDeck ? (
+                      <>
+                        <WrapItem>
+                          <Button
+                            size={{ base: "sm", md: "md" }}
+                            h={{ base: "40px", md: "44px" }}
+                            variant="outline"
+                            colorScheme="cyan"
+                            leftIcon={<IconRefresh size={16} />}
+                            isLoading={rebuildFilteredMutation.isLoading}
+                            isDisabled={
+                              rebuildFilteredMutation.isLoading ||
+                              emptyFilteredMutation.isLoading
+                            }
+                            onClick={() =>
+                              rebuildFilteredMutation.mutate({
+                                studySetId: data.id,
+                                timezoneOffsetMinutes,
+                              })
+                            }
+                          >
+                            Rebuild
+                          </Button>
+                        </WrapItem>
+                        <WrapItem>
+                          <Button
+                            size={{ base: "sm", md: "md" }}
+                            h={{ base: "40px", md: "44px" }}
+                            variant="outline"
+                            colorScheme="orange"
+                            leftIcon={<IconTrashOff size={16} />}
+                            isLoading={emptyFilteredMutation.isLoading}
+                            isDisabled={
+                              emptyFilteredMutation.isLoading ||
+                              rebuildFilteredMutation.isLoading
+                            }
+                            onClick={() =>
+                              emptyFilteredMutation.mutate({
+                                studySetId: data.id,
+                                timezoneOffsetMinutes,
+                              })
+                            }
+                          >
+                            Empty
+                          </Button>
+                        </WrapItem>
+                      </>
+                    ) : (
+                      <WrapItem>
+                        <Button
+                          size={{ base: "sm", md: "md" }}
+                          h={{ base: "40px", md: "44px" }}
+                          variant="outline"
+                          colorScheme="teal"
+                          leftIcon={<IconAdjustmentsHorizontal size={16} />}
+                          onClick={() => setIsCustomStudyOpen(true)}
+                        >
+                          Custom Study
+                        </Button>
+                      </WrapItem>
+                    )}
+                    {buriedCount > 0 && (
+                      <WrapItem>
+                        <Button
+                          size={{ base: "sm", md: "md" }}
+                          h={{ base: "40px", md: "44px" }}
+                          variant="outline"
+                          colorScheme="yellow"
+                          leftIcon={<IconEye size={16} />}
+                          isLoading={unburyDeckMutation.isLoading}
+                          isDisabled={unburyDeckMutation.isLoading}
+                          onClick={() =>
+                            unburyDeckMutation.mutate({
+                              studySetId: data.id,
+                              mode: "all",
+                              timezoneOffsetMinutes,
+                            })
+                          }
+                        >
+                          Unbury ({buriedCount})
+                        </Button>
+                      </WrapItem>
+                    )}
                     <WrapItem>
                       <Button
                         size={{ base: "sm", md: "md" }}
@@ -823,6 +1018,12 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
                         <b>{queueQuery.data.dailyStats.suspendedCount}</b> suspended
                       </>
                     )}
+                    {buriedCount > 0 && (
+                      <>
+                        {" • "}
+                        <b>{buriedCount}</b> buried
+                      </>
+                    )}
                   </>
                 )}
               </Text>
@@ -922,6 +1123,27 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           isOpen={isStatsOpen}
           onClose={() => setIsStatsOpen(false)}
           studySetId={data.id}
+        />
+      )}
+
+      {isCustomStudyOpen && (
+        <AnkiCustomStudyModal
+          isOpen={isCustomStudyOpen}
+          onClose={() => setIsCustomStudyOpen(false)}
+          studySetId={data.id}
+          deckTitle={data.title}
+          fsrsEnabled={fsrsEnabled}
+          currentNewLimit={queueQuery.data?.dailyStats?.newLimit}
+          currentReviewLimit={queueQuery.data?.dailyStats?.reviewLimit}
+          onCreated={(res) => {
+            void Promise.all([
+              utils.anki.getReviewQueue.invalidate({ studySetId: data.id }),
+              utils.anki.getDeckTree.invalidate(),
+            ]);
+            if (res.studySetId && res.studySetId !== data.id) {
+              navigateOnce(`/${res.studySetId}`);
+            }
+          }}
         />
       )}
 

@@ -12,6 +12,7 @@ import {
   IconButton,
   Menu,
   MenuButton,
+  MenuDivider,
   MenuItem,
   MenuList,
   Spinner,
@@ -24,23 +25,34 @@ import {
 import {
   IconArrowBackUp,
   IconArrowLeft,
+  IconBan,
   IconChartBar,
   IconClock,
   IconDotsVertical,
   IconEdit,
+  IconEyeOff,
+  IconFilter,
+  IconInfoCircle,
   IconRefresh,
   IconSettings,
+  IconTrash,
   IconTrophy,
   IconVolume,
 } from "@tabler/icons-react";
 import { getDeckShortName } from "@pno/lib/src/anki/deck-tree";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
+  cmpLearningByRepsThenDue,
+  fnv1a64,
+  requeueIntradayLearning,
+} from "@pno/lib/src/anki/queue";
+import {
   calculateNextSchedule,
   deckOptionsToScheduleConfig,
-  DEFAULT_SCHEDULE_CONFIG,
+  getAnkiDayStart,
   getIntervalEstimateLabel,
   resolveDeckOptions,
+  type AnkiCardType,
   type AnkiDeckOptions,
   type AnkiQueue,
   type CardScheduleState,
@@ -70,6 +82,17 @@ const AnkiStatsModal = dynamic(
   () => import("./anki-stats-modal").then((m) => m.AnkiStatsModal),
   { ssr: false },
 );
+const AnkiCardInfoModal = dynamic(
+  () => import("./anki-card-info-modal").then((m) => m.AnkiCardInfoModal),
+  { ssr: false },
+);
+const AnkiCustomStudyModal = dynamic(
+  () =>
+    import("./anki-custom-study-modal").then((m) => m.AnkiCustomStudyModal),
+  { ssr: false },
+);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface AnkiStudyViewProps {
   studySetId: string;
@@ -85,12 +108,20 @@ interface SessionCard {
   assetUrl: string | null;
   rank: number;
   queue: AnkiQueue;
+  cardType?: AnkiCardType;
   step: number;
   interval: number;
   easeFactor: number;
   reps: number;
   lapses: number;
   due: Date | string;
+  ankiNoteId?: string | null;
+  ankiCardOrd?: number | null;
+  ankiTags?: string[];
+  stability?: number | null;
+  difficulty?: number | null;
+  desiredRetention?: number | null;
+  decay?: number | null;
   estimates: {
     again: string;
     hard: string;
@@ -99,99 +130,120 @@ interface SessionCard {
   };
 }
 
-function pickNextV3Card(
-  pool: SessionCard[],
-  nowMs: number,
-  learnAheadMinutes: number,
-  options?: Pick<AnkiDeckOptions, "newMix" | "interdayLearnMix">,
-): { active: SessionCard | null; remaining: SessionCard[] } {
-  if (pool.length === 0) {
-    return { active: null, remaining: [] };
-  }
+interface IntradayCardEntry extends SessionCard {
+  dueMs: number;
+}
 
-  const dueIntradayLearn: SessionCard[] = [];
-  const dueDayLearn: SessionCard[] = [];
-  const review: SessionCard[] = [];
-  const newCards: SessionCard[] = [];
-  const waitingLearn: SessionCard[] = [];
-
-  for (const card of pool) {
-    const dueMs = new Date(card.due).getTime();
-    if (card.queue === "Learning") {
-      if (dueMs <= nowMs) {
-        dueIntradayLearn.push(card);
-      } else {
-        waitingLearn.push(card);
-      }
-    } else if (card.queue === "DayLearn") {
-      if (dueMs <= nowMs) {
-        dueDayLearn.push(card);
-      }
-    } else if (card.queue === "Review") {
-      review.push(card);
-    } else if (card.queue === "New") {
-      newCards.push(card);
-    }
-  }
-
-  dueIntradayLearn.sort(
-    (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
-  );
-  dueDayLearn.sort(
-    (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
-  );
-  waitingLearn.sort(
-    (a, b) => new Date(a.due).getTime() - new Date(b.due).getTime(),
-  );
-
-  let chosen: SessionCard | null = null;
-  if (dueIntradayLearn.length > 0) {
-    chosen = dueIntradayLearn[0]!;
-  } else if (
-    options?.interdayLearnMix === "before_reviews" &&
-    dueDayLearn.length > 0
-  ) {
-    chosen = dueDayLearn[0]!;
-  } else if (options?.newMix === "before_reviews" && newCards.length > 0) {
-    chosen = newCards[0]!;
-  } else if (review.length > 0) {
-    chosen = review[0]!;
-  } else if (dueDayLearn.length > 0) {
-    chosen = dueDayLearn[0]!;
-  } else if (newCards.length > 0) {
-    chosen = newCards[0]!;
-  } else if (waitingLearn.length > 0) {
-    const nextLearn = waitingLearn[0]!;
-    const learnAheadMs = learnAheadMinutes * 60 * 1000;
-    if (new Date(nextLearn.due).getTime() <= nowMs + learnAheadMs) {
-      chosen = nextLearn;
-    }
-  }
-
-  if (!chosen) {
-    return { active: null, remaining: [] };
-  }
-
+function toIntradayEntry(card: SessionCard): IntradayCardEntry {
   return {
-    active: chosen,
-    remaining: pool.filter((c) => c.termId !== chosen!.termId),
+    ...card,
+    dueMs: new Date(card.due).getTime(),
   };
 }
 
-function countPool(
+/**
+ * Exact Anki v3 two-queue presentation selector:
+ * 1. `intradayNow` (`dueMs <= currentLearningCutoffMs`, ordered by `cmpLearningByRepsThenDue`)
+ * 2. `mainQueue[0]` (exact server-interspersed Review / DayLearn / New order)
+ * 3. `intradayAhead` (`currentLearningCutoffMs < dueMs <= currentLearningCutoffMs + learnAheadMs`)
+ */
+function pickNextFromTwoQueues(
+  mainQueue: SessionCard[],
+  intradayLearning: SessionCard[],
+  currentLearningCutoffMs: number,
+  learnAheadMs: number,
+): {
+  active: SessionCard | null;
+  nextMain: SessionCard[];
+  nextIntraday: SessionCard[];
+} {
+  const sortedIntraday = intradayLearning
+    .map(toIntradayEntry)
+    .sort(cmpLearningByRepsThenDue);
+
+  // 1. Intraday learning cards due right now (<= frozen cutoff)
+  const nowIdx = sortedIntraday.findIndex(
+    (c) => c.dueMs <= currentLearningCutoffMs,
+  );
+  if (nowIdx !== -1) {
+    const active = sortedIntraday[nowIdx]!;
+    const nextIntraday = [
+      ...sortedIntraday.slice(0, nowIdx),
+      ...sortedIntraday.slice(nowIdx + 1),
+    ];
+    return { active, nextMain: mainQueue, nextIntraday };
+  }
+
+  // 2. Next card from exact server-interspersed mainQueue
+  if (mainQueue.length > 0) {
+    return {
+      active: mainQueue[0]!,
+      nextMain: mainQueue.slice(1),
+      nextIntraday: sortedIntraday,
+    };
+  }
+
+  // 3. Intraday learn-ahead cards within learnAheadMs of frozen cutoff
+  const aheadCutoff = currentLearningCutoffMs + learnAheadMs;
+  const aheadIdx = sortedIntraday.findIndex((c) => c.dueMs <= aheadCutoff);
+  if (aheadIdx !== -1) {
+    const active = sortedIntraday[aheadIdx]!;
+    const nextIntraday = [
+      ...sortedIntraday.slice(0, aheadIdx),
+      ...sortedIntraday.slice(aheadIdx + 1),
+    ];
+    return { active, nextMain: mainQueue, nextIntraday };
+  }
+
+  return {
+    active: null,
+    nextMain: mainQueue,
+    nextIntraday: sortedIntraday,
+  };
+}
+
+function countTwoQueues(
   active: SessionCard | null,
-  remaining: SessionCard[],
+  mainQueue: SessionCard[],
+  intradayLearning: SessionCard[],
 ): { new: number; learn: number; review: number } {
   let newCount = 0;
   let learnCount = 0;
   let reviewCount = 0;
-  const all = active ? [active, ...remaining] : remaining;
+  const all = [
+    ...(active ? [active] : []),
+    ...mainQueue,
+    ...intradayLearning,
+  ];
   for (const c of all) {
     if (c.queue === "New") newCount += 1;
     else if (c.queue === "Review") reviewCount += 1;
-    else if (c.queue === "Learning" || c.queue === "DayLearn") learnCount += 1;
+    else if (
+      c.queue === "Learning" ||
+      c.queue === "DayLearn" ||
+      c.queue === "PreviewRepeat"
+    ) {
+      learnCount += 1;
+    }
   }
   return { new: newCount, learn: learnCount, review: reviewCount };
+}
+
+function bucketOfQueue(queue: AnkiQueue): "new" | "learn" | "review" {
+  if (queue === "New") return "new";
+  if (queue === "Review") return "review";
+  return "learn";
+}
+
+function computeClientFuzzSeed(
+  userPrefix: string,
+  termId: string,
+  reps: number,
+): bigint {
+  return fnv1a64(
+    `${userPrefix}:${termId}`,
+    BigInt(Math.max(0, Math.trunc(reps))),
+  );
 }
 
 const StudyTimerBadge: React.FC<{
@@ -246,7 +298,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const [reviewStepCount, setReviewStepCount] = useState(0);
   const [isAnswerShown, setIsAnswerShown] = useState(false);
   const [activeCard, setActiveCard] = useState<SessionCard | null>(null);
-  const [remainingCards, setRemainingCards] = useState<SessionCard[]>([]);
+  const [mainQueue, setMainQueue] = useState<SessionCard[]>([]);
+  const [intradayLearning, setIntradayLearning] = useState<SessionCard[]>([]);
   const [sessionInitialized, setSessionInitialized] = useState(false);
   const [pendingSettled, setPendingSettled] = useState(
     () => !hasPendingAnkiMutations(studySetId),
@@ -255,40 +308,44 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [optionsModalOpen, setOptionsModalOpen] = useState(false);
   const [statsModalOpen, setStatsModalOpen] = useState(false);
+  const [cardInfoModalOpen, setCardInfoModalOpen] = useState(false);
+  const [customStudyModalOpen, setCustomStudyModalOpen] = useState(false);
   const [replaySignal, setReplaySignal] = useState(0);
+  const [localBuriedDelta, setLocalBuriedDelta] = useState(0);
   const [sessionCounts, setSessionCounts] = useState<{
     new: number;
     learn: number;
     review: number;
   } | null>(null);
   const [inFlightSubmitCount, setInFlightSubmitCount] = useState(0);
+
+  const submitReviewMutation = api.anki.submitReview.useMutation();
+  const undoReviewMutation = api.anki.undoReview.useMutation();
+  const buryCardsMutation = api.anki.buryCards.useMutation();
+  const suspendCardsMutation = api.anki.suspendCards.useMutation();
+  const unburyDeckMutation = api.anki.unburyDeck.useMutation();
+  const rebuildFilteredMutation = api.anki.rebuildFilteredDeck.useMutation();
+  const emptyFilteredMutation = api.anki.emptyFilteredDeck.useMutation();
+
+  type UndoReviewPayload = Parameters<typeof undoReviewMutation.mutateAsync>[0];
+
   const [undoStack, setUndoStack] = useState<
     Array<{
       ratedCard: SessionCard;
       prevBucket: "new" | "learn" | "review";
       addedLearn: boolean;
-      undoData: {
-        termId: string;
-        studySetId: string;
-        reviewLogId: string;
-        hadPreviousSchedule: boolean;
-        previousSchedule: {
-          queue: AnkiQueue;
-          step: number;
-          interval: number;
-          easeFactor: number;
-          reps: number;
-          lapses: number;
-          due: Date;
-          lastReviewedAt: Date | null;
-        } | null;
-      };
+      prevMainQueue: SessionCard[];
+      prevIntradayLearning: SessionCard[];
+      undoData: UndoReviewPayload;
     }>
   >([]);
+
+  const currentLearningCutoffRef = useRef<number>(Date.now());
   const cardShownAtRef = useRef<number>(Date.now());
   const answerShownAtRef = useRef<number>(0);
   const lastRatedStepRef = useRef<number>(-1);
   const undoInFlightRef = useRef<boolean>(false);
+  const cardActionInFlightRef = useRef<boolean>(false);
   const prefetchInFlightRef = useRef<boolean>(false);
   const sessionEpochRef = useRef<number>(0);
   const sessionStudySetIdRef = useRef<string>(studySetId);
@@ -349,7 +406,34 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     () => resolveDeckOptions(deckInfo?.options ?? deckTemplate?.options),
     [deckInfo?.options, deckTemplate?.options],
   );
+  const optionsByDeckId = useMemo(
+    () =>
+      (queueQuery.data?.optionsByDeckId ?? {}) as Record<
+        string,
+        AnkiDeckOptions
+      >,
+    [queueQuery.data?.optionsByDeckId],
+  );
   const isOwner = Boolean(deckInfo?.isOwner);
+  const isFilteredDeck = Boolean(deckInfo?.isFilteredDeck);
+  const buriedCount = Math.max(
+    0,
+    (queueQuery.data?.buriedCount ?? 0) + localBuriedDelta,
+  );
+
+  const resetAndRefetchQueue = useCallback(() => {
+    blockedCachedDataRef.current = queueQuery.data ?? undefined;
+    lastLoadedUpdatedAtRef.current = 0;
+    setSessionCounts(null);
+    setReviewStepCount(0);
+    setActiveCard(null);
+    setMainQueue([]);
+    setIntradayLearning([]);
+    setLocalBuriedDelta(0);
+    setSessionInitialized(false);
+    setIsAnswerShown(false);
+    void queueQuery.refetch();
+  }, [queueQuery]);
 
   // Reset local session state whenever navigating between decks and wait for any pending mutations
   useEffect(() => {
@@ -359,19 +443,25 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
 
     hasReviewedRef.current = false;
     undoInFlightRef.current = false;
+    cardActionInFlightRef.current = false;
     lastRatedStepRef.current = -1;
     answerShownAtRef.current = 0;
     prefetchInFlightRef.current = false;
+    currentLearningCutoffRef.current = Date.now();
 
     setReviewStepCount(0);
     setIsAnswerShown(false);
     setActiveCard(null);
-    setRemainingCards([]);
+    setMainQueue([]);
+    setIntradayLearning([]);
+    setLocalBuriedDelta(0);
     setSessionInitialized(false);
     setIgnoreDailyLimit(false);
     setEditModalOpen(false);
     setOptionsModalOpen(false);
     setStatsModalOpen(false);
+    setCardInfoModalOpen(false);
+    setCustomStudyModalOpen(false);
     setReplaySignal(0);
     setSessionCounts(null);
     setInFlightSubmitCount(0);
@@ -411,6 +501,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     }
   }, [studySetId, timezoneOffsetMinutes, utils]);
 
+  // Initialize two-queue state from server response
   useEffect(() => {
     if (
       pendingSettled &&
@@ -425,14 +516,30 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       blockedCachedDataRef.current = undefined;
       lastLoadedUpdatedAtRef.current = queueQuery.dataUpdatedAt;
       const opts = resolveDeckOptions(queueQuery.data.deck?.options);
-      const picked = pickNextV3Card(
-        queueQuery.data.cards as SessionCard[],
-        Date.now(),
-        opts.learnAheadMinutes,
-        opts,
+      const nowMs = Date.now();
+      currentLearningCutoffRef.current = nowMs;
+
+      const serverMain = Array.isArray(queueQuery.data.main)
+        ? (queueQuery.data.main as SessionCard[])
+        : (queueQuery.data.cards as SessionCard[]).filter(
+            (c) => c.queue !== "Learning" && c.queue !== "PreviewRepeat",
+          );
+      const serverIntraday = Array.isArray(queueQuery.data.intradayLearning)
+        ? (queueQuery.data.intradayLearning as SessionCard[])
+        : (queueQuery.data.cards as SessionCard[]).filter(
+            (c) => c.queue === "Learning" || c.queue === "PreviewRepeat",
+          );
+
+      const picked = pickNextFromTwoQueues(
+        serverMain,
+        serverIntraday,
+        nowMs,
+        opts.learnAheadMinutes * 60 * 1000,
       );
       setActiveCard(picked.active);
-      setRemainingCards(picked.remaining);
+      setMainQueue(picked.nextMain);
+      setIntradayLearning(picked.nextIntraday);
+      setLocalBuriedDelta(0);
       setSessionCounts({
         new: queueQuery.data.counts.new,
         learn: queueQuery.data.counts.learn,
@@ -449,13 +556,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     sessionInitialized,
   ]);
 
-  const submitReviewMutation = api.anki.submitReview.useMutation();
-  const undoReviewMutation = api.anki.undoReview.useMutation();
-
   const currentCard = activeCard;
   const counts = useMemo(
-    () => sessionCounts ?? countPool(activeCard, remainingCards),
-    [sessionCounts, activeCard, remainingCards],
+    () =>
+      sessionCounts ?? countTwoQueues(activeCard, mainQueue, intradayLearning),
+    [sessionCounts, activeCard, mainQueue, intradayLearning],
   );
   const totalRemainingSession = counts.new + counts.learn + counts.review;
   const isRefilling =
@@ -478,11 +583,18 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       setSessionInitialized(false);
       void refetchQueue();
     }
-  }, [isRefilling, inFlightSubmitCount, isQueueFetching, refetchQueue, queueQuery.data]);
+  }, [
+    isRefilling,
+    inFlightSubmitCount,
+    isQueueFetching,
+    refetchQueue,
+    queueQuery.data,
+  ]);
 
-  // Background prefetch when remainingCards runs low so users don't hit a refill spinner
+  // Background prefetch when mainQueue + intradayLearning runs low
   useEffect(() => {
-    const loadedPoolCount = remainingCards.length + (activeCard ? 1 : 0);
+    const loadedPoolCount =
+      mainQueue.length + intradayLearning.length + (activeCard ? 1 : 0);
     if (
       !pendingSettled ||
       !sessionInitialized ||
@@ -490,7 +602,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       isQueueFetching ||
       inFlightSubmitCount > 0 ||
       prefetchInFlightRef.current ||
-      remainingCards.length > 10 ||
+      mainQueue.length > 10 ||
       totalRemainingSession <= loadedPoolCount
     ) {
       return;
@@ -504,14 +616,34 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         if (!isMountedRef.current || sessionEpochRef.current !== opEpoch) {
           return;
         }
-        const fetched = (res?.cards ?? []) as SessionCard[];
-        if (fetched.length === 0) return;
-        setRemainingCards((prev) => {
-          const existingIds = new Set(prev.map((c) => c.termId));
-          if (activeCard) existingIds.add(activeCard.termId);
-          const additions = fetched.filter((c) => !existingIds.has(c.termId));
-          return additions.length > 0 ? [...prev, ...additions] : prev;
-        });
+        const fetchedMain = (res?.main ?? []) as SessionCard[];
+        const fetchedIntraday = (res?.intradayLearning ?? []) as SessionCard[];
+
+        if (fetchedMain.length > 0) {
+          setMainQueue((prev) => {
+            const existingIds = new Set(prev.map((c) => c.termId));
+            if (activeCard) existingIds.add(activeCard.termId);
+            for (const c of intradayLearning) existingIds.add(c.termId);
+            const additions = fetchedMain.filter(
+              (c) => !existingIds.has(c.termId),
+            );
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        }
+        if (fetchedIntraday.length > 0) {
+          setIntradayLearning((prev) => {
+            const existingIds = new Set(prev.map((c) => c.termId));
+            if (activeCard) existingIds.add(activeCard.termId);
+            const additions = fetchedIntraday.filter(
+              (c) => !existingIds.has(c.termId),
+            );
+            return additions.length > 0
+              ? [...prev, ...additions]
+                  .map(toIntradayEntry)
+                  .sort(cmpLearningByRepsThenDue)
+              : prev;
+          });
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -525,7 +657,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     isFinished,
     isQueueFetching,
     inFlightSubmitCount,
-    remainingCards.length,
+    mainQueue.length,
+    intradayLearning,
     activeCard,
     totalRemainingSession,
     utils.client.anki.getReviewQueue,
@@ -541,6 +674,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   // Invalidate queue when finishing a batch so remaining due cards or hub counts stay fresh
   useEffect(() => {
     if (isFinished && reviewStepCount > 0) {
+      currentLearningCutoffRef.current = Date.now();
       void utils.anki.getReviewQueue.invalidate({ studySetId });
       void utils.anki.getDeckTree.invalidate();
       void utils.recent.get.invalidate();
@@ -570,15 +704,37 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       hasReviewedRef.current = true;
 
       const now = new Date();
+      const nowMs = now.getTime();
+      const targetStudySetId = ratedCard.studySetId ?? studySetId;
+      const cardOpts = optionsByDeckId[targetStudySetId] ?? deckOptions;
+
       const takenMillis = Math.min(
-        Math.max(0, now.getTime() - cardShownAtRef.current),
-        deckOptions.capAnswerTimeSecs * 1000,
+        Math.max(0, nowMs - cardShownAtRef.current),
+        cardOpts.capAnswerTimeSecs * 1000,
       );
 
       setIsAnswerShown(false);
 
+      // Advance frozen learning cutoff on card answer (per Anki v3 spec)
+      const oldCutoffMs = currentLearningCutoffRef.current;
+      const learnAheadMs = cardOpts.learnAheadMinutes * 60 * 1000;
+      const oldAheadCutoff = oldCutoffMs + learnAheadMs;
+      const newAheadCutoff = nowMs + learnAheadMs;
+      currentLearningCutoffRef.current = nowMs;
+
+      // Count any previously beyond-ahead intraday cards that just entered the ahead window
+      let newlyEnteredLearnCount = 0;
+      for (const c of intradayLearning) {
+        const dueMs = new Date(c.due).getTime();
+        if (dueMs > oldAheadCutoff && dueMs <= newAheadCutoff) {
+          newlyEnteredLearnCount += 1;
+        }
+      }
+
+      const seedPrefix = deckInfo?.userId ?? studySetId;
       const prevState: CardScheduleState = {
         queue: ratedCard.queue,
+        cardType: ratedCard.cardType,
         step: ratedCard.step,
         interval: ratedCard.interval,
         easeFactor: ratedCard.easeFactor,
@@ -586,28 +742,76 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         lapses: ratedCard.lapses,
         due: new Date(ratedCard.due),
         lastReviewedAt: null,
+        stability: ratedCard.stability ?? null,
+        difficulty: ratedCard.difficulty ?? null,
+        desiredRetention: ratedCard.desiredRetention ?? null,
+        decay: ratedCard.decay ?? null,
       };
-      const schedCfg = deckOptionsToScheduleConfig(
-        deckOptions,
-        timezoneOffsetMinutes,
-        false,
-      );
-      const nextState = calculateNextSchedule(prevState, rating, now, schedCfg);
-      const stayInIntradaySession = nextState.queue === "Learning";
-      const prevBucket: "new" | "learn" | "review" =
-        prevState.queue === "New"
-          ? "new"
-          : prevState.queue === "Review"
-            ? "review"
-            : "learn";
+      const schedCfg = {
+        ...deckOptionsToScheduleConfig(cardOpts, timezoneOffsetMinutes, true),
+        fuzzSeed: computeClientFuzzSeed(
+          seedPrefix,
+          ratedCard.termId,
+          ratedCard.reps,
+        ),
+      };
+
+      const filteredCfg =
+        isFilteredDeck &&
+        deckInfo?.filteredConfig &&
+        typeof deckInfo.filteredConfig === "object"
+          ? (deckInfo.filteredConfig as {
+              reschedule?: boolean;
+              previewAgainSecs?: number;
+              previewHardSecs?: number;
+              previewGoodSecs?: number;
+            })
+          : null;
+      const isPreviewMode =
+        isFilteredDeck && filteredCfg?.reschedule === false;
+
+      let nextState: CardScheduleState;
+      let stayInIntradaySession: boolean;
+
+      if (isPreviewMode) {
+        const previewAgainSecs = filteredCfg?.previewAgainSecs ?? 60;
+        const previewHardSecs = filteredCfg?.previewHardSecs ?? 600;
+        const previewGoodSecs = filteredCfg?.previewGoodSecs ?? 0;
+        const exits = rating === 4 || (rating === 3 && previewGoodSecs <= 0);
+        if (exits) {
+          nextState = { ...prevState, queue: "Review" };
+          stayInIntradaySession = false;
+        } else {
+          const delaySecs =
+            rating === 1
+              ? previewAgainSecs
+              : rating === 2
+                ? previewHardSecs
+                : previewGoodSecs;
+          nextState = {
+            ...prevState,
+            queue: "PreviewRepeat",
+            due: new Date(nowMs + Math.max(1, delaySecs) * 1000),
+          };
+          stayInIntradaySession = true;
+        }
+      } else {
+        nextState = calculateNextSchedule(prevState, rating, now, schedCfg);
+        stayInIntradaySession = nextState.queue === "Learning";
+      }
+
+      const prevBucket = bucketOfQueue(prevState.queue);
+      const prevMainSnapshot = mainQueue;
+      const prevIntradaySnapshot = intradayLearning;
 
       const opEpoch = sessionEpochRef.current;
       const opStudySetId = studySetId;
-      const targetStudySetId = ratedCard.studySetId ?? studySetId;
       const undoMeta = {
         ratedCard,
         prevBucket,
         addedLearn: stayInIntradaySession,
+        prevMainQueue: prevMainSnapshot,
+        prevIntradayLearning: prevIntradaySnapshot,
       };
 
       setInFlightSubmitCount((c) => c + 1);
@@ -616,11 +820,12 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         ratedCard.termId,
         () =>
           submitReviewMutation.mutateAsync({
-            studySetId: targetStudySetId,
+            studySetId: isFilteredDeck ? opStudySetId : targetStudySetId,
             termId: ratedCard.termId,
             rating,
             takenMillis,
             timezoneOffsetMinutes,
+            ...(isFilteredDeck ? { filteredStudySetId: opStudySetId } : {}),
           }),
       )
         .then((res) => {
@@ -650,18 +855,45 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 ratedCard: undoMeta.ratedCard,
                 prevBucket: undoMeta.prevBucket,
                 addedLearn: undoMeta.addedLearn,
+                prevMainQueue: undoMeta.prevMainQueue,
+                prevIntradayLearning: undoMeta.prevIntradayLearning,
                 undoData: res.undoData,
               },
             ]);
+
+            // Remove any siblings that were auto-buried on the server from local queues
+            const buriedIds = new Set(
+              (res.undoData.buriedSiblings ?? []).map((b) => b.termId),
+            );
+            if (buriedIds.size > 0) {
+              setLocalBuriedDelta((d) => d + buriedIds.size);
+              setMainQueue((prev) =>
+                prev.filter((c) => !buriedIds.has(c.termId)),
+              );
+              setIntradayLearning((prev) =>
+                prev.filter((c) => !buriedIds.has(c.termId)),
+              );
+            }
           }
-          if (res.schedule?.queue === "Suspended") {
-            toast({
-              title: "Card marked as Leech & suspended",
-              description: `Forgotten ${res.schedule.lapses} times. You can review your deck in the hub anytime.`,
-              status: "warning",
-              duration: 4000,
-              isClosable: true,
-            });
+
+          if (res.isLeech) {
+            if (res.schedule?.queue === "Suspended") {
+              toast({
+                title: "Card marked as Leech & suspended",
+                description: `Forgotten ${res.schedule.lapses} times. You can unsuspend it anytime in the Card Browser.`,
+                status: "warning",
+                duration: 4000,
+                isClosable: true,
+              });
+            } else {
+              toast({
+                title: "Card tagged as Leech",
+                description: `Forgotten ${res.schedule?.lapses ?? ratedCard.lapses + 1} times. Tagged with "leech" and kept active.`,
+                status: "info",
+                duration: 4000,
+                isClosable: true,
+              });
+            }
           }
         })
         .catch((err: unknown) => {
@@ -691,42 +923,86 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             0,
             prev.learn -
               (prevBucket === "learn" ? 1 : 0) +
-              (stayInIntradaySession ? 1 : 0),
+              (stayInIntradaySession ? 1 : 0) +
+              newlyEnteredLearnCount,
           ),
         };
       });
 
-      const nextPool = stayInIntradaySession
-        ? [
-            ...remainingCards,
-            {
-              ...ratedCard,
-              ...nextState,
-              estimates: {
-                again: getIntervalEstimateLabel(nextState, 1, now, schedCfg),
-                hard: getIntervalEstimateLabel(nextState, 2, now, schedCfg),
-                good: getIntervalEstimateLabel(nextState, 3, now, schedCfg),
-                easy: getIntervalEstimateLabel(nextState, 4, now, schedCfg),
+      // Re-insert intraday learning card using Anki v3 +1s anti-immediate-repeat nudge
+      let updatedIntraday: SessionCard[] = intradayLearning;
+      if (stayInIntradaySession) {
+        const nextEstCfg = {
+          ...deckOptionsToScheduleConfig(cardOpts, timezoneOffsetMinutes, true),
+          fuzzSeed: computeClientFuzzSeed(
+            seedPrefix,
+            ratedCard.termId,
+            nextState.reps,
+          ),
+        };
+        const requeuedCard: IntradayCardEntry = {
+          ...ratedCard,
+          ...nextState,
+          dueMs: nextState.due.getTime(),
+          estimates: isPreviewMode
+            ? ratedCard.estimates
+            : {
+                again: getIntervalEstimateLabel(
+                  nextState,
+                  1,
+                  now,
+                  nextEstCfg,
+                ),
+                hard: getIntervalEstimateLabel(nextState, 2, now, nextEstCfg),
+                good: getIntervalEstimateLabel(nextState, 3, now, nextEstCfg),
+                easy: getIntervalEstimateLabel(nextState, 4, now, nextEstCfg),
               },
-            },
-          ]
-        : remainingCards;
+        };
 
-      const picked = pickNextV3Card(
-        nextPool,
-        now.getTime(),
-        deckOptions.learnAheadMinutes,
-        deckOptions,
+        const nextDayAtMs =
+          getAnkiDayStart(
+            now,
+            cardOpts.rolloverHour,
+            timezoneOffsetMinutes,
+          ).getTime() + DAY_MS;
+
+        const requeueRes = requeueIntradayLearning(
+          intradayLearning.map(toIntradayEntry),
+          requeuedCard,
+          {
+            currentLearningCutoffMs: nowMs,
+            learnAheadMs,
+            mainQueueEmpty: mainQueue.length === 0,
+            nextDayAtMs,
+          },
+        );
+        updatedIntraday = requeueRes.queue.map((entry) => ({
+          ...entry,
+          due: new Date(entry.dueMs),
+        }));
+      }
+
+      const picked = pickNextFromTwoQueues(
+        mainQueue,
+        updatedIntraday,
+        nowMs,
+        learnAheadMs,
       );
       setActiveCard(picked.active);
-      setRemainingCards(picked.remaining);
+      setMainQueue(picked.nextMain);
+      setIntradayLearning(picked.nextIntraday);
       setReviewStepCount((prev) => prev + 1);
     },
     [
       currentCard,
       reviewStepCount,
       deckOptions,
-      remainingCards,
+      optionsByDeckId,
+      deckInfo?.userId,
+      deckInfo?.filteredConfig,
+      isFilteredDeck,
+      mainQueue,
+      intradayLearning,
       studySetId,
       submitReviewMutation,
       timezoneOffsetMinutes,
@@ -745,7 +1021,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     const snapshot = {
       undoStack,
       activeCard,
-      remainingCards,
+      mainQueue,
+      intradayLearning,
       sessionCounts,
       isAnswerShown,
       reviewStepCount,
@@ -753,14 +1030,9 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
 
     // Apply optimistic UI restoration immediately
     setUndoStack((prev) => prev.slice(0, -1));
-    setRemainingCards((prev) => {
-      const filtered = prev.filter((c) => c.termId !== entry.ratedCard.termId);
-      if (activeCard && activeCard.termId !== entry.ratedCard.termId) {
-        return [activeCard, ...filtered];
-      }
-      return filtered;
-    });
     setActiveCard(entry.ratedCard);
+    setMainQueue(entry.prevMainQueue);
+    setIntradayLearning(entry.prevIntradayLearning);
     setSessionCounts((prev) => {
       if (!prev) return prev;
       return {
@@ -774,6 +1046,11 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         ),
       };
     });
+    if ((entry.undoData.buriedSiblings?.length ?? 0) > 0) {
+      setLocalBuriedDelta((d) =>
+        Math.max(0, d - (entry.undoData.buriedSiblings?.length ?? 0)),
+      );
+    }
     setIsAnswerShown(false);
     setReviewStepCount((prev) => Math.max(0, prev - 1));
     lastRatedStepRef.current = -1;
@@ -807,7 +1084,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         }
         setUndoStack(snapshot.undoStack);
         setActiveCard(snapshot.activeCard);
-        setRemainingCards(snapshot.remainingCards);
+        setMainQueue(snapshot.mainQueue);
+        setIntradayLearning(snapshot.intradayLearning);
         setSessionCounts(snapshot.sessionCounts);
         setIsAnswerShown(snapshot.isAnswerShown);
         setReviewStepCount(snapshot.reviewStepCount);
@@ -827,7 +1105,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   }, [
     undoStack,
     activeCard,
-    remainingCards,
+    mainQueue,
+    intradayLearning,
     sessionCounts,
     isAnswerShown,
     reviewStepCount,
@@ -836,6 +1115,233 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     utils.anki.getReviewQueue,
     utils.anki.getDeckTree,
     studySetId,
+  ]);
+
+  // Bury / Suspend current card or note (`-`, `=`, `@`, `!`)
+  const handleBuryOrSuspend = useCallback(
+    (action: "bury" | "suspend", scope: "card" | "note") => {
+      if (!currentCard || cardActionInFlightRef.current) return;
+      cardActionInFlightRef.current = true;
+      const targetCard = currentCard;
+      const targetDeckId = targetCard.studySetId ?? studySetId;
+      const opEpoch = sessionEpochRef.current;
+
+      const shouldRemove = (c: SessionCard) =>
+        c.termId === targetCard.termId ||
+        (scope === "note" &&
+          Boolean(targetCard.ankiNoteId) &&
+          c.ankiNoteId === targetCard.ankiNoteId);
+
+      const removedCards = [
+        targetCard,
+        ...mainQueue.filter(shouldRemove),
+        ...intradayLearning.filter(shouldRemove),
+      ];
+      const nextMainFiltered = mainQueue.filter((c) => !shouldRemove(c));
+      const nextIntradayFiltered = intradayLearning.filter(
+        (c) => !shouldRemove(c),
+      );
+
+      const picked = pickNextFromTwoQueues(
+        nextMainFiltered,
+        nextIntradayFiltered,
+        currentLearningCutoffRef.current,
+        deckOptions.learnAheadMinutes * 60 * 1000,
+      );
+
+      setIsAnswerShown(false);
+      setActiveCard(picked.active);
+      setMainQueue(picked.nextMain);
+      setIntradayLearning(picked.nextIntraday);
+      setReviewStepCount((prev) => prev + 1);
+      hasReviewedRef.current = true;
+
+      if (action === "bury") {
+        setLocalBuriedDelta((d) => d + removedCards.length);
+      }
+
+      setSessionCounts((prev) => {
+        if (!prev) return prev;
+        let decNew = 0;
+        let decLearn = 0;
+        let decReview = 0;
+        for (const c of removedCards) {
+          const b = bucketOfQueue(c.queue);
+          if (b === "new") decNew += 1;
+          else if (b === "review") decReview += 1;
+          else decLearn += 1;
+        }
+        return {
+          new: Math.max(0, prev.new - decNew),
+          learn: Math.max(0, prev.learn - decLearn),
+          review: Math.max(0, prev.review - decReview),
+        };
+      });
+
+      const mutationPromise: Promise<unknown> =
+        action === "bury"
+          ? buryCardsMutation.mutateAsync({
+              studySetId: targetDeckId,
+              termId: targetCard.termId,
+              scope,
+              timezoneOffsetMinutes,
+            })
+          : suspendCardsMutation.mutateAsync({
+              studySetId: targetDeckId,
+              termId: targetCard.termId,
+              suspended: true,
+              scope,
+              timezoneOffsetMinutes,
+            });
+
+      void enqueueSerializedAnkiMutation(
+        [studySetId, targetDeckId],
+        targetCard.termId,
+        () => mutationPromise,
+      )
+        .then(() => {
+          broadcastSync("quiz", studySetId);
+          void utils.anki.getDeckTree.invalidate();
+          if (isMountedRef.current && sessionEpochRef.current === opEpoch) {
+            toast({
+              title:
+                action === "bury"
+                  ? scope === "note"
+                    ? "Note buried until tomorrow"
+                    : "Card buried until tomorrow"
+                  : scope === "note"
+                    ? "Note suspended"
+                    : "Card suspended",
+              status: "info",
+              duration: 2000,
+            });
+          }
+        })
+        .catch((err: unknown) => {
+          if (isMountedRef.current && sessionEpochRef.current === opEpoch) {
+            toast({
+              title: `Could not ${action} ${scope}`,
+              description: err instanceof Error ? err.message : "Try again.",
+              status: "error",
+              duration: 3000,
+            });
+            resetAndRefetchQueue();
+          }
+        })
+        .finally(() => {
+          if (sessionEpochRef.current === opEpoch) {
+            cardActionInFlightRef.current = false;
+          }
+        });
+    },
+    [
+      currentCard,
+      mainQueue,
+      intradayLearning,
+      studySetId,
+      deckOptions.learnAheadMinutes,
+      timezoneOffsetMinutes,
+      buryCardsMutation,
+      suspendCardsMutation,
+      toast,
+      utils.anki.getDeckTree,
+      resetAndRefetchQueue,
+    ],
+  );
+
+  const handleUnburyDeck = useCallback(async () => {
+    try {
+      await unburyDeckMutation.mutateAsync({
+        studySetId,
+        mode: "all",
+        timezoneOffsetMinutes,
+      });
+      broadcastSync("quiz", studySetId);
+      await utils.anki.getDeckTree.invalidate();
+      toast({
+        title: "Unburied cards in this deck",
+        status: "success",
+        duration: 2000,
+      });
+      resetAndRefetchQueue();
+    } catch (err) {
+      toast({
+        title: "Failed to unbury deck",
+        description: err instanceof Error ? err.message : "Try again.",
+        status: "error",
+        duration: 3000,
+      });
+    }
+  }, [
+    unburyDeckMutation,
+    studySetId,
+    timezoneOffsetMinutes,
+    utils.anki.getDeckTree,
+    toast,
+    resetAndRefetchQueue,
+  ]);
+
+  const handleRebuildFiltered = useCallback(async () => {
+    try {
+      await rebuildFilteredMutation.mutateAsync({
+        studySetId,
+        timezoneOffsetMinutes,
+      });
+      broadcastSync("quiz", studySetId);
+      await utils.anki.getDeckTree.invalidate();
+      toast({
+        title: "Rebuilt filtered deck",
+        status: "success",
+        duration: 2000,
+      });
+      resetAndRefetchQueue();
+    } catch (err) {
+      toast({
+        title: "Could not rebuild filtered deck",
+        description: err instanceof Error ? err.message : "Try again.",
+        status: "error",
+        duration: 3000,
+      });
+    }
+  }, [
+    rebuildFilteredMutation,
+    studySetId,
+    timezoneOffsetMinutes,
+    utils.anki.getDeckTree,
+    toast,
+    resetAndRefetchQueue,
+  ]);
+
+  const handleEmptyFiltered = useCallback(async () => {
+    try {
+      await emptyFilteredMutation.mutateAsync({
+        studySetId,
+        timezoneOffsetMinutes,
+      });
+      broadcastSync("quiz", studySetId);
+      await utils.anki.getDeckTree.invalidate();
+      toast({
+        title: "Emptied filtered deck",
+        description: "All cards returned to their home decks.",
+        status: "info",
+        duration: 2500,
+      });
+      resetAndRefetchQueue();
+    } catch (err) {
+      toast({
+        title: "Could not empty filtered deck",
+        description: err instanceof Error ? err.message : "Try again.",
+        status: "error",
+        duration: 3000,
+      });
+    }
+  }, [
+    emptyFilteredMutation,
+    studySetId,
+    timezoneOffsetMinutes,
+    utils.anki.getDeckTree,
+    toast,
+    resetAndRefetchQueue,
   ]);
 
   // Global Keyboard shortcuts
@@ -848,7 +1354,9 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         isRefilling ||
         editModalOpen ||
         optionsModalOpen ||
-        statsModalOpen
+        statsModalOpen ||
+        cardInfoModalOpen ||
+        customStudyModalOpen
       ) {
         return;
       }
@@ -888,6 +1396,21 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       } else if (e.key.toLowerCase() === "e" && isOwner) {
         e.preventDefault();
         setEditModalOpen(true);
+      } else if (e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        setCardInfoModalOpen(true);
+      } else if (e.key === "-") {
+        e.preventDefault();
+        handleBuryOrSuspend("bury", "card");
+      } else if (e.key === "=") {
+        e.preventDefault();
+        handleBuryOrSuspend("bury", "note");
+      } else if (e.key === "@") {
+        e.preventDefault();
+        handleBuryOrSuspend("suspend", "card");
+      } else if (e.key === "!") {
+        e.preventDefault();
+        handleBuryOrSuspend("suspend", "note");
       } else if (isAnswerShown) {
         if (e.key === "1") handleRate(1);
         else if (e.key === "2") handleRate(2);
@@ -909,10 +1432,13 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     editModalOpen,
     optionsModalOpen,
     statsModalOpen,
+    cardInfoModalOpen,
+    customStudyModalOpen,
     isOwner,
     handleShowAnswer,
     handleRate,
     handleUndo,
+    handleBuryOrSuspend,
     undoStack.length,
   ]);
 
@@ -951,7 +1477,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       if (!scroller || !ans) return;
       const containerRect = scroller.getBoundingClientRect();
       const ansRect = ans.getBoundingClientRect();
-      const targetTop = scroller.scrollTop + (ansRect.top - containerRect.top) - 12;
+      const targetTop =
+        scroller.scrollTop + (ansRect.top - containerRect.top) - 12;
       scroller.scrollTo({
         top: Math.max(0, targetTop),
         behavior: "smooth",
@@ -1021,6 +1548,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   if (isFinished) {
     const dailyStats = queueQuery.data?.dailyStats;
     const hasMoreBeyondDailyLimit =
+      !isFilteredDeck &&
       Boolean(dailyStats) &&
       (dailyStats!.remainingNewAvailable > 0 ||
         dailyStats!.remainingReviewAvailable > 0);
@@ -1032,9 +1560,10 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           <Text color={secondaryText} fontSize="md">
             You have finished all due cards in this deck for now.
           </Text>
-          {dailyStats && (
+          {dailyStats && !isFilteredDeck && (
             <Text color={secondaryText} fontSize="sm">
-              Today&apos;s limit: {dailyStats.newStudiedToday}/{dailyStats.newLimit} new
+              Today&apos;s limit: {dailyStats.newStudiedToday}/
+              {dailyStats.newLimit} new
               {" • "}
               {dailyStats.reviewsStudiedToday}/{dailyStats.reviewLimit} review
               {dailyStats.suspendedCount > 0
@@ -1042,52 +1571,102 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 : ""}
             </Text>
           )}
-          <HStack spacing={4} flexWrap="wrap" justify="center">
+          {buriedCount > 0 && (
+            <HStack
+              spacing={3}
+              px={4}
+              py={2.5}
+              rounded="xl"
+              borderWidth="1px"
+              borderColor={barBorderColor}
+            >
+              <Text fontSize="sm" color={secondaryText}>
+                {buriedCount} {buriedCount === 1 ? "card is" : "cards are"}{" "}
+                buried until tomorrow.
+              </Text>
+              <Button
+                size="sm"
+                variant="outline"
+                colorScheme="orange"
+                isLoading={unburyDeckMutation.isLoading}
+                onClick={() => void handleUnburyDeck()}
+              >
+                Unbury
+              </Button>
+            </HStack>
+          )}
+          <HStack spacing={3} flexWrap="wrap" justify="center">
             <Button
               leftIcon={<IconRefresh size={18} />}
               isLoading={queueQuery.isFetching}
-              onClick={() => {
-                blockedCachedDataRef.current = queueQuery.data ?? undefined;
-                lastLoadedUpdatedAtRef.current = 0;
-                setSessionCounts(null);
-                setReviewStepCount(0);
-                setActiveCard(null);
-                setRemainingCards([]);
-                setSessionInitialized(false);
-                setIsAnswerShown(false);
-                void queueQuery.refetch();
-              }}
+              onClick={resetAndRefetchQueue}
             >
               Check Again
             </Button>
-            {hasMoreBeyondDailyLimit && (
-              <Button
-                variant="outline"
-                colorScheme="orange"
-                isLoading={queueQuery.isFetching}
-                onClick={() => {
-                  blockedCachedDataRef.current =
-                    utils.anki.getReviewQueue.getData({
-                      studySetId,
-                      timezoneOffsetMinutes,
-                      ignoreDailyLimit: true,
-                      limit: 25,
-                    }) ?? undefined;
-                  lastLoadedUpdatedAtRef.current = 0;
-                  setSessionCounts(null);
-                  setIgnoreDailyLimit(true);
-                  setReviewStepCount(0);
-                  setActiveCard(null);
-                  setRemainingCards([]);
-                  setSessionInitialized(false);
-                  setIsAnswerShown(false);
-                }}
-              >
-                Study More (
-                {(dailyStats?.remainingNewAvailable ?? 0) +
-                  (dailyStats?.remainingReviewAvailable ?? 0)}
-                )
-              </Button>
+            {isFilteredDeck ? (
+              <>
+                <Button
+                  variant="outline"
+                  colorScheme="purple"
+                  leftIcon={<IconRefresh size={18} />}
+                  isLoading={rebuildFilteredMutation.isLoading}
+                  onClick={() => void handleRebuildFiltered()}
+                >
+                  Rebuild
+                </Button>
+                <Button
+                  variant="outline"
+                  colorScheme="red"
+                  leftIcon={<IconTrash size={18} />}
+                  isLoading={emptyFilteredMutation.isLoading}
+                  onClick={() => void handleEmptyFiltered()}
+                >
+                  Empty
+                </Button>
+              </>
+            ) : (
+              <>
+                {hasMoreBeyondDailyLimit && (
+                  <Button
+                    variant="outline"
+                    colorScheme="orange"
+                    isLoading={queueQuery.isFetching}
+                    onClick={() => {
+                      blockedCachedDataRef.current =
+                        utils.anki.getReviewQueue.getData({
+                          studySetId,
+                          timezoneOffsetMinutes,
+                          ignoreDailyLimit: true,
+                          limit: 25,
+                        }) ?? undefined;
+                      lastLoadedUpdatedAtRef.current = 0;
+                      setSessionCounts(null);
+                      setIgnoreDailyLimit(true);
+                      setReviewStepCount(0);
+                      setActiveCard(null);
+                      setMainQueue([]);
+                      setIntradayLearning([]);
+                      setSessionInitialized(false);
+                      setIsAnswerShown(false);
+                    }}
+                  >
+                    Study More (
+                    {(dailyStats?.remainingNewAvailable ?? 0) +
+                      (dailyStats?.remainingReviewAvailable ?? 0)}
+                    )
+                  </Button>
+                )}
+                {isOwner && (
+                  <Button
+                    variant="outline"
+                    colorScheme="purple"
+                    leftIcon={<IconFilter size={18} />}
+                    onClick={() => setCustomStudyModalOpen(true)}
+                  >
+                    Custom Study
+                  </Button>
+                )}
+              </>
             )}
             <Button
               colorScheme="orange"
@@ -1097,6 +1676,26 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             </Button>
           </HStack>
         </Stack>
+
+        {isOwner && customStudyModalOpen && (
+          <AnkiCustomStudyModal
+            isOpen={customStudyModalOpen}
+            onClose={() => setCustomStudyModalOpen(false)}
+            studySetId={studySetId}
+            deckTitle={deckInfo?.title ?? ""}
+            fsrsEnabled={deckOptions.schedulerAlgorithm === "fsrs"}
+            currentNewLimit={dailyStats?.newLimit}
+            currentReviewLimit={dailyStats?.reviewLimit}
+            onCreated={(result) => {
+              setCustomStudyModalOpen(false);
+              if (result.studySetId && result.studySetId !== studySetId) {
+                void router.push(`/${result.studySetId}/anki`);
+              } else {
+                resetAndRefetchQueue();
+              }
+            }}
+          />
+        )}
       </Container>
     );
   }
@@ -1147,10 +1746,19 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               Deck
             </Box>
           </Button>
+          {isFilteredDeck && (
+            <Badge colorScheme="purple" variant="solid" rounded="md" px={2}>
+              Filtered
+            </Badge>
+          )}
           {currentCard?.studySetId &&
             currentCard.studySetId !== studySetId &&
             currentCard.deckName && (
-              <HStack spacing={1.5} minW={0} maxW={{ base: "220px", sm: "360px" }}>
+              <HStack
+                spacing={1.5}
+                minW={0}
+                maxW={{ base: "220px", sm: "360px" }}
+              >
                 {deckInfo?.title && (
                   <>
                     <Text
@@ -1183,8 +1791,12 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             )}
         </HStack>
 
-        {/* Anki Review Counters + Replay/Edit */}
-        <HStack spacing={{ base: 1, sm: 2.5 }} flexWrap="wrap" justify="flex-end">
+        {/* Anki Review Counters + Actions */}
+        <HStack
+          spacing={{ base: 1, sm: 2 }}
+          flexWrap="wrap"
+          justify="flex-end"
+        >
           <Badge
             colorScheme="blue"
             px={{ base: 1.5, sm: 2.5 }}
@@ -1231,7 +1843,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             />
           </Tooltip>
 
-          {isOwner && (
+          {isOwner && !isFilteredDeck && (
             <Tooltip label="Deck Options">
               <IconButton
                 aria-label="Deck Options"
@@ -1291,16 +1903,51 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               size="sm"
               variant="ghost"
               rounded="lg"
-              display={{ base: "inline-flex", sm: "none" }}
             />
             <MenuList fontSize="sm" zIndex={30}>
+              <MenuItem
+                icon={<IconInfoCircle size={15} />}
+                command="I"
+                onClick={() => setCardInfoModalOpen(true)}
+              >
+                Card Info
+              </MenuItem>
+              <MenuItem
+                icon={<IconEyeOff size={15} />}
+                command="-"
+                onClick={() => handleBuryOrSuspend("bury", "card")}
+              >
+                Bury Card
+              </MenuItem>
+              <MenuItem
+                icon={<IconEyeOff size={15} />}
+                command="="
+                onClick={() => handleBuryOrSuspend("bury", "note")}
+              >
+                Bury Note
+              </MenuItem>
+              <MenuItem
+                icon={<IconBan size={15} />}
+                command="@"
+                onClick={() => handleBuryOrSuspend("suspend", "card")}
+              >
+                Suspend Card
+              </MenuItem>
+              <MenuItem
+                icon={<IconBan size={15} />}
+                command="!"
+                onClick={() => handleBuryOrSuspend("suspend", "note")}
+              >
+                Suspend Note
+              </MenuItem>
+              <MenuDivider />
               <MenuItem
                 icon={<IconChartBar size={15} />}
                 onClick={() => setStatsModalOpen(true)}
               >
                 Statistics
               </MenuItem>
-              {isOwner && (
+              {isOwner && !isFilteredDeck && (
                 <MenuItem
                   icon={<IconSettings size={15} />}
                   onClick={() => setOptionsModalOpen(true)}
@@ -1311,6 +1958,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               {isOwner && currentCard && (
                 <MenuItem
                   icon={<IconEdit size={15} />}
+                  command="E"
                   onClick={() => setEditModalOpen(true)}
                 >
                   Edit Card
@@ -1378,6 +2026,10 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             <AnkiRatingBar
               estimates={currentCard.estimates}
               onRate={handleRate}
+              schedulerAlgorithm={
+                (optionsByDeckId[cardStudySetId] ?? deckOptions)
+                  .schedulerAlgorithm
+              }
             />
           )
         )}
@@ -1397,35 +2049,33 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             assetUrl: currentCard.assetUrl,
           }}
           onSaved={(updated) => {
-            setActiveCard((prev) =>
-              prev && prev.termId === updated.id
+            const patchCard = (c: SessionCard) =>
+              c.termId === updated.id
                 ? {
-                    ...prev,
+                    ...c,
                     word: updated.word,
                     definition: updated.definition,
                     wordRichText: updated.wordRichText,
                     assetUrl: updated.assetUrl,
                   }
-                : prev,
-            );
-            setRemainingCards((prev) =>
-              prev.map((c) =>
-                c.termId === updated.id
-                  ? {
-                      ...c,
-                      word: updated.word,
-                      definition: updated.definition,
-                      wordRichText: updated.wordRichText,
-                      assetUrl: updated.assetUrl,
-                    }
-                  : c,
-              ),
-            );
+                : c;
+            setActiveCard((prev) => (prev ? patchCard(prev) : prev));
+            setMainQueue((prev) => prev.map(patchCard));
+            setIntradayLearning((prev) => prev.map(patchCard));
             if (cardStudySetId !== studySetId) {
               void utils.anki.getReviewQueue.invalidate({ studySetId });
             }
             broadcastSync("quiz", studySetId);
           }}
+        />
+      )}
+
+      {cardInfoModalOpen && currentCard && (
+        <AnkiCardInfoModal
+          isOpen={cardInfoModalOpen}
+          onClose={() => setCardInfoModalOpen(false)}
+          studySetId={cardStudySetId}
+          termId={currentCard.termId}
         />
       )}
 
@@ -1435,6 +2085,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           onClose={() => setOptionsModalOpen(false)}
           studySetId={studySetId}
           initialOptions={deckOptions}
+          initialPresetId={deckInfo?.ankiConfigPresetId ?? null}
           dayKey={queueQuery.data?.dailyStats?.dayKey}
           newStudiedToday={queueQuery.data?.dailyStats?.newStudiedToday ?? 0}
           reviewsStudiedToday={
@@ -1445,7 +2096,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             blockedCachedDataRef.current = queueQuery.data ?? undefined;
             setSessionInitialized(false);
             setActiveCard(null);
-            setRemainingCards([]);
+            setMainQueue([]);
+            setIntradayLearning([]);
             setIsAnswerShown(false);
             setSessionCounts(null);
             lastLoadedUpdatedAtRef.current = 0;

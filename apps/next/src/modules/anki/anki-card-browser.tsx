@@ -1,3 +1,4 @@
+import dynamic from "next/dynamic";
 import React, {
   useCallback,
   useEffect,
@@ -27,6 +28,7 @@ import {
   Input,
   InputGroup,
   InputLeftElement,
+  InputRightElement,
   Menu,
   MenuButton,
   MenuItem,
@@ -54,7 +56,10 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconEdit,
+  IconEye,
+  IconEyeOff,
   IconFolderSymlink,
+  IconInfoCircle,
   IconLayoutList,
   IconPlayerPause,
   IconPlayerPlay,
@@ -87,13 +92,20 @@ import {
 } from "./anki-card-browser-pagination";
 import type { EditableAnkiCard } from "./anki-card-editor-modal";
 
+const AnkiCardInfoModal = dynamic(
+  () => import("./anki-card-info-modal").then((m) => m.AnkiCardInfoModal),
+  { ssr: false },
+);
+
 type CardStateFilter =
   | "all"
   | "new"
   | "learning"
   | "young"
   | "mature"
-  | "suspended";
+  | "suspended"
+  | "buried"
+  | "leech";
 
 type SortByOption =
   | "order"
@@ -115,13 +127,19 @@ export interface AnkiBrowserItem {
   assetUrl: string | null;
   frontPreview: string;
   backPreview: string;
-  state: "new" | "learning" | "young" | "mature" | "suspended";
+  state: "new" | "learning" | "young" | "mature" | "suspended" | "buried";
   queue: string;
+  cardType?: string;
   interval: number;
   easeFactor: number;
   reps: number;
   lapses: number;
   due: Date | string | null;
+  ankiTags?: string[];
+  isLeech?: boolean;
+  stability?: number | null;
+  difficulty?: number | null;
+  retrievability?: number | null;
 }
 
 export interface AnkiCardBrowserProps {
@@ -138,7 +156,7 @@ export interface AnkiCardBrowserProps {
 }
 
 const STATE_META: Record<
-  "new" | "learning" | "young" | "mature" | "suspended",
+  "new" | "learning" | "young" | "mature" | "suspended" | "buried",
   { label: string; dotColor: string; colorScheme: string }
 > = {
   new: { label: "New", dotColor: "#3182ce", colorScheme: "blue" },
@@ -150,13 +168,36 @@ const STATE_META: Record<
     dotColor: "#d69e2e",
     colorScheme: "yellow",
   },
+  buried: {
+    label: "Buried",
+    dotColor: "#718096",
+    colorScheme: "gray",
+  },
 };
+
+const STRUCTURED_ANKI_QUERY_REGEX =
+  /(^|\s)(-?(?:deck:|tag:|is:|prop:|rated:|added:)|OR\b|[()"])/i;
+
+function isStructuredAnkiSearch(query: string): boolean {
+  return STRUCTURED_ANKI_QUERY_REGEX.test(query.trim());
+}
+
+function formatFsrsDifficultyPct(difficulty: number): string {
+  const clamped = Math.max(1, Math.min(10, difficulty));
+  return `${Math.round(((clamped - 1) / 9) * 100)}%`;
+}
+
+function formatFsrsStability(stability: number): string {
+  if (stability < 10) return `${stability.toFixed(1)}d`;
+  return `${Math.round(stability)}d`;
+}
 
 function HighlightText({ text, query }: { text: string; query: string }) {
   const markBg = useColorModeValue("orange.100", "orange.700");
+  const effectiveQuery = isStructuredAnkiSearch(query) ? "" : query;
   const segments = useMemo(
-    () => splitHighlightSegments(text, query),
-    [text, query],
+    () => splitHighlightSegments(text, effectiveQuery),
+    [text, effectiveQuery],
   );
   if (segments.length === 0) return null;
   return (
@@ -183,6 +224,7 @@ function HighlightText({ text, query }: { text: string; query: string }) {
 
 function formatDueCell(item: AnkiBrowserItem): string {
   if (item.state === "suspended") return "Suspended";
+  if (item.state === "buried") return "Buried";
   if (item.state === "new" || !item.due) return "New";
   const d = new Date(item.due);
   if (Number.isNaN(d.getTime())) return "—";
@@ -214,13 +256,15 @@ interface BrowserTableRowProps {
   item: AnkiBrowserItem;
   isOwner: boolean;
   isSelected: boolean;
-  isSuspendPending: boolean;
+  isActionPending: boolean;
   debouncedSearch: string;
   rowHoverBg: string;
   secondaryColor: string;
   onToggleSelect: (item: AnkiBrowserItem) => void;
   onOpenDrawer: (item: AnkiBrowserItem) => void;
+  onOpenCardInfo: (item: AnkiBrowserItem) => void;
   onEdit: (item: AnkiBrowserItem) => void;
+  onToggleBury: (item: AnkiBrowserItem) => void;
   onToggleSuspend: (item: AnkiBrowserItem) => void;
   onDelete: (item: AnkiBrowserItem) => void;
 }
@@ -230,17 +274,22 @@ const BrowserTableRow = React.memo<BrowserTableRowProps>(
     item,
     isOwner,
     isSelected,
-    isSuspendPending,
+    isActionPending,
     debouncedSearch,
     rowHoverBg,
     secondaryColor,
     onToggleSelect,
     onOpenDrawer,
+    onOpenCardInfo,
     onEdit,
+    onToggleBury,
     onToggleSuspend,
     onDelete,
   }) => {
     const meta = STATE_META[item.state];
+    const hasFsrs =
+      typeof item.stability === "number" &&
+      typeof item.difficulty === "number";
     return (
       <Tr
         _hover={{ bg: rowHoverBg }}
@@ -294,6 +343,11 @@ const BrowserTableRow = React.memo<BrowserTableRowProps>(
             <Text fontSize="xs" fontWeight={600}>
               {meta.label}
             </Text>
+            {item.isLeech && (
+              <Badge colorScheme="red" variant="solid" fontSize="2xs" rounded="sm">
+                Leech
+              </Badge>
+            )}
           </HStack>
         </Td>
         <Td whiteSpace="nowrap" fontSize="xs" color={secondaryColor}>
@@ -306,62 +360,117 @@ const BrowserTableRow = React.memo<BrowserTableRowProps>(
           color={secondaryColor}
           whiteSpace="nowrap"
         >
-          {item.lapses} · {Math.round(item.easeFactor / 10)}%
+          {hasFsrs ? (
+            <Tooltip
+              label={`Stability: ${item.stability!.toFixed(2)}d • Difficulty: ${formatFsrsDifficultyPct(item.difficulty!)} (${item.difficulty!.toFixed(2)})${item.retrievability != null ? ` • Retrievability: ${(item.retrievability * 100).toFixed(1)}%` : ""} • Lapses: ${item.lapses}`}
+              fontSize="xs"
+            >
+              <Text as="span" color="purple.500" fontWeight={600}>
+                S:{formatFsrsStability(item.stability!)} · D:
+                {formatFsrsDifficultyPct(item.difficulty!)}
+                {item.retrievability != null
+                  ? ` · R:${Math.round(item.retrievability * 100)}%`
+                  : ""}
+              </Text>
+            </Tooltip>
+          ) : (
+            `${item.lapses} · ${Math.round(item.easeFactor / 10)}%`
+          )}
         </Td>
-        {isOwner && (
-          <Td
-            textAlign="right"
-            whiteSpace="nowrap"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <HStack spacing={0.5} justify="flex-end">
-              <Tooltip label="Edit card">
-                <IconButton
-                  aria-label="Edit card"
-                  icon={<IconEdit size={14} />}
-                  size="xs"
-                  variant="ghost"
-                  colorScheme="blue"
-                  onClick={() => onEdit(item)}
-                />
-              </Tooltip>
-              <Tooltip
-                label={item.state === "suspended" ? "Unsuspend" : "Suspend"}
-              >
-                <IconButton
-                  aria-label={
-                    item.state === "suspended"
-                      ? "Unsuspend card"
-                      : "Suspend card"
+        <Td
+          textAlign="right"
+          whiteSpace="nowrap"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <HStack spacing={0.5} justify="flex-end">
+            <Tooltip label="Card Info">
+              <IconButton
+                aria-label="Card info"
+                icon={<IconInfoCircle size={14} />}
+                size="xs"
+                variant="ghost"
+                colorScheme="purple"
+                onClick={() => onOpenCardInfo(item)}
+              />
+            </Tooltip>
+            {isOwner && (
+              <>
+                <Tooltip label="Edit card">
+                  <IconButton
+                    aria-label="Edit card"
+                    icon={<IconEdit size={14} />}
+                    size="xs"
+                    variant="ghost"
+                    colorScheme="blue"
+                    onClick={() => onEdit(item)}
+                  />
+                </Tooltip>
+                <Tooltip
+                  label={
+                    item.state === "buried"
+                      ? "Unbury card"
+                      : item.state === "suspended"
+                        ? "Unsuspend before burying"
+                        : "Bury card"
                   }
-                  icon={
-                    item.state === "suspended" ? (
-                      <IconPlayerPlay size={14} />
-                    ) : (
-                      <IconPlayerPause size={14} />
-                    )
-                  }
-                  size="xs"
-                  variant="ghost"
-                  colorScheme={item.state === "suspended" ? "orange" : "gray"}
-                  isLoading={isSuspendPending}
-                  isDisabled={isSuspendPending}
-                  onClick={() => onToggleSuspend(item)}
-                />
-              </Tooltip>
-              <Tooltip label="Delete card">
-                <IconButton
-                  aria-label="Delete card"
-                  icon={<IconTrash size={14} />}
-                  size="xs"
-                  variant="ghost"
-                  colorScheme="red"
-                  onClick={() => onDelete(item)}
-                />
-              </Tooltip>
-            </HStack>
-          </Td>
-        )}
+                >
+                  <IconButton
+                    aria-label={
+                      item.state === "buried" ? "Unbury card" : "Bury card"
+                    }
+                    icon={
+                      item.state === "buried" ? (
+                        <IconEye size={14} />
+                      ) : (
+                        <IconEyeOff size={14} />
+                      )
+                    }
+                    size="xs"
+                    variant="ghost"
+                    colorScheme={item.state === "buried" ? "teal" : "gray"}
+                    isLoading={isActionPending}
+                    isDisabled={isActionPending || item.state === "suspended"}
+                    onClick={() => onToggleBury(item)}
+                  />
+                </Tooltip>
+                <Tooltip
+                  label={item.state === "suspended" ? "Unsuspend" : "Suspend"}
+                >
+                  <IconButton
+                    aria-label={
+                      item.state === "suspended"
+                        ? "Unsuspend card"
+                        : "Suspend card"
+                    }
+                    icon={
+                      item.state === "suspended" ? (
+                        <IconPlayerPlay size={14} />
+                      ) : (
+                        <IconPlayerPause size={14} />
+                      )
+                    }
+                    size="xs"
+                    variant="ghost"
+                    colorScheme={item.state === "suspended" ? "orange" : "gray"}
+                    isLoading={isActionPending}
+                    isDisabled={isActionPending}
+                    onClick={() => onToggleSuspend(item)}
+                  />
+                </Tooltip>
+                <Tooltip label="Delete card">
+                  <IconButton
+                    aria-label="Delete card"
+                    icon={<IconTrash size={14} />}
+                    size="xs"
+                    variant="ghost"
+                    colorScheme="red"
+                    onClick={() => onDelete(item)}
+                  />
+                </Tooltip>
+              </>
+            )}
+          </HStack>
+        </Td>
       </Tr>
     );
   },
@@ -373,12 +482,14 @@ interface BrowserCardItemProps {
   globalIndex: number;
   isOwner: boolean;
   isSelected: boolean;
-  isSuspendPending: boolean;
+  isActionPending: boolean;
   cardBg: string;
   borderColor: string;
   secondaryColor: string;
   onToggleSelect: (item: AnkiBrowserItem) => void;
+  onOpenCardInfo: (item: AnkiBrowserItem) => void;
   onEdit: (item: AnkiBrowserItem) => void;
+  onToggleBury: (item: AnkiBrowserItem) => void;
   onToggleSuspend: (item: AnkiBrowserItem) => void;
   onDelete: (item: AnkiBrowserItem) => void;
 }
@@ -389,16 +500,21 @@ const BrowserCardItem = React.memo<BrowserCardItemProps>(
     globalIndex,
     isOwner,
     isSelected,
-    isSuspendPending,
+    isActionPending,
     cardBg,
     borderColor,
     secondaryColor,
     onToggleSelect,
+    onOpenCardInfo,
     onEdit,
+    onToggleBury,
     onToggleSuspend,
     onDelete,
   }) => {
     const meta = STATE_META[item.state];
+    const hasFsrs =
+      typeof item.stability === "number" &&
+      typeof item.difficulty === "number";
     const { safeFront, safeBack, frontAudios, backAudios } = useMemo(() => {
       const f = sanitizeAnkiHtml(item.word).html;
       const b = sanitizeAnkiHtml(item.definition).html;
@@ -457,48 +573,104 @@ const BrowserCardItem = React.memo<BrowserCardItemProps>(
               >
                 {meta.label}
               </Badge>
+              {item.isLeech && (
+                <Badge colorScheme="red" variant="solid" fontSize="2xs">
+                  Leech
+                </Badge>
+              )}
               <Text fontSize="xs" color={secondaryColor}>
                 {formatDueCell(item)}
               </Text>
+              {hasFsrs && (
+                <Badge colorScheme="purple" variant="outline" fontSize="2xs">
+                  S:{formatFsrsStability(item.stability!)} · D:
+                  {formatFsrsDifficultyPct(item.difficulty!)}
+                  {item.retrievability != null
+                    ? ` · R:${Math.round(item.retrievability * 100)}%`
+                    : ""}
+                </Badge>
+              )}
             </HStack>
 
-            {isOwner && (
-              <HStack spacing={1}>
+            <HStack spacing={1}>
+              <Tooltip label="Card Info">
                 <IconButton
-                  aria-label="Edit card"
-                  icon={<IconEdit size={15} />}
+                  aria-label="Card info"
+                  icon={<IconInfoCircle size={15} />}
                   size="xs"
                   variant="ghost"
-                  colorScheme="blue"
-                  onClick={() => onEdit(item)}
+                  colorScheme="purple"
+                  onClick={() => onOpenCardInfo(item)}
                 />
-                <IconButton
-                  aria-label={
-                    item.state === "suspended" ? "Unsuspend" : "Suspend"
-                  }
-                  icon={
-                    item.state === "suspended" ? (
-                      <IconPlayerPlay size={15} />
-                    ) : (
-                      <IconPlayerPause size={15} />
-                    )
-                  }
-                  size="xs"
-                  variant="ghost"
-                  isLoading={isSuspendPending}
-                  isDisabled={isSuspendPending}
-                  onClick={() => onToggleSuspend(item)}
-                />
-                <IconButton
-                  aria-label="Delete card"
-                  icon={<IconTrash size={15} />}
-                  size="xs"
-                  variant="ghost"
-                  colorScheme="red"
-                  onClick={() => onDelete(item)}
-                />
-              </HStack>
-            )}
+              </Tooltip>
+              {isOwner && (
+                <>
+                  <Tooltip label="Edit card">
+                    <IconButton
+                      aria-label="Edit card"
+                      icon={<IconEdit size={15} />}
+                      size="xs"
+                      variant="ghost"
+                      colorScheme="blue"
+                      onClick={() => onEdit(item)}
+                    />
+                  </Tooltip>
+                  <Tooltip
+                    label={item.state === "buried" ? "Unbury" : "Bury"}
+                  >
+                    <IconButton
+                      aria-label={
+                        item.state === "buried" ? "Unbury" : "Bury"
+                      }
+                      icon={
+                        item.state === "buried" ? (
+                          <IconEye size={15} />
+                        ) : (
+                          <IconEyeOff size={15} />
+                        )
+                      }
+                      size="xs"
+                      variant="ghost"
+                      colorScheme={item.state === "buried" ? "teal" : "gray"}
+                      isLoading={isActionPending}
+                      isDisabled={isActionPending || item.state === "suspended"}
+                      onClick={() => onToggleBury(item)}
+                    />
+                  </Tooltip>
+                  <Tooltip
+                    label={item.state === "suspended" ? "Unsuspend" : "Suspend"}
+                  >
+                    <IconButton
+                      aria-label={
+                        item.state === "suspended" ? "Unsuspend" : "Suspend"
+                      }
+                      icon={
+                        item.state === "suspended" ? (
+                          <IconPlayerPlay size={15} />
+                        ) : (
+                          <IconPlayerPause size={15} />
+                        )
+                      }
+                      size="xs"
+                      variant="ghost"
+                      isLoading={isActionPending}
+                      isDisabled={isActionPending}
+                      onClick={() => onToggleSuspend(item)}
+                    />
+                  </Tooltip>
+                  <Tooltip label="Delete card">
+                    <IconButton
+                      aria-label="Delete card"
+                      icon={<IconTrash size={15} />}
+                      size="xs"
+                      variant="ghost"
+                      colorScheme="red"
+                      onClick={() => onDelete(item)}
+                    />
+                  </Tooltip>
+                </>
+              )}
+            </HStack>
           </HStack>
 
           <HStack
@@ -614,9 +786,18 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     Map<string, { termId: string; studySetId: string }>
   >(new Map());
   const [drawerCard, setDrawerCard] = useState<AnkiBrowserItem | null>(null);
+  const [cardInfoTarget, setCardInfoTarget] = useState<{
+    studySetId: string;
+    termId: string;
+  } | null>(null);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
   const [singleDeleteCard, setSingleDeleteCard] =
     useState<AnkiBrowserItem | null>(null);
+
+  const timezoneOffsetMinutes = useMemo(
+    () => new Date().getTimezoneOffset(),
+    [],
+  );
 
   const pendingTermIdsRef = useRef<Set<string>>(new Set());
   const [pendingTermIds, setPendingTermIds] = useState<Set<string>>(new Set());
@@ -672,6 +853,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       pageSize: ANKI_BROWSER_PAGE_SIZE,
       offset: baseOffset,
       limit: ANKI_BROWSER_INITIAL_BATCH,
+      timezoneOffsetMinutes,
     }),
     [
       rootStudySetId,
@@ -681,6 +863,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       sortBy,
       currentPage,
       baseOffset,
+      timezoneOffsetMinutes,
     ],
   );
 
@@ -783,6 +966,8 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     young: 0,
     mature: 0,
     suspended: 0,
+    buried: 0,
+    leech: 0,
   };
 
   // Clamp currentPage if deletions shrink totalPages
@@ -927,6 +1112,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       pageSize: ANKI_BROWSER_PAGE_SIZE,
       offset: nextPageOffset,
       limit: ANKI_BROWSER_INITIAL_BATCH,
+      timezoneOffsetMinutes,
     };
     if (!utils.anki.browseCards.getData(nextHeadInput)) {
       void utils.anki.browseCards.prefetch(nextHeadInput);
@@ -943,13 +1129,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
     subdeckId,
     stateFilter,
     sortBy,
+    timezoneOffsetMinutes,
     utils,
   ]);
-
-  const timezoneOffsetMinutes = useMemo(
-    () => new Date().getTimezoneOffset(),
-    [],
-  );
 
   const invalidateAfterMutation = useCallback(
     async (opts?: { refetchBrowse?: boolean }) => {
@@ -1020,6 +1202,9 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               0,
               nextStateCounts[item.state] - 1,
             );
+            if (item.isLeech) {
+              nextStateCounts.leech = Math.max(0, nextStateCounts.leech - 1);
+            }
             return false;
           });
           const nextTotalCount = Math.max(0, prev.totalCount - removedCount);
@@ -1032,12 +1217,32 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
             stateCounts: nextStateCounts,
           };
         });
-      } else if (vars.action === "suspend" || vars.action === "unsuspend") {
-        const suspending = vars.action === "suspend";
+      } else if (
+        vars.action === "suspend" ||
+        vars.action === "unsuspend" ||
+        vars.action === "bury" ||
+        vars.action === "unbury"
+      ) {
+        const resolveNextMeta = (item: {
+          state: AnkiBrowserItem["state"];
+          queue: string;
+          reps: number;
+          interval: number;
+        }) => {
+          if (vars.action === "suspend") {
+            return { state: "suspended" as const, queue: "Suspended" as const };
+          }
+          if (vars.action === "bury") {
+            if (item.state === "suspended") {
+              return { state: item.state, queue: item.queue };
+            }
+            return { state: "buried" as const, queue: "UserBuried" as const };
+          }
+          return inferUnsuspendedState(item);
+        };
+
         if (drawerCard && affectedIds.has(drawerCard.id)) {
-          const nextMeta = suspending
-            ? { state: "suspended" as const, queue: "Suspended" }
-            : inferUnsuspendedState(drawerCard);
+          const nextMeta = resolveNextMeta(drawerCard);
           setDrawerCard({ ...drawerCard, ...nextMeta });
         }
         patchBrowseCaches((prev) => {
@@ -1049,9 +1254,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               mappedItems.push(item);
               continue;
             }
-            const nextMeta = suspending
-              ? { state: "suspended" as const, queue: "Suspended" }
-              : inferUnsuspendedState(item);
+            const nextMeta = resolveNextMeta(item);
             if (item.state !== nextMeta.state) {
               nextStateCounts[item.state] = Math.max(
                 0,
@@ -1059,11 +1262,19 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               );
               nextStateCounts[nextMeta.state] += 1;
             }
-            if (stateFilter !== "all" && nextMeta.state !== stateFilter) {
+            if (
+              stateFilter !== "all" &&
+              stateFilter !== "leech" &&
+              nextMeta.state !== stateFilter
+            ) {
               removedByFilter += 1;
               continue;
             }
-            mappedItems.push({ ...item, ...nextMeta });
+            mappedItems.push({
+              ...item,
+              state: nextMeta.state,
+              queue: nextMeta.queue as typeof item.queue,
+            });
           }
           const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
           return {
@@ -1126,9 +1337,13 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
           ? "Suspended"
           : vars.action === "unsuspend"
             ? "Unsuspended"
-            : vars.action === "delete"
-              ? "Deleted"
-              : "Moved";
+            : vars.action === "bury"
+              ? "Buried"
+              : vars.action === "unbury"
+                ? "Unburied"
+                : vars.action === "delete"
+                  ? "Deleted"
+                  : "Moved";
       toast({
         title: `${actionLabel} ${res.updatedCount} card(s)`,
         status: "success",
@@ -1195,11 +1410,19 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
             );
             nextStateCounts[nextMeta.state] += 1;
           }
-          if (stateFilter !== "all" && nextMeta.state !== stateFilter) {
+          if (
+            stateFilter !== "all" &&
+            stateFilter !== "leech" &&
+            nextMeta.state !== stateFilter
+          ) {
             removedByFilter += 1;
             continue;
           }
-          nextItems.push({ ...item, ...nextMeta });
+          nextItems.push({
+            ...item,
+            state: nextMeta.state,
+            queue: nextMeta.queue as typeof item.queue,
+          });
         }
         const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
         return {
@@ -1232,6 +1455,94 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
       }
       toast({
         title: "Failed to update card",
+        description: err.message,
+        status: "error",
+        duration: 3000,
+      });
+    },
+    onSettled: (_data, err, vars) => {
+      pendingTermIdsRef.current.delete(vars.termId);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      void invalidateAfterMutation({ refetchBrowse: Boolean(err) });
+    },
+  });
+
+  const singleBuryMutation = api.anki.buryCards.useMutation({
+    onMutate: async (vars) => {
+      await Promise.all([
+        utils.anki.browseCards.cancel(headInput),
+        utils.anki.browseCards.cancel(tailInput),
+      ]);
+      const prevHead = utils.anki.browseCards.getData(headInput);
+      const prevTail = utils.anki.browseCards.getData(tailInput);
+      const prevDrawer = drawerCard;
+
+      if (
+        drawerCard &&
+        drawerCard.id === vars.termId &&
+        drawerCard.state !== "suspended"
+      ) {
+        setDrawerCard({ ...drawerCard, state: "buried", queue: "UserBuried" });
+      }
+
+      patchBrowseCaches((prev) => {
+        const nextStateCounts = { ...prev.stateCounts };
+        const nextItems: typeof prev.items = [];
+        let removedByFilter = 0;
+
+        for (const item of prev.items) {
+          if (item.id !== vars.termId || item.state === "suspended") {
+            nextItems.push(item);
+            continue;
+          }
+          if (item.state !== "buried") {
+            nextStateCounts[item.state] = Math.max(
+              0,
+              nextStateCounts[item.state] - 1,
+            );
+            nextStateCounts.buried += 1;
+          }
+          if (
+            stateFilter !== "all" &&
+            stateFilter !== "leech" &&
+            stateFilter !== "buried"
+          ) {
+            removedByFilter += 1;
+            continue;
+          }
+          nextItems.push({ ...item, state: "buried", queue: "UserBuried" });
+        }
+        const nextTotalCount = Math.max(0, prev.totalCount - removedByFilter);
+        return {
+          ...prev,
+          items: nextItems,
+          totalCount: nextTotalCount,
+          totalPages: Math.max(1, Math.ceil(nextTotalCount / prev.pageSize)),
+          stateCounts: nextStateCounts,
+        };
+      });
+
+      return { prevHead, prevTail, prevDrawer };
+    },
+    onSuccess: () => {
+      toast({
+        title: "Card buried until tomorrow",
+        status: "info",
+        duration: 1800,
+      });
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.prevHead !== undefined) {
+        utils.anki.browseCards.setData(headInput, ctx.prevHead);
+      }
+      if (ctx?.prevTail !== undefined) {
+        utils.anki.browseCards.setData(tailInput, ctx.prevTail);
+      }
+      if (ctx?.prevDrawer !== undefined) {
+        setDrawerCard(ctx.prevDrawer);
+      }
+      toast({
+        title: "Failed to bury card",
         description: err.message,
         status: "error",
         duration: 3000,
@@ -1393,10 +1704,49 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         studySetId: item.studySetId,
         termId: item.id,
         suspended: item.state !== "suspended",
+        timezoneOffsetMinutes,
       });
     },
-    [singleSuspendMutation],
+    [singleSuspendMutation, timezoneOffsetMinutes],
   );
+
+  const handleToggleBury = useCallback(
+    (item: AnkiBrowserItem) => {
+      if (
+        item.state === "suspended" ||
+        pendingTermIdsRef.current.has(item.id)
+      ) {
+        return;
+      }
+      if (item.state === "buried") {
+        if (bulkInFlightRef.current || bulkMutation.isLoading) return;
+        bulkInFlightRef.current = true;
+        bulkMutation.mutate({
+          rootStudySetId,
+          cards: [{ termId: item.id, studySetId: item.studySetId }],
+          action: "unbury",
+          timezoneOffsetMinutes,
+        });
+        return;
+      }
+      pendingTermIdsRef.current.add(item.id);
+      setPendingTermIds(new Set(pendingTermIdsRef.current));
+      singleBuryMutation.mutate({
+        studySetId: item.studySetId,
+        termId: item.id,
+        scope: "card",
+        timezoneOffsetMinutes,
+      });
+    },
+    [bulkMutation, rootStudySetId, singleBuryMutation, timezoneOffsetMinutes],
+  );
+
+  const handleOpenCardInfo = useCallback((item: AnkiBrowserItem) => {
+    setCardInfoTarget({
+      studySetId: item.studySetId,
+      termId: item.id,
+    });
+  }, []);
 
   const handleOpenDeleteConfirm = useCallback((item: AnkiBrowserItem) => {
     if (pendingTermIdsRef.current.has(item.id)) return;
@@ -1410,7 +1760,7 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
 
   const runBulkAction = useCallback(
     (
-      action: "suspend" | "unsuspend" | "delete" | "move",
+      action: "suspend" | "unsuspend" | "bury" | "unbury" | "delete" | "move",
       targetStudySetId?: string,
     ) => {
       if (
@@ -1425,10 +1775,11 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         rootStudySetId,
         cards: selectedArray,
         action,
+        timezoneOffsetMinutes,
         ...(targetStudySetId ? { targetStudySetId } : {}),
       });
     },
-    [bulkMutation, rootStudySetId, selectedArray],
+    [bulkMutation, rootStudySetId, selectedArray, timezoneOffsetMinutes],
   );
 
   const drawerContent = useMemo(() => {
@@ -1529,17 +1880,35 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
         <>
           {/* Filter Toolbar */}
           <HStack spacing={2.5} wrap="wrap">
-            <InputGroup maxW={{ base: "full", md: "320px" }} size="sm" flex="1">
+            <InputGroup maxW={{ base: "full", md: "380px" }} size="sm" flex="1">
               <InputLeftElement pointerEvents="none">
                 <Icon as={IconSearch} color="gray.400" />
               </InputLeftElement>
               <Input
-                placeholder="Search cards (accent-insensitive)..."
+                placeholder="Search or Anki syntax (tag:leech, is:buried, prop:ivl>=10)..."
                 rounded="lg"
                 fontSize="sm"
+                pr="2rem"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
               />
+              <InputRightElement>
+                <Tooltip
+                  label='Supports Anki search syntax: tag:leech, is:new, is:due, is:review, is:buried, is:suspended, prop:ivl>=10, prop:lapses>=3, rated:7:1, added:7, deck:"Name", -negate, OR'
+                  fontSize="xs"
+                  placement="top"
+                >
+                  <Box
+                    as="span"
+                    display="inline-flex"
+                    color="gray.400"
+                    cursor="help"
+                    aria-label="Anki search syntax help"
+                  >
+                    <IconInfoCircle size={15} />
+                  </Box>
+                </Tooltip>
+              </InputRightElement>
             </InputGroup>
 
             {subdeckOptions.length > 1 && (
@@ -1603,6 +1972,16 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                   id: "suspended",
                   label: "Suspended",
                   dotColor: STATE_META.suspended.dotColor,
+                },
+                {
+                  id: "buried",
+                  label: "Buried",
+                  dotColor: STATE_META.buried.dotColor,
+                },
+                {
+                  id: "leech",
+                  label: "Leech",
+                  dotColor: "#e53e3e",
                 },
               ] as const
             ).map((pill) => {
@@ -1671,6 +2050,24 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                   onClick={() => runBulkAction("unsuspend")}
                 >
                   Unsuspend
+                </Button>
+                <Button
+                  size="xs"
+                  leftIcon={<IconEyeOff size={13} />}
+                  isLoading={bulkMutation.isLoading}
+                  isDisabled={bulkMutation.isLoading}
+                  onClick={() => runBulkAction("bury")}
+                >
+                  Bury
+                </Button>
+                <Button
+                  size="xs"
+                  leftIcon={<IconEye size={13} />}
+                  isLoading={bulkMutation.isLoading}
+                  isDisabled={bulkMutation.isLoading}
+                  onClick={() => runBulkAction("unbury")}
+                >
+                  Unbury
                 </Button>
                 {subdeckOptions.length > 1 && (
                   <Menu isLazy>
@@ -1825,13 +2222,11 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                     <Th>State</Th>
                     <Th>Due</Th>
                     <Th isNumeric display={{ base: "none", md: "table-cell" }}>
-                      Lapses / Ease
+                      Memory / Ease
                     </Th>
-                    {isOwner && (
-                      <Th w="92px" textAlign="right">
-                        Actions
-                      </Th>
-                    )}
+                    <Th w={isOwner ? "132px" : "44px"} textAlign="right">
+                      Actions
+                    </Th>
                   </Tr>
                 </Thead>
                 <Tbody>
@@ -1841,13 +2236,15 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                       item={item}
                       isOwner={isOwner}
                       isSelected={selectedMap.has(item.id)}
-                      isSuspendPending={pendingTermIds.has(item.id)}
+                      isActionPending={pendingTermIds.has(item.id)}
                       debouncedSearch={debouncedSearch}
                       rowHoverBg={rowHoverBg}
                       secondaryColor={secondaryColor}
                       onToggleSelect={toggleRowSelect}
                       onOpenDrawer={setDrawerCard}
+                      onOpenCardInfo={handleOpenCardInfo}
                       onEdit={openEditorForItem}
+                      onToggleBury={handleToggleBury}
                       onToggleSuspend={handleToggleSuspend}
                       onDelete={handleOpenDeleteConfirm}
                     />
@@ -1875,12 +2272,14 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                   )}
                   isOwner={isOwner}
                   isSelected={selectedMap.has(item.id)}
-                  isSuspendPending={pendingTermIds.has(item.id)}
+                  isActionPending={pendingTermIds.has(item.id)}
                   cardBg={cardBg}
                   borderColor={borderColor}
                   secondaryColor={secondaryColor}
                   onToggleSelect={toggleRowSelect}
+                  onOpenCardInfo={handleOpenCardInfo}
                   onEdit={openEditorForItem}
+                  onToggleBury={handleToggleBury}
                   onToggleSuspend={handleToggleSuspend}
                   onDelete={handleOpenDeleteConfirm}
                 />
@@ -1986,6 +2385,11 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                   >
                     {STATE_META[drawerCard.state].label}
                   </Badge>
+                  {drawerCard.isLeech && (
+                    <Badge colorScheme="red" variant="solid">
+                      Leech
+                    </Badge>
+                  )}
                 </>
               )}
             </HStack>
@@ -2090,7 +2494,73 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
                       {formatDueCell(drawerCard)}
                     </Text>
                   </Box>
+                  {typeof drawerCard.stability === "number" && (
+                    <Box
+                      p={2.5}
+                      rounded="lg"
+                      borderWidth="1px"
+                      borderColor={borderColor}
+                    >
+                      <Text fontSize="2xs" color={secondaryColor}>
+                        FSRS Stability
+                      </Text>
+                      <Text fontSize="sm" fontWeight={700} color="purple.500">
+                        {drawerCard.stability.toFixed(2)}d
+                      </Text>
+                    </Box>
+                  )}
+                  {typeof drawerCard.difficulty === "number" && (
+                    <Box
+                      p={2.5}
+                      rounded="lg"
+                      borderWidth="1px"
+                      borderColor={borderColor}
+                    >
+                      <Text fontSize="2xs" color={secondaryColor}>
+                        FSRS Difficulty
+                      </Text>
+                      <Text fontSize="sm" fontWeight={700} color="purple.500">
+                        {formatFsrsDifficultyPct(drawerCard.difficulty)} (
+                        {drawerCard.difficulty.toFixed(2)})
+                      </Text>
+                    </Box>
+                  )}
+                  {typeof drawerCard.retrievability === "number" && (
+                    <Box
+                      p={2.5}
+                      rounded="lg"
+                      borderWidth="1px"
+                      borderColor={borderColor}
+                    >
+                      <Text fontSize="2xs" color={secondaryColor}>
+                        FSRS Retrievability
+                      </Text>
+                      <Text fontSize="sm" fontWeight={700} color="purple.500">
+                        {(drawerCard.retrievability * 100).toFixed(1)}%
+                      </Text>
+                    </Box>
+                  )}
                 </SimpleGrid>
+
+                {drawerCard.ankiTags && drawerCard.ankiTags.length > 0 && (
+                  <Wrap spacing={1.5}>
+                    {drawerCard.ankiTags.map((tag) => (
+                      <WrapItem key={tag}>
+                        <Badge
+                          colorScheme={
+                            tag.toLowerCase() === "leech" ? "red" : "gray"
+                          }
+                          variant={
+                            tag.toLowerCase() === "leech" ? "solid" : "subtle"
+                          }
+                          fontSize="2xs"
+                        >
+                          {tag}
+                        </Badge>
+                      </WrapItem>
+                    ))}
+                  </Wrap>
+                )}
 
                 <Divider />
 
@@ -2165,49 +2635,96 @@ export const AnkiCardBrowser: React.FC<AnkiCardBrowserProps> = ({
               </Stack>
             )}
           </DrawerBody>
-          {isOwner && drawerCard && (
-            <DrawerFooter borderTopWidth="1px" borderColor={borderColor} gap={2}>
-              <Button
-                size="sm"
-                leftIcon={<IconEdit size={15} />}
-                colorScheme="blue"
-                onClick={() => {
-                  const target = drawerCard;
-                  setDrawerCard(null);
-                  openEditorForItem(target);
-                }}
-              >
-                Edit
-              </Button>
+          {drawerCard && (
+            <DrawerFooter
+              borderTopWidth="1px"
+              borderColor={borderColor}
+              gap={2}
+              flexWrap="wrap"
+            >
               <Button
                 size="sm"
                 variant="outline"
-                leftIcon={
-                  drawerCard.state === "suspended" ? (
-                    <IconPlayerPlay size={15} />
-                  ) : (
-                    <IconPlayerPause size={15} />
-                  )
-                }
-                isLoading={pendingTermIds.has(drawerCard.id)}
-                isDisabled={pendingTermIds.has(drawerCard.id)}
-                onClick={() => handleToggleSuspend(drawerCard)}
+                colorScheme="purple"
+                leftIcon={<IconInfoCircle size={15} />}
+                onClick={() => handleOpenCardInfo(drawerCard)}
               >
-                {drawerCard.state === "suspended" ? "Unsuspend" : "Suspend"}
+                Card Info
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                colorScheme="red"
-                leftIcon={<IconTrash size={15} />}
-                onClick={() => handleOpenDeleteConfirm(drawerCard)}
-              >
-                Delete
-              </Button>
+              {isOwner && (
+                <>
+                  <Button
+                    size="sm"
+                    leftIcon={<IconEdit size={15} />}
+                    colorScheme="blue"
+                    onClick={() => {
+                      const target = drawerCard;
+                      setDrawerCard(null);
+                      openEditorForItem(target);
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={
+                      drawerCard.state === "buried" ? (
+                        <IconEye size={15} />
+                      ) : (
+                        <IconEyeOff size={15} />
+                      )
+                    }
+                    isLoading={pendingTermIds.has(drawerCard.id)}
+                    isDisabled={
+                      pendingTermIds.has(drawerCard.id) ||
+                      drawerCard.state === "suspended"
+                    }
+                    onClick={() => handleToggleBury(drawerCard)}
+                  >
+                    {drawerCard.state === "buried" ? "Unbury" : "Bury"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    leftIcon={
+                      drawerCard.state === "suspended" ? (
+                        <IconPlayerPlay size={15} />
+                      ) : (
+                        <IconPlayerPause size={15} />
+                      )
+                    }
+                    isLoading={pendingTermIds.has(drawerCard.id)}
+                    isDisabled={pendingTermIds.has(drawerCard.id)}
+                    onClick={() => handleToggleSuspend(drawerCard)}
+                  >
+                    {drawerCard.state === "suspended" ? "Unsuspend" : "Suspend"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    colorScheme="red"
+                    leftIcon={<IconTrash size={15} />}
+                    onClick={() => handleOpenDeleteConfirm(drawerCard)}
+                  >
+                    Delete
+                  </Button>
+                </>
+              )}
             </DrawerFooter>
           )}
           </DrawerContent>
         </Drawer>
+      )}
+
+      {/* Card Info Modal */}
+      {cardInfoTarget && (
+        <AnkiCardInfoModal
+          isOpen={Boolean(cardInfoTarget)}
+          onClose={() => setCardInfoTarget(null)}
+          studySetId={cardInfoTarget.studySetId}
+          termId={cardInfoTarget.termId}
+        />
       )}
 
       {/* Bulk Delete Confirm Modal */}

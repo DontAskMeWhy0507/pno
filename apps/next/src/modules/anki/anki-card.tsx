@@ -11,6 +11,7 @@ import {
   Text,
   Wrap,
   WrapItem,
+  useColorMode,
   useColorModeValue,
 } from "@chakra-ui/react";
 import { IconPlayerPlay } from "@tabler/icons-react";
@@ -90,10 +91,12 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
     onFlip,
     answerRef,
   }) => {
+  const { colorMode } = useColorMode();
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
   const clozeBg = useColorModeValue("orange.100", "orange.900");
   const clozeColor = useColorModeValue("orange.800", "orange.200");
+  const hintLinkColor = useColorModeValue("orange.600", "orange.300");
 
   const safeFrontHtml = useMemo(
     () => sanitizeAnkiHtml(frontHtml).html,
@@ -343,6 +346,67 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
     [newBackAudioSources, startSideQueue],
   );
 
+  // Interactive click-to-reveal for Anki {{hint:Field}} elements & <details>
+  const handleHintInteraction = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    // Allow native <details>/<summary> hints without flipping the card
+    if (target.closest("details, summary")) {
+      e.stopPropagation();
+      return;
+    }
+
+    const hintTrigger = target.closest(
+      "a.hint, button.hint, [data-anki-hint-toggle]",
+    ) as HTMLElement | null;
+    if (!hintTrigger) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const root = cardBodyRef.current;
+    let revealed = false;
+
+    // 1. Explicit target via data-hint-target or href="#id"
+    const targetId =
+      hintTrigger.getAttribute("data-hint-target") ??
+      (hintTrigger.getAttribute("href")?.startsWith("#")
+        ? hintTrigger.getAttribute("href")!.slice(1)
+        : null);
+    if (targetId && root) {
+      const linked = root.querySelector<HTMLElement>(`#${CSS.escape(targetId)}`);
+      if (linked) {
+        linked.style.display = "block";
+        linked.removeAttribute("hidden");
+        revealed = true;
+      }
+    }
+
+    // 2. Adjacent sibling hint container (standard Anki {{hint:Field}} DOM)
+    if (!revealed) {
+      let sibling = hintTrigger.nextElementSibling as HTMLElement | null;
+      while (sibling) {
+        if (
+          sibling.classList.contains("hint") ||
+          sibling.classList.contains("anki-hint-content") ||
+          sibling.style.display === "none" ||
+          sibling.hasAttribute("hidden")
+        ) {
+          sibling.style.display = "block";
+          sibling.removeAttribute("hidden");
+          revealed = true;
+          break;
+        }
+        sibling = sibling.nextElementSibling as HTMLElement | null;
+      }
+    }
+
+    if (revealed) {
+      hintTrigger.style.display = "none";
+    }
+  }, []);
+
   const showSeparateAsset =
     !!assetUrl &&
     !safeFrontHtml.includes(assetUrl) &&
@@ -384,12 +448,30 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
           my: 2,
           rounded: "lg",
         },
+        "a.hint, button.hint, [data-anki-hint-toggle]": {
+          color: hintLinkColor,
+          textDecoration: "underline",
+          cursor: "pointer",
+          display: "inline-block",
+          mt: 2,
+          fontSize: "0.9em",
+          fontWeight: 500,
+        },
+        "div.hint, span.hint, .anki-hint-content": {
+          mt: 2,
+          fontSize: "0.92em",
+        },
       }}
     >
       {scopedCss && <style dangerouslySetInnerHTML={{ __html: scopedCss }} />}
       <CardBody
         ref={cardBodyRef}
-        className="anki-card-surface"
+        className={
+          colorMode === "dark"
+            ? "anki-card-surface nightMode night_mode"
+            : "anki-card-surface"
+        }
+        onClick={handleHintInteraction}
         display="flex"
         flexDirection="column"
         alignItems="center"

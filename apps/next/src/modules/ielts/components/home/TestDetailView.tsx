@@ -44,6 +44,7 @@ import {
   IconRotateClockwise,
   IconTrash,
 } from '@tabler/icons-react';
+import { FavoriteToggleButton } from '../../../../components/favorite-toggle-button';
 import type { Exam, QuestionType } from '../../types/exam';
 import type { WritingExam } from '../../types/writing';
 import type { SpeakingExam } from '../../types/speaking';
@@ -304,6 +305,8 @@ export const TestDetailView: FC<TestDetailViewProps> = ({
     onViewAttemptDetail(attempt, target);
   };
 
+  const skillSlug = skillLabel.toLowerCase();
+
   return (
     <Stack spacing={5}>
       {/* Top Back Row */}
@@ -317,6 +320,16 @@ export const TestDetailView: FC<TestDetailViewProps> = ({
         >
           Back
         </Button>
+        <FavoriteToggleButton
+          size="sm"
+          item={{
+            id: `ielts:${skillSlug}:${target.exam.id}`,
+            kind: 'ielts',
+            title: target.exam.title,
+            subtitle: `IELTS ${skillLabel} • ${collectionName}`,
+            href: `/ielts/test/${skillSlug}/${encodeURIComponent(target.exam.id)}`,
+          }}
+        />
       </Flex>
 
       {/* Main Study4-inspired Detail Card */}

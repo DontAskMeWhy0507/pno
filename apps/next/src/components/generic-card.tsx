@@ -28,7 +28,9 @@ import {
   IconTrash,
 } from "@tabler/icons-react";
 
+import type { FavoriteItem } from "../lib/favorites";
 import { plural } from "../utils/string";
+import { FavoriteToggleButton } from "./favorite-toggle-button";
 import { MenuOption } from "./menu-option";
 
 export interface GenericCardProps {
@@ -36,6 +38,7 @@ export interface GenericCardProps {
   numItems: number;
   itemsLabel: string;
   label?: React.ReactNode;
+  extraContent?: React.ReactNode;
   bottom?: React.ReactNode;
   url: string;
   user: {
@@ -49,6 +52,7 @@ export interface GenericCardProps {
   removable?: boolean;
   onRemove?: () => void;
   onPrefetch?: () => void;
+  favoriteItem?: Omit<FavoriteItem, "addedAt">;
 }
 
 export const GenericCard = ({
@@ -56,6 +60,7 @@ export const GenericCard = ({
   numItems,
   itemsLabel,
   label,
+  extraContent,
   bottom,
   url,
   user,
@@ -66,6 +71,7 @@ export const GenericCard = ({
   removable = false,
   onRemove,
   onPrefetch,
+  favoriteItem,
 }: GenericCardProps) => {
   const termsTextColor = useColorModeValue("gray.600", "gray.400");
   const linkBg = useColorModeValue("white", "gray.800");
@@ -99,32 +105,35 @@ export const GenericCard = ({
         },
       }}
     >
-      <Flex justifyContent="space-between" flexDir="column" h="full" gap={4}>
+      <Flex justifyContent="space-between" flexDir="column" h="full" gap={3}>
         <Stack
           spacing={2}
           direction={reverseTitle ? "column-reverse" : "column"}
         >
-          <Heading
-            size="md"
-            style={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              display: "-webkit-box",
-              WebkitLineClamp: 2,
-              lineClamp: 2,
-              WebkitBoxOrient: "vertical",
-            }}
-          >
-            <LinkOverlay
-              as={Link}
-              href={url}
-              _focus={{
-                outline: "none",
+          <Flex justify="space-between" align="flex-start" gap={2}>
+            <Heading
+              size="md"
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                display: "-webkit-box",
+                WebkitLineClamp: 2,
+                lineClamp: 2,
+                WebkitBoxOrient: "vertical",
               }}
             >
-              {title}
-            </LinkOverlay>
-          </Heading>
+              <LinkOverlay
+                as={Link}
+                href={url}
+                _focus={{
+                  outline: "none",
+                }}
+              >
+                {title}
+              </LinkOverlay>
+            </Heading>
+            {favoriteItem && <FavoriteToggleButton item={favoriteItem} />}
+          </Flex>
           {!label ? (
             <HStack spacing="2" color={termsTextColor}>
               {leftIcon}
@@ -132,10 +141,11 @@ export const GenericCard = ({
               {rightIcon}
             </HStack>
           ) : (
-            <HStack spacing="2" color={termsTextColor}>
+            <HStack spacing="2" color={termsTextColor} flexWrap="wrap">
               {label}
             </HStack>
           )}
+          {extraContent}
         </Stack>
         <Flex justifyContent="space-between">
           <HStack spacing={2}>

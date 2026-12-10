@@ -28,9 +28,42 @@ export const ZSetCardSuspendedSchema = z.object({
   studySetId: z.string().min(1),
   termId: z.string().min(1),
   suspended: z.boolean(),
+  scope: z.enum(["card", "note"]).optional().default("card"),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+});
+
+export const ZSuspendAnkiCardsSchema = z.object({
+  studySetId: z.string().min(1),
+  termId: z.string().min(1),
+  suspended: z.boolean().optional().default(true),
+  scope: z.enum(["card", "note"]).optional().default("card"),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+});
+
+export const ZBuryAnkiCardsSchema = z.object({
+  studySetId: z.string().min(1),
+  termId: z.string().min(1),
+  scope: z.enum(["card", "note"]).optional().default("card"),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+});
+
+export const ZUnburyAnkiDeckSchema = z.object({
+  studySetId: z.string().min(1),
+  mode: z.enum(["all", "user", "sched"]).optional().default("all"),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+});
+
+export const ZGetAnkiCardInfoSchema = z.object({
+  studySetId: z.string().min(1),
+  termId: z.string().min(1),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
 });
 
 export type TAddAnkiCardSchema = z.infer<typeof ZAddAnkiCardSchema>;
 export type TUpdateAnkiCardSchema = z.infer<typeof ZUpdateAnkiCardSchema>;
 export type TDeleteAnkiCardSchema = z.infer<typeof ZDeleteAnkiCardSchema>;
 export type TSetCardSuspendedSchema = z.infer<typeof ZSetCardSuspendedSchema>;
+export type TSuspendAnkiCardsSchema = z.infer<typeof ZSuspendAnkiCardsSchema>;
+export type TBuryAnkiCardsSchema = z.infer<typeof ZBuryAnkiCardsSchema>;
+export type TUnburyAnkiDeckSchema = z.infer<typeof ZUnburyAnkiDeckSchema>;
+export type TGetAnkiCardInfoSchema = z.infer<typeof ZGetAnkiCardInfoSchema>;

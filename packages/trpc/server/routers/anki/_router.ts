@@ -1,8 +1,12 @@
 import { createTRPCRouter, protectedProcedure } from "../../trpc";
 import {
   addCardHandler,
+  buryCardsHandler,
   deleteCardHandler,
+  getCardInfoHandler,
   setCardSuspendedHandler,
+  suspendCardsHandler,
+  unburyDeckHandler,
   updateCardHandler,
 } from "./card-mutations.handler";
 import { browseCardsHandler } from "./browse-cards.handler";
@@ -11,8 +15,12 @@ import { bulkCardActionHandler } from "./bulk-card-action.handler";
 import { ZBulkAnkiCardActionSchema } from "./bulk-card-action.schema";
 import {
   ZAddAnkiCardSchema,
+  ZBuryAnkiCardsSchema,
   ZDeleteAnkiCardSchema,
+  ZGetAnkiCardInfoSchema,
   ZSetCardSuspendedSchema,
+  ZSuspendAnkiCardsSchema,
+  ZUnburyAnkiDeckSchema,
   ZUpdateAnkiCardSchema,
 } from "./card-mutations.schema";
 import {
@@ -29,6 +37,38 @@ import {
   ZUpdateAnkiDeckSchema,
   ZUpdateAnkiTemplateSchema,
 } from "./deck-mutations.schema";
+import {
+  applyPresetToSubdecksHandler,
+  deletePresetHandler,
+  listPresetsHandler,
+  upsertPresetHandler,
+} from "./deck-presets.handler";
+import {
+  ZApplyAnkiPresetToSubdecksSchema,
+  ZDeleteAnkiPresetSchema,
+  ZListAnkiPresetsSchema,
+  ZUpsertAnkiPresetSchema,
+} from "./deck-presets.schema";
+import {
+  createFilteredDeckHandler,
+  emptyFilteredDeckHandler,
+  rebuildFilteredDeckHandler,
+} from "./filtered-deck.handler";
+import {
+  ZCreateFilteredDeckSchema,
+  ZEmptyFilteredDeckSchema,
+  ZRebuildFilteredDeckSchema,
+} from "./filtered-deck.schema";
+import {
+  evaluateFsrsHandler,
+  optimizeFsrsHandler,
+  rescheduleFsrsHandler,
+} from "./fsrs-actions.handler";
+import {
+  ZEvaluateFsrsSchema,
+  ZOptimizeFsrsSchema,
+  ZRescheduleFsrsSchema,
+} from "./fsrs-actions.schema";
 import { getDeckTreeHandler } from "./get-deck-tree.handler";
 import { ZGetDeckTreeSchema } from "./get-deck-tree.schema";
 import { getReviewQueueHandler } from "./get-review-queue.handler";
@@ -145,6 +185,90 @@ export const ankiRouter = createTRPCRouter({
     .input(ZSetCardSuspendedSchema)
     .mutation(async ({ ctx, input }) => {
       return setCardSuspendedHandler({ ctx, input });
+    }),
+
+  suspendCards: protectedProcedure
+    .input(ZSuspendAnkiCardsSchema)
+    .mutation(async ({ ctx, input }) => {
+      return suspendCardsHandler({ ctx, input });
+    }),
+
+  buryCards: protectedProcedure
+    .input(ZBuryAnkiCardsSchema)
+    .mutation(async ({ ctx, input }) => {
+      return buryCardsHandler({ ctx, input });
+    }),
+
+  unburyDeck: protectedProcedure
+    .input(ZUnburyAnkiDeckSchema)
+    .mutation(async ({ ctx, input }) => {
+      return unburyDeckHandler({ ctx, input });
+    }),
+
+  getCardInfo: protectedProcedure
+    .input(ZGetAnkiCardInfoSchema)
+    .query(async ({ ctx, input }) => {
+      return getCardInfoHandler({ ctx, input });
+    }),
+
+  createFilteredDeck: protectedProcedure
+    .input(ZCreateFilteredDeckSchema)
+    .mutation(async ({ ctx, input }) => {
+      return createFilteredDeckHandler({ ctx, input });
+    }),
+
+  rebuildFilteredDeck: protectedProcedure
+    .input(ZRebuildFilteredDeckSchema)
+    .mutation(async ({ ctx, input }) => {
+      return rebuildFilteredDeckHandler({ ctx, input });
+    }),
+
+  emptyFilteredDeck: protectedProcedure
+    .input(ZEmptyFilteredDeckSchema)
+    .mutation(async ({ ctx, input }) => {
+      return emptyFilteredDeckHandler({ ctx, input });
+    }),
+
+  listPresets: protectedProcedure
+    .input(ZListAnkiPresetsSchema)
+    .query(async ({ ctx, input }) => {
+      return listPresetsHandler({ ctx, input });
+    }),
+
+  upsertPreset: protectedProcedure
+    .input(ZUpsertAnkiPresetSchema)
+    .mutation(async ({ ctx, input }) => {
+      return upsertPresetHandler({ ctx, input });
+    }),
+
+  deletePreset: protectedProcedure
+    .input(ZDeleteAnkiPresetSchema)
+    .mutation(async ({ ctx, input }) => {
+      return deletePresetHandler({ ctx, input });
+    }),
+
+  applyPresetToSubdecks: protectedProcedure
+    .input(ZApplyAnkiPresetToSubdecksSchema)
+    .mutation(async ({ ctx, input }) => {
+      return applyPresetToSubdecksHandler({ ctx, input });
+    }),
+
+  rescheduleFsrs: protectedProcedure
+    .input(ZRescheduleFsrsSchema)
+    .mutation(async ({ ctx, input }) => {
+      return rescheduleFsrsHandler({ ctx, input });
+    }),
+
+  optimizeFsrs: protectedProcedure
+    .input(ZOptimizeFsrsSchema)
+    .mutation(async ({ ctx, input }) => {
+      return optimizeFsrsHandler({ ctx, input });
+    }),
+
+  evaluateFsrs: protectedProcedure
+    .input(ZEvaluateFsrsSchema)
+    .query(async ({ ctx, input }) => {
+      return evaluateFsrsHandler({ ctx, input });
     }),
 
   addCard: protectedProcedure

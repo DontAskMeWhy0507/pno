@@ -208,6 +208,9 @@ export const ImportTermsModal: React.FC<ImportTermsModalProps> = ({
                     id: "",
                     studySetId: "",
                     rank: i,
+                    ankiNoteId: null,
+                    ankiCardOrd: null,
+                    ankiTags: null,
                   }}
                   variantBg
                 />

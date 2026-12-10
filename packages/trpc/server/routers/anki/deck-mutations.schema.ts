@@ -1,35 +1,97 @@
 import { z } from "zod";
 
 export const ZAnkiDeckOptionsSchema = z.object({
+  // Daily Limits
   newCardsPerDay: z.number().int().min(0).max(9999),
   maxReviewsPerDay: z.number().int().min(0).max(9999),
-  learningStepsMinutes: z.array(z.number().min(1).max(525600)).min(1).max(12),
+  newCardsIgnoreReviewLimit: z.boolean(),
+  applyAllParentLimits: z.boolean(),
+  // New Cards
+  learningStepsMinutes: z
+    .array(z.number().min(1 / 60 - 1e-6).max(525600))
+    .max(12),
   graduatingIntervalDays: z.number().int().min(1).max(36500),
   easyIntervalDays: z.number().int().min(1).max(36500),
-  newCardGatherOrder: z.enum(["sequential", "random"]),
-  relearningStepsMinutes: z.array(z.number().min(1).max(525600)).min(1).max(12),
+  newCardGatherOrder: z.enum([
+    "deck",
+    "deck_random_notes",
+    "lowest_position",
+    "highest_position",
+    "random_notes",
+    "random_cards",
+    "sequential",
+    "random",
+  ]),
+  newCardSortOrder: z.enum([
+    "gather",
+    "card_type",
+    "card_type_random",
+    "random_note_card_type",
+    "random",
+  ]),
+  newCardInsertionOrder: z.enum(["sequential", "random"]),
+  // Lapses
+  relearningStepsMinutes: z
+    .array(z.number().min(1 / 60 - 1e-6).max(525600))
+    .max(12),
   minimumLapseIntervalDays: z.number().int().min(1).max(36500),
   leechThreshold: z.number().int().min(0).max(999),
   leechAction: z.enum(["suspend", "tag_only"]),
+  // Display Order
   newMix: z.enum(["mix", "after_reviews", "before_reviews"]),
   interdayLearnMix: z.enum(["mix", "after_reviews", "before_reviews"]),
   reviewSortOrder: z.enum([
     "due_asc",
+    "day_then_deck",
+    "deck_then_day",
     "interval_asc",
     "interval_desc",
+    "ease_asc",
+    "ease_desc",
+    "retrievability_asc",
+    "retrievability_desc",
+    "relative_overdueness",
     "random",
+    "added",
+    "reverse_added",
   ]),
+  // Burying
+  buryNew: z.boolean(),
+  buryReviews: z.boolean(),
+  buryInterdayLearning: z.boolean(),
+  // Timer & Audio
   showTimer: z.boolean(),
   capAnswerTimeSecs: z.number().int().min(5).max(3600),
   disableAutoplay: z.boolean(),
+  // Advanced SM-2 & Scheduling
   maxIntervalDays: z.number().int().min(1).max(36500),
   startingEaseFactor: z.number().int().min(1300).max(5000),
   easyIntervalBonus: z.number().min(1).max(5),
-  intervalModifier: z.number().min(0.5).max(2.5),
-  hardIntervalMultiplier: z.number().min(1).max(2.5),
+  intervalModifier: z.number().min(0.05).max(10),
+  hardIntervalMultiplier: z.number().min(0.05).max(2.5),
   lapseNewIntervalMultiplier: z.number().min(0).max(1),
   rolloverHour: z.number().int().min(0).max(23),
   learnAheadMinutes: z.number().int().min(0).max(180),
+  // FSRS & Load Balancer
+  schedulerAlgorithm: z.enum(["sm2", "fsrs"]),
+  fsrsWeights: z
+    .array(z.number().finite())
+    .refine(
+      (arr) =>
+        arr.length === 0 ||
+        arr.length === 17 ||
+        arr.length === 19 ||
+        arr.length === 21,
+      {
+        message: "FSRS weights must contain 0, 17, 19, or 21 numbers.",
+      },
+    ),
+  fsrsDesiredRetention: z.number().min(0.7).max(0.99),
+  fsrsHistoricalRetention: z.number().min(0.7).max(0.99),
+  fsrsEnableShortTermWithSteps: z.boolean(),
+  fsrsIgnoreRevlogsBefore: z.string().max(32).nullable(),
+  enableLoadBalancer: z.boolean(),
+  easyDaysPercentages: z.array(z.number().min(0).max(1)).length(7),
 });
 
 export const ZAnkiTemplateSchema = z.object({

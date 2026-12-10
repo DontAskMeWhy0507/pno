@@ -20,4 +20,10 @@ export interface SetFolderEntity {
   };
   viewedAt?: Date;
   verified?: boolean;
+  ankiStats?: {
+    total: number;
+    newCount: number;
+    dueCount: number;
+    learnedCount: number;
+  };
 }

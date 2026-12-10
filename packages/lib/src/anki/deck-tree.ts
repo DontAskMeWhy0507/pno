@@ -56,12 +56,19 @@ export interface DeckCountInput {
   totalOwnCards: number;
   ownUnseenNew: number;
   ownDueLearn: number;
+  ownIntradayLearn?: number;
+  ownInterdayLearn?: number;
   ownDueReview: number;
   ownNewStudiedToday: number;
   ownReviewsStudiedToday: number;
   effectiveNewLimit: number;
   effectiveReviewLimit: number;
   options?: Partial<AnkiDeckOptions> | null;
+}
+
+export interface BuildAnkiDeckTreeConfig {
+  newCardsIgnoreReviewLimit?: boolean;
+  applyAllParentLimits?: boolean;
 }
 
 export interface AnkiDeckTreeNode {
@@ -74,6 +81,8 @@ export interface AnkiDeckTreeNode {
   totalCards: number;
   ownUnseenNew: number;
   ownDueLearn: number;
+  ownIntradayLearn: number;
+  ownInterdayLearn: number;
   ownDueReview: number;
   ownNewStudiedToday: number;
   ownReviewsStudiedToday: number;
@@ -90,12 +99,22 @@ export interface AnkiDeckTreeNode {
 
 export function buildAnkiDeckTree(
   inputs: DeckCountInput[],
+  config?: BuildAnkiDeckTreeConfig,
 ): AnkiDeckTreeNode[] {
+  const capNewToReview = !(config?.newCardsIgnoreReviewLimit ?? false);
+  const applyAllParentLimits = config?.applyAllParentLimits ?? false;
   const nodeById = new Map<string, AnkiDeckTreeNode>();
   const nodeByTitle = new Map<string, AnkiDeckTreeNode>();
 
   for (const item of inputs) {
     const title = normalizeDeckName(item.title) || item.title.trim();
+    const hasSplitLearn =
+      item.ownIntradayLearn !== undefined || item.ownInterdayLearn !== undefined;
+    const ownIntradayLearn = hasSplitLearn
+      ? (item.ownIntradayLearn ?? 0)
+      : item.ownDueLearn;
+    const ownInterdayLearn = hasSplitLearn ? (item.ownInterdayLearn ?? 0) : 0;
+
     const node: AnkiDeckTreeNode = {
       id: item.id,
       title,
@@ -106,6 +125,8 @@ export function buildAnkiDeckTree(
       totalCards: item.totalOwnCards,
       ownUnseenNew: item.ownUnseenNew,
       ownDueLearn: item.ownDueLearn,
+      ownIntradayLearn,
+      ownInterdayLearn,
       ownDueReview: item.ownDueReview,
       ownNewStudiedToday: item.ownNewStudiedToday,
       ownReviewsStudiedToday: item.ownReviewsStudiedToday,
@@ -142,25 +163,20 @@ export function buildAnkiDeckTree(
     }
   }
 
-  function finalizeNode(node: AnkiDeckTreeNode): void {
+  // Pass 1 (bottom-up): sort children and aggregate subtree studied counts & total cards.
+  function aggregateSubtreeStats(node: AnkiDeckTreeNode): void {
     node.children.sort(
       (a, b) =>
         compareDeckNames(a.shortName, b.shortName) ||
         compareDeckNames(a.title, b.title),
     );
 
-    let childNewSum = 0;
-    let childLearnSum = 0;
-    let childReviewSum = 0;
     let childTotalCards = 0;
     let childNewStudiedToday = 0;
     let childReviewsStudiedToday = 0;
 
     for (const child of node.children) {
-      finalizeNode(child);
-      childNewSum += child.newCount;
-      childLearnSum += child.learnCount;
-      childReviewSum += child.reviewCount;
+      aggregateSubtreeStats(child);
       childTotalCards += child.totalCards;
       childNewStudiedToday += child.subtreeNewStudiedToday;
       childReviewsStudiedToday += child.subtreeReviewsStudiedToday;
@@ -169,26 +185,85 @@ export function buildAnkiDeckTree(
     node.subtreeNewStudiedToday = node.ownNewStudiedToday + childNewStudiedToday;
     node.subtreeReviewsStudiedToday =
       node.ownReviewsStudiedToday + childReviewsStudiedToday;
-
-    const remainingNewLimit = Math.max(
-      0,
-      node.effectiveNewLimit - node.subtreeNewStudiedToday,
-    );
-    const remainingReviewLimit = Math.max(
-      0,
-      node.effectiveReviewLimit - node.subtreeReviewsStudiedToday,
-    );
-
-    node.newCount = Math.min(
-      node.ownUnseenNew + childNewSum,
-      remainingNewLimit,
-    );
-    node.reviewCount = Math.min(
-      node.ownDueReview + childReviewSum,
-      remainingReviewLimit,
-    );
-    node.learnCount = node.ownDueLearn + childLearnSum;
     node.totalCards = node.totalOwnCards + childTotalCards;
+  }
+
+  interface RemainingLimits {
+    newLimit: number;
+    reviewLimit: number;
+  }
+
+  interface CappedSubtreeCounts {
+    intradayLearn: number;
+    interdayLearn: number;
+    review: number;
+    newCards: number;
+  }
+
+  // Pass 2 (top-down limits, bottom-up capped counts matching Anki v3 NodeCountsV3.capped).
+  function finalizeNode(
+    node: AnkiDeckTreeNode,
+    parentLimits: RemainingLimits | null,
+  ): CappedSubtreeCounts {
+    let reviewLimit = node.effectiveReviewLimit - node.subtreeReviewsStudiedToday;
+    let newLimit = node.effectiveNewLimit - node.subtreeNewStudiedToday;
+    if (capNewToReview) {
+      reviewLimit -= node.subtreeNewStudiedToday;
+      newLimit = Math.min(newLimit, reviewLimit);
+    }
+    reviewLimit = Math.max(0, reviewLimit);
+    newLimit = Math.max(0, newLimit);
+
+    if (applyAllParentLimits && parentLimits !== null) {
+      reviewLimit = Math.min(reviewLimit, parentLimits.reviewLimit);
+      newLimit = Math.min(newLimit, parentLimits.newLimit);
+      if (capNewToReview) {
+        newLimit = Math.min(newLimit, reviewLimit);
+      }
+    }
+
+    const effectiveLimits: RemainingLimits = { newLimit, reviewLimit };
+
+    let sumIntradayLearn = node.ownIntradayLearn;
+    let sumInterdayLearn = node.ownInterdayLearn;
+    let sumReview = node.ownDueReview;
+    let sumNew = node.ownUnseenNew;
+
+    for (const child of node.children) {
+      const childCounts = finalizeNode(
+        child,
+        applyAllParentLimits ? effectiveLimits : null,
+      );
+      sumIntradayLearn += childCounts.intradayLearn;
+      sumInterdayLearn += childCounts.interdayLearn;
+      sumReview += childCounts.review;
+      sumNew += childCounts.newCards;
+    }
+
+    let remReview = effectiveLimits.reviewLimit;
+    const cappedInterday = Math.min(sumInterdayLearn, remReview);
+    remReview = Math.max(0, remReview - cappedInterday);
+
+    const cappedReview = Math.min(sumReview, remReview);
+    remReview = Math.max(0, remReview - cappedReview);
+
+    let cappedNew = Math.min(sumNew, effectiveLimits.newLimit);
+    if (capNewToReview) {
+      cappedNew = Math.min(cappedNew, remReview);
+    }
+
+    const cappedIntraday = sumIntradayLearn;
+
+    node.learnCount = cappedIntraday + cappedInterday;
+    node.reviewCount = cappedReview;
+    node.newCount = cappedNew;
+
+    return {
+      intradayLearn: cappedIntraday,
+      interdayLearn: cappedInterday,
+      review: cappedReview,
+      newCards: cappedNew,
+    };
   }
 
   roots.sort(
@@ -197,7 +272,8 @@ export function buildAnkiDeckTree(
       compareDeckNames(a.title, b.title),
   );
   for (const root of roots) {
-    finalizeNode(root);
+    aggregateSubtreeStats(root);
+    finalizeNode(root, null);
   }
 
   return roots;

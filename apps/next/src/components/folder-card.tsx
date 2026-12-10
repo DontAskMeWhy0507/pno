@@ -4,6 +4,7 @@ import type { Folder } from "@pno/prisma/client";
 
 import { IconFolder } from "@tabler/icons-react";
 
+import { plural } from "../utils/string";
 import { GenericCard } from "./generic-card";
 
 export interface FolderCardProps {
@@ -24,17 +25,25 @@ export const FolderCard: React.FC<FolderCardProps> = ({
   removable = false,
   onRemove,
 }) => {
+  const folderUrl = `/@${user.username}/folders/${folder.slug ?? folder.id}`;
   return (
     <GenericCard
       title={folder.title}
       numItems={numSets}
-      url={`/@${user.username}/folders/${folder.slug ?? folder.id}`}
+      url={folderUrl}
       itemsLabel={"set"}
       user={user}
       leftIcon={<IconFolder size={16} />}
       reverseTitle
       removable={removable}
       onRemove={onRemove}
+      favoriteItem={{
+        id: `folder:${folder.id}`,
+        kind: "folder",
+        title: folder.title,
+        subtitle: plural(numSets, "set"),
+        href: folderUrl,
+      }}
     />
   );
 };

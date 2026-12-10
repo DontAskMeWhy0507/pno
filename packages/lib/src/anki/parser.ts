@@ -13,6 +13,7 @@ export interface ParsedCard {
   id: string;
   noteId: string;
   deckId: string;
+  ord?: number;
   front: string;
   back: string;
   rawFields: Record<string, string>;
@@ -30,6 +31,7 @@ export interface ParsedCard {
     due: number;
     left: number;
     mod: number;
+    data?: string | { s?: number; d?: number; dr?: number; decay?: number } | null;
   };
 }
 
@@ -113,10 +115,20 @@ export async function parseAnkiPackage(
       mediaUrlPrefix: prefix,
     });
 
+    // Route filtered-deck cards (odid != 0) back to their home deck with original due
+    const hasHomeDeck =
+      typeof card.odid === "number" &&
+      card.odid !== 0 &&
+      deckMap.has(String(card.odid));
+    const targetDeckId = hasHomeDeck ? String(card.odid) : card.deckId;
+    const effectiveDue =
+      hasHomeDeck && typeof card.odue === "number" ? card.odue : card.due;
+
     const parsedCard: ParsedCard = {
       id: card.id,
       noteId: card.noteId,
-      deckId: card.deckId,
+      deckId: targetDeckId,
+      ord: card.ord,
       front: rendered.questionHtml,
       back: rendered.answerHtml,
       rawFields: note.fields,
@@ -131,13 +143,14 @@ export async function parseAnkiPackage(
         factor: card.factor,
         reps: card.reps,
         lapses: card.lapses,
-        due: card.due,
+        due: effectiveDue,
         left: card.left,
         mod: card.mod,
+        data: card.data,
       },
     };
 
-    const deck = deckMap.get(card.deckId);
+    const deck = deckMap.get(targetDeckId);
     if (deck) {
       if (!deck.template && notetype) {
         deck.template = {

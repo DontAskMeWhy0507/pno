@@ -34,6 +34,7 @@ import {
 
 import { visibilityIcon } from "../../common/visibility-icon";
 import { ConfirmModal } from "../../components/confirm-modal";
+import { FavoriteToggleButton } from "../../components/favorite-toggle-button";
 import { MenuOption } from "../../components/menu-option";
 import { SetCreatorOnly } from "../../components/set-creator-only";
 import { useSet } from "../../hooks/use-set";
@@ -42,9 +43,13 @@ import {
   writeRecentCache,
 } from "../../lib/local-query-cache";
 import { broadcastSync } from "../../lib/sync-bus";
+import { plural } from "../../utils/string";
 
 export const HeadingArea = () => {
-  const { id, title, type, tags, terms, visibility } = useSet();
+  const { id, title, description, type, tags, terms, visibility } = useSet();
+  const isAnki =
+    (Array.isArray(tags) && tags.includes("anki")) ||
+    (description?.toLowerCase().includes("anki") ?? false);
   const { data: session } = useSession();
   const router = useRouter();
   const utils = api.useUtils();
@@ -165,7 +170,18 @@ export const HeadingArea = () => {
               {terms?.length ?? 0} term{terms?.length != 1 ? "s" : ""}
             </Text>
           </HStack>
-          <SetCreatorOnly>
+          <HStack spacing={2}>
+            <FavoriteToggleButton
+              size="sm"
+              item={{
+                id: `set:${id}`,
+                kind: isAnki ? "anki" : "quiz",
+                title: title || "Untitled",
+                subtitle: plural(terms?.length ?? 0, isAnki ? "card" : "term"),
+                href: isAnki ? `/${id}/anki` : `/${id}`,
+              }}
+            />
+            <SetCreatorOnly>
             <Menu placement="bottom-end">
               <ButtonGroup
                 isAttached
@@ -225,6 +241,7 @@ export const HeadingArea = () => {
               </ButtonGroup>
             </Menu>
           </SetCreatorOnly>
+          </HStack>
         </Flex>
       </Stack>
     </>

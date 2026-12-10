@@ -41,6 +41,7 @@ import {
   IconX,
 } from "@tabler/icons-react";
 
+import { FavoriteToggleButton } from "../../../components/favorite-toggle-button";
 import type {
   CourseSummary,
   CourseTrack,
@@ -958,6 +959,15 @@ export const CoursesCatalog: React.FC<CoursesCatalogProps> = ({
                                 </HStack>
                               </Badge>
                             )}
+                            <FavoriteToggleButton
+                              item={{
+                                id: `course:${course.id}`,
+                                kind: "course",
+                                title: course.title,
+                                subtitle: `${meta.label} · ${course.lessonCount} lessons`,
+                                href: `/courses/${encodeURIComponent(course.id)}`,
+                              }}
+                            />
                           </HStack>
                         </Flex>
 

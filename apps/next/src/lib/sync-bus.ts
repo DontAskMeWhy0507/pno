@@ -1,4 +1,10 @@
-export type SyncScope = "quiz" | "ielts" | "all";
+export type SyncScope =
+  | "quiz"
+  | "ielts"
+  | "courses"
+  | "tracker"
+  | "favorites"
+  | "all";
 
 export interface SyncBusMessage {
   scope: SyncScope;

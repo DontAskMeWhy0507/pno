@@ -1,6 +1,8 @@
 import type { GetServerSideProps } from "next";
 
 import { HeadSeo } from "@pno/components/head-seo";
+import { WEBSITE_URL } from "@pno/lib/constants/url";
+import { canonicalUrl } from "@pno/lib/url";
 
 import {
   Container,
@@ -18,7 +20,10 @@ import { getLayout } from "../layouts/main-layout";
 const PrivacyPolicy = () => {
   return (
     <>
-      <HeadSeo title="Privacy Policy" />
+      <HeadSeo
+        title="Privacy Policy"
+        canonical={canonicalUrl({ path: "/privacy", origin: WEBSITE_URL })}
+      />
       <WithFooter>
         <Container maxW="3xl" py={10}>
           <Stack spacing={6}>
@@ -27,9 +32,9 @@ const PrivacyPolicy = () => {
             </Heading>
             <Text color="gray.500">Effective November 2, 2026</Text>
             <Text>
-              PNO is a personal study and IELTS practice platform operated by
-              Vu Tien Tuan Trung. This policy explains what information the
-              site collects and how it is used.
+              PNO is a personal study, IELTS practice, and interactive data
+              courses platform operated by Vu Tien Tuan Trung. This policy
+              explains what information the site collects and how it is used.
             </Text>
 
             <Heading as="h2" size="md">
@@ -41,9 +46,9 @@ const PrivacyPolicy = () => {
                 address, and profile picture.
               </ListItem>
               <ListItem>
-                Content you create or import: study sets, terms, classes,
-                folders, and Anki decks, including any images or audio
-                attached to them.
+                Content and progress you create or import: study sets, terms,
+                classes, folders, Anki decks, IELTS attempts, and interactive
+                course progress, including any images or audio attached to them.
               </ListItem>
               <ListItem>
                 Technical data needed to run the site, such as session cookies

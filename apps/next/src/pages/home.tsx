@@ -11,7 +11,6 @@ import { AuthedPage } from "../components/authed-page";
 import { WithFooter } from "../components/with-footer";
 import { getLayout } from "../layouts/main-layout";
 import { writeRecentCache } from "../lib/local-query-cache";
-import { ClassesGrid } from "../modules/home/classes-grid";
 import { EmptyDashboard } from "../modules/home/empty-dashboard";
 import { SetGrid } from "../modules/home/set-grid";
 
@@ -36,7 +35,6 @@ const Home = () => {
           <Stack spacing={12}>
             {!isLoading && isEmpty && <EmptyDashboard />}
             <SetGrid />
-            <ClassesGrid />
           </Stack>
         </Container>
       </WithFooter>

@@ -1,6 +1,5 @@
 import { withHighlightConfig } from "@highlight-run/next/config";
 import { withAxiom } from "next-axiom";
-import nextBuildId from "next-build-id";
 import { dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -52,11 +51,10 @@ const getConsoleRewrites = async () => {
 /** @type {import("next").NextConfig} */
 let config = {
   generateBuildId: async () => {
-    try {
-      return await nextBuildId({ dir: __dirname });
-    } catch {
-      return process.env.VERCEL_GIT_COMMIT_SHA || `build-${Date.now()}`;
+    if (process.env.VERCEL_DEPLOYMENT_ID) {
+      return process.env.VERCEL_DEPLOYMENT_ID;
     }
+    return `build-${Date.now()}`;
   },
   experimental: {
     optimizePackageImports: [

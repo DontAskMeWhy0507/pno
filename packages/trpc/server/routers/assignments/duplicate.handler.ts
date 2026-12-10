@@ -159,6 +159,7 @@ export const duplicateHandler = async ({ ctx, input }: DuplicateOptions) => {
         studySetId: id,
         wordRichText: t.wordRichText ?? undefined,
         definitionRichText: t.definitionRichText ?? undefined,
+        ankiTags: t.ankiTags ?? undefined,
         ephemeral: false,
         authorId: null,
       })),

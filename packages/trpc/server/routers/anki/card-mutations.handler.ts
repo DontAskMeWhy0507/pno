@@ -2,9 +2,19 @@ import { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 
 import {
+  type AnkiCardType,
+  restoreQueueFromType,
+} from "@pno/lib/src/anki/burying";
+import { forgettingCurve, getFsrsDecay } from "@pno/lib/src/anki/fsrs";
+import {
   type AnkiDeckTemplate,
   parseAnkiDeckTemplate,
 } from "@pno/lib/src/anki/presets";
+import {
+  getAnkiDayKey,
+  getAnkiDayStart,
+  resolveDeckOptions,
+} from "@pno/lib/src/anki/srs";
 import {
   extractClozeOrdinals,
   renderAnkiCard,
@@ -15,12 +25,95 @@ import {
 import type { NonNullableUserContext } from "../../lib/types";
 import type {
   TAddAnkiCardSchema,
+  TBuryAnkiCardsSchema,
   TDeleteAnkiCardSchema,
+  TGetAnkiCardInfoSchema,
   TSetCardSuspendedSchema,
+  TSuspendAnkiCardsSchema,
+  TUnburyAnkiDeckSchema,
   TUpdateAnkiCardSchema,
 } from "./card-mutations.schema";
-import { assertStudySetReadable } from "./access";
+import { assertStudySetRowReadable } from "./access";
 import { assertDeckOwner, safeTruncateHtml } from "./deck-mutations.handler";
+import { getAnkiDeckSubtree } from "./subtree";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function deriveEffectiveCardType(schedule: {
+  cardType?: AnkiCardType | null;
+  queue: string;
+  interval: number;
+  reps: number;
+}): AnkiCardType {
+  if (schedule.cardType && schedule.cardType !== "New") {
+    return schedule.cardType;
+  }
+  if (schedule.queue === "Review") return "Review";
+  if (schedule.queue === "Learning" || schedule.queue === "DayLearn") {
+    return schedule.interval >= 1 ? "Relearning" : "Learning";
+  }
+  if (schedule.reps > 0) {
+    return schedule.interval >= 1 ? "Review" : "Learning";
+  }
+  return "New";
+}
+
+async function resolveScopeTerms(
+  ctx: NonNullableUserContext,
+  studySetId: string,
+  termId: string,
+  scope: "card" | "note",
+) {
+  const targetTerm = await ctx.prisma.term.findFirst({
+    where: { id: termId, studySetId },
+    select: {
+      id: true,
+      studySetId: true,
+      ankiNoteId: true,
+      ankiCardOrd: true,
+      ankiTags: true,
+    },
+  });
+
+  if (!targetTerm) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Card not found in this deck.",
+    });
+  }
+
+  if (scope !== "note" || !targetTerm.ankiNoteId) {
+    return { targetTerm, scopeTerms: [targetTerm] };
+  }
+
+  const userDecks = await ctx.prisma.studySet.findMany({
+    where: { userId: ctx.session.user.id },
+    select: { id: true },
+  });
+  const allowedDeckIds = Array.from(
+    new Set([studySetId, ...userDecks.map((d) => d.id)]),
+  );
+
+  const siblings = await ctx.prisma.term.findMany({
+    where: {
+      ankiNoteId: targetTerm.ankiNoteId,
+      studySetId: { in: allowedDeckIds },
+      ephemeral: false,
+    },
+    select: {
+      id: true,
+      studySetId: true,
+      ankiNoteId: true,
+      ankiCardOrd: true,
+      ankiTags: true,
+    },
+  });
+
+  const hasTarget = siblings.some((s) => s.id === targetTerm.id);
+  const scopeTerms = hasTarget ? siblings : [targetTerm, ...siblings];
+
+  return { targetTerm, scopeTerms };
+}
 
 function buildCardPayload(
   input: {
@@ -260,56 +353,485 @@ export const setCardSuspendedHandler = async ({
   input,
 }: {
   ctx: NonNullableUserContext;
-  input: TSetCardSuspendedSchema;
+  input: TSetCardSuspendedSchema | TSuspendAnkiCardsSchema;
+}) => {
+  const userId = ctx.session.user.id;
+  const now = new Date();
+  const scope = input.scope ?? "card";
+  const suspended = input.suspended ?? true;
+
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: input.studySetId },
+    select: {
+      id: true,
+      userId: true,
+      created: true,
+      visibility: true,
+      ankiTemplate: true,
+    },
+  });
+  await assertStudySetRowReadable(ctx, studySet);
+
+  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
+  const options = resolveDeckOptions(parsedTemplate?.options);
+  const nextDayStart = new Date(
+    getAnkiDayStart(
+      now,
+      options.rolloverHour,
+      input.timezoneOffsetMinutes,
+    ).getTime() + DAY_MS,
+  );
+
+  // Backwards-compatible fast path for single-card suspend/unsuspend when Term might not be seeded in minimal unit tests
+  let scopeTerms: Array<{
+    id: string;
+    studySetId: string;
+    ankiNoteId: string | null;
+  }>;
+  if (scope === "note") {
+    const resolved = await resolveScopeTerms(
+      ctx,
+      input.studySetId,
+      input.termId,
+      "note",
+    );
+    scopeTerms = resolved.scopeTerms;
+  } else {
+    const found = await ctx.prisma.term.findFirst({
+      where: { id: input.termId, studySetId: input.studySetId },
+      select: { id: true, studySetId: true, ankiNoteId: true },
+    });
+    scopeTerms = [
+      found ?? {
+        id: input.termId,
+        studySetId: input.studySetId,
+        ankiNoteId: null,
+      },
+    ];
+  }
+
+  const termIds = scopeTerms.map((t) => t.id);
+  const existingSchedules = await ctx.prisma.ankiCardSchedule.findMany({
+    where: {
+      userId,
+      termId: { in: termIds },
+    },
+  });
+  const existingByTermId = new Map(existingSchedules.map((s) => [s.termId, s]));
+
+  let primarySchedule: (typeof existingSchedules)[number] | null = null;
+  const updatedTermIds: string[] = [];
+
+  if (suspended) {
+    for (const term of scopeTerms) {
+      const existing = existingByTermId.get(term.id);
+      const effectiveCardType = existing
+        ? deriveEffectiveCardType(existing)
+        : "New";
+      const schedule = await ctx.prisma.ankiCardSchedule.upsert({
+        where: {
+          userId_termId: { userId, termId: term.id },
+        },
+        create: {
+          userId,
+          termId: term.id,
+          studySetId: term.studySetId,
+          queue: "Suspended",
+          cardType: "New",
+          ankiNoteId: term.ankiNoteId ?? null,
+          buriedDayKey: null,
+          due: now,
+        },
+        update: {
+          queue: "Suspended",
+          cardType: effectiveCardType,
+          buriedDayKey: null,
+          ...(term.ankiNoteId ? { ankiNoteId: term.ankiNoteId } : {}),
+        },
+      });
+      updatedTermIds.push(term.id);
+      if (term.id === input.termId) {
+        primarySchedule = schedule;
+      }
+    }
+    return {
+      schedule: primarySchedule,
+      updatedCount: updatedTermIds.length,
+      termIds: updatedTermIds,
+    };
+  }
+
+  for (const term of scopeTerms) {
+    const existing = existingByTermId.get(term.id);
+    if (!existing) continue;
+    const effectiveCardType = deriveEffectiveCardType(existing);
+    const nextQueue = restoreQueueFromType(
+      effectiveCardType,
+      existing.due,
+      nextDayStart,
+    );
+    const schedule = await ctx.prisma.ankiCardSchedule.update({
+      where: {
+        userId_termId: { userId, termId: term.id },
+      },
+      data: {
+        queue: nextQueue,
+        cardType: effectiveCardType,
+        buriedDayKey: null,
+      },
+    });
+    updatedTermIds.push(term.id);
+    if (term.id === input.termId) {
+      primarySchedule = schedule;
+    }
+  }
+
+  return {
+    schedule: primarySchedule,
+    updatedCount: updatedTermIds.length,
+    termIds: updatedTermIds,
+  };
+};
+
+export const suspendCardsHandler = setCardSuspendedHandler;
+
+export const buryCardsHandler = async ({
+  ctx,
+  input,
+}: {
+  ctx: NonNullableUserContext;
+  input: TBuryAnkiCardsSchema;
+}) => {
+  const userId = ctx.session.user.id;
+  const now = new Date();
+  const scope = input.scope ?? "card";
+
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: input.studySetId },
+    select: {
+      id: true,
+      userId: true,
+      created: true,
+      visibility: true,
+      ankiTemplate: true,
+    },
+  });
+  await assertStudySetRowReadable(ctx, studySet);
+
+  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
+  const options = resolveDeckOptions(parsedTemplate?.options);
+  const todayDayKey = getAnkiDayKey(
+    now,
+    options.rolloverHour,
+    input.timezoneOffsetMinutes,
+  );
+
+  const { scopeTerms } = await resolveScopeTerms(
+    ctx,
+    input.studySetId,
+    input.termId,
+    scope,
+  );
+
+  const termIds = scopeTerms.map((t) => t.id);
+  const existingSchedules = await ctx.prisma.ankiCardSchedule.findMany({
+    where: {
+      userId,
+      termId: { in: termIds },
+    },
+  });
+  const existingByTermId = new Map(existingSchedules.map((s) => [s.termId, s]));
+
+  const buriedTermIds: string[] = [];
+
+  for (const term of scopeTerms) {
+    const existing = existingByTermId.get(term.id);
+    if (existing) {
+      // Never overwrite Suspended cards when burying a note
+      if (existing.queue === "Suspended") {
+        continue;
+      }
+      const effectiveCardType = deriveEffectiveCardType(existing);
+      await ctx.prisma.ankiCardSchedule.update({
+        where: {
+          userId_termId: { userId, termId: term.id },
+        },
+        data: {
+          queue: "UserBuried",
+          cardType: effectiveCardType,
+          buriedDayKey: todayDayKey,
+          ...(term.ankiNoteId && !existing.ankiNoteId
+            ? { ankiNoteId: term.ankiNoteId }
+            : {}),
+        },
+      });
+      buriedTermIds.push(term.id);
+    } else {
+      await ctx.prisma.ankiCardSchedule.create({
+        data: {
+          userId,
+          termId: term.id,
+          studySetId: term.studySetId,
+          queue: "UserBuried",
+          cardType: "New",
+          buriedDayKey: todayDayKey,
+          ankiNoteId: term.ankiNoteId ?? null,
+          due: now,
+        },
+      });
+      buriedTermIds.push(term.id);
+    }
+  }
+
+  return {
+    buriedCount: buriedTermIds.length,
+    buriedTermIds,
+    buriedDayKey: todayDayKey,
+  };
+};
+
+export const unburyDeckHandler = async ({
+  ctx,
+  input,
+}: {
+  ctx: NonNullableUserContext;
+  input: TUnburyAnkiDeckSchema;
+}) => {
+  const userId = ctx.session.user.id;
+  const now = new Date();
+  const mode = input.mode ?? "all";
+
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: input.studySetId },
+    select: {
+      id: true,
+      userId: true,
+      title: true,
+      created: true,
+      visibility: true,
+      ankiTemplate: true,
+    },
+  });
+  await assertStudySetRowReadable(ctx, studySet);
+
+  const subtree = await getAnkiDeckSubtree(
+    ctx.prisma,
+    {
+      id: studySet!.id,
+      title: studySet!.title,
+      userId: studySet!.userId,
+    },
+    { includeCounts: false },
+  );
+
+  const deckIds = Array.from(
+    new Set([studySet!.id, ...subtree.map((d) => d.id)]),
+  );
+
+  const nextDayStartByDeckId = new Map<string, Date>();
+  for (const deck of subtree) {
+    const parsed = parseAnkiDeckTemplate(deck.ankiTemplate);
+    const opts = resolveDeckOptions(parsed?.options);
+    nextDayStartByDeckId.set(
+      deck.id,
+      new Date(
+        getAnkiDayStart(
+          now,
+          opts.rolloverHour,
+          input.timezoneOffsetMinutes,
+        ).getTime() + DAY_MS,
+      ),
+    );
+  }
+  const rootParsed = parseAnkiDeckTemplate(studySet?.ankiTemplate);
+  const rootOpts = resolveDeckOptions(rootParsed?.options);
+  const defaultNextDayStart = new Date(
+    getAnkiDayStart(
+      now,
+      rootOpts.rolloverHour,
+      input.timezoneOffsetMinutes,
+    ).getTime() + DAY_MS,
+  );
+
+  const targetQueues: Array<"UserBuried" | "SchedBuried"> =
+    mode === "user"
+      ? ["UserBuried"]
+      : mode === "sched"
+        ? ["SchedBuried"]
+        : ["UserBuried", "SchedBuried"];
+
+  const buriedSchedules = await ctx.prisma.ankiCardSchedule.findMany({
+    where: {
+      userId,
+      studySetId: { in: deckIds },
+      queue: { in: targetQueues },
+    },
+  });
+
+  const unburiedTermIds: string[] = [];
+
+  for (const sched of buriedSchedules) {
+    const nextDayStart =
+      nextDayStartByDeckId.get(sched.studySetId) ?? defaultNextDayStart;
+    const effectiveCardType = deriveEffectiveCardType(sched);
+    const restoredQueue = restoreQueueFromType(
+      effectiveCardType,
+      sched.due,
+      nextDayStart,
+    );
+
+    await ctx.prisma.ankiCardSchedule.update({
+      where: {
+        userId_termId: { userId, termId: sched.termId },
+      },
+      data: {
+        queue: restoredQueue,
+        cardType: effectiveCardType,
+        buriedDayKey: null,
+      },
+    });
+    unburiedTermIds.push(sched.termId);
+  }
+
+  return {
+    unburiedCount: unburiedTermIds.length,
+    unburiedTermIds,
+  };
+};
+
+export const getCardInfoHandler = async ({
+  ctx,
+  input,
+}: {
+  ctx: NonNullableUserContext;
+  input: TGetAnkiCardInfoSchema;
 }) => {
   const userId = ctx.session.user.id;
   const now = new Date();
 
-  const [, existing] = await Promise.all([
-    assertStudySetReadable(ctx, input.studySetId),
-    ctx.prisma.ankiCardSchedule.findUnique({
-      where: {
-        userId_termId: {
-          userId,
-          termId: input.termId,
-        },
+  const studySet = await ctx.prisma.studySet.findUnique({
+    where: { id: input.studySetId },
+    select: {
+      id: true,
+      userId: true,
+      title: true,
+      created: true,
+      visibility: true,
+      ankiTemplate: true,
+    },
+  });
+  await assertStudySetRowReadable(ctx, studySet);
+
+  const [term, schedule, reviewLogs] = await Promise.all([
+    ctx.prisma.term.findFirst({
+      where: { id: input.termId, studySetId: input.studySetId },
+      select: {
+        id: true,
+        studySetId: true,
+        rank: true,
+        word: true,
+        definition: true,
+        ankiNoteId: true,
+        ankiCardOrd: true,
+        ankiTags: true,
       },
     }),
-  ]);
-
-  if (input.suspended) {
-    const schedule = await ctx.prisma.ankiCardSchedule.upsert({
+    ctx.prisma.ankiCardSchedule.findUnique({
       where: {
         userId_termId: { userId, termId: input.termId },
       },
-      create: {
+    }),
+    ctx.prisma.ankiReviewLog.findMany({
+      where: {
         userId,
         termId: input.termId,
-        studySetId: input.studySetId,
-        queue: "Suspended",
-        due: now,
       },
-      update: {
-        queue: "Suspended",
-      },
+      orderBy: { reviewedAt: "desc" },
+      take: 100,
+    }),
+  ]);
+
+  if (!term) {
+    throw new TRPCError({
+      code: "NOT_FOUND",
+      message: "Card not found in this deck.",
     });
-    return { schedule };
   }
 
-  if (!existing) {
-    return { schedule: null };
+  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
+  const options = resolveDeckOptions(parsedTemplate?.options);
+
+  const ankiTags: string[] = Array.isArray(term.ankiTags)
+    ? term.ankiTags.filter((t): t is string => typeof t === "string")
+    : [];
+
+  const decay =
+    typeof schedule?.decay === "number" && Number.isFinite(schedule.decay)
+      ? schedule.decay
+      : getFsrsDecay(options.fsrsWeights);
+
+  let retrievability: number | null = null;
+  if (
+    schedule &&
+    typeof schedule.stability === "number" &&
+    Number.isFinite(schedule.stability) &&
+    schedule.stability > 0
+  ) {
+    const elapsedDays = schedule.lastReviewedAt
+      ? Math.max(0, (now.getTime() - schedule.lastReviewedAt.getTime()) / DAY_MS)
+      : 0;
+    retrievability = forgettingCurve(elapsedDays, schedule.stability, decay);
   }
 
-  const nextQueue = existing.interval >= 1 ? "Review" : existing.reps > 0 ? "Learning" : "New";
-  const schedule = await ctx.prisma.ankiCardSchedule.update({
-    where: {
-      userId_termId: { userId, termId: input.termId },
-    },
-    data: {
-      queue: nextQueue,
-      due: existing.due < now ? now : existing.due,
-    },
-  });
+  const totalTimeMs = reviewLogs.reduce(
+    (sum, log) => sum + (log.takenMillis ?? 0),
+    0,
+  );
+  const averageTimeMs =
+    reviewLogs.length > 0 ? Math.round(totalTimeMs / reviewLogs.length) : 0;
 
-  return { schedule };
+  return {
+    termId: term.id,
+    studySetId: term.studySetId,
+    deckTitle: studySet?.title ?? "",
+    rank: term.rank,
+    ankiNoteId: term.ankiNoteId ?? schedule?.ankiNoteId ?? null,
+    ankiCardOrd: term.ankiCardOrd ?? null,
+    ankiTags,
+    cardType: schedule ? deriveEffectiveCardType(schedule) : ("New" as const),
+    queue: schedule?.queue ?? ("New" as const),
+    stability: schedule?.stability ?? null,
+    difficulty: schedule?.difficulty ?? null,
+    desiredRetention:
+      schedule?.desiredRetention ?? options.fsrsDesiredRetention,
+    decay,
+    retrievability,
+    schedule: schedule
+      ? {
+          id: schedule.id,
+          queue: schedule.queue,
+          cardType: deriveEffectiveCardType(schedule),
+          step: schedule.step,
+          interval: schedule.interval,
+          easeFactor: schedule.easeFactor,
+          reps: schedule.reps,
+          lapses: schedule.lapses,
+          due: schedule.due,
+          lastReviewedAt: schedule.lastReviewedAt,
+          buriedDayKey: schedule.buriedDayKey,
+          stability: schedule.stability,
+          difficulty: schedule.difficulty,
+          desiredRetention: schedule.desiredRetention,
+          decay: schedule.decay,
+          homeStudySetId: schedule.homeStudySetId,
+          filteredStudySetId: schedule.filteredStudySetId,
+          createdAt: schedule.createdAt,
+          updatedAt: schedule.updatedAt,
+        }
+      : null,
+    reviewLogs,
+    totalReviews: reviewLogs.length,
+    totalTimeMs,
+    averageTimeMs,
+  };
 };

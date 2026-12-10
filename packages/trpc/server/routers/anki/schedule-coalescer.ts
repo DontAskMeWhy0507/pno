@@ -4,6 +4,7 @@ export interface CoalescedAnkiScheduleRow {
   studySetId: string;
   termId: string;
   queue: string;
+  cardType: string;
   step: number;
   interval: number;
   easeFactor: number;
@@ -11,7 +12,19 @@ export interface CoalescedAnkiScheduleRow {
   lapses: number;
   due: Date;
   createdAt: Date;
+  updatedAt: Date;
   lastReviewedAt: Date | null;
+  ankiNoteId: string | null;
+  buriedDayKey: string | null;
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
+  homeStudySetId: string | null;
+  filteredStudySetId: string | null;
+  filteredPosition: number | null;
+  originalDue: Date | null;
+  originalQueue: string | null;
 }
 
 export interface CoalescedAnkiRevlogRow {
@@ -28,7 +41,7 @@ const inFlightRevlogs = new Map<string, Promise<CoalescedAnkiRevlogRow[]>>();
  * Pure in-flight coalescer: if two concurrent requests for the same user
  * (e.g. `/home` calling `recent.get` and `anki.getDeckTree` simultaneously)
  * query all user Anki schedules at the exact same time, they share one DB query
- * instead of saturating the Prisma connection pool with duplicate 3,600-row scans.
+ * instead of saturating the Prisma connection pool with duplicate scans.
  */
 export function fetchUserAnkiSchedulesCoalesced(
   prisma: PrismaClient,
@@ -44,6 +57,7 @@ export function fetchUserAnkiSchedulesCoalesced(
         studySetId: true,
         termId: true,
         queue: true,
+        cardType: true,
         step: true,
         interval: true,
         easeFactor: true,
@@ -51,7 +65,19 @@ export function fetchUserAnkiSchedulesCoalesced(
         lapses: true,
         due: true,
         createdAt: true,
+        updatedAt: true,
         lastReviewedAt: true,
+        ankiNoteId: true,
+        buriedDayKey: true,
+        stability: true,
+        difficulty: true,
+        desiredRetention: true,
+        decay: true,
+        homeStudySetId: true,
+        filteredStudySetId: true,
+        filteredPosition: true,
+        originalDue: true,
+        originalQueue: true,
       },
     })
     .finally(() => {
@@ -74,7 +100,7 @@ export function fetchUserRecentReviewLogsCoalesced(
     .findMany({
       where: {
         userId,
-        kind: "Review",
+        kind: { in: ["Review", "Learning", "Relearning"] },
         reviewedAt: { gte: windowStart },
       },
       select: {

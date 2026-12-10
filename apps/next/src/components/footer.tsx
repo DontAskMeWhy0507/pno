@@ -8,7 +8,6 @@ import {
   HStack,
   Heading,
   IconButton,
-  Kbd,
   Stack,
   Text,
   useColorMode,
@@ -19,12 +18,12 @@ import {
   IconCopyright,
   IconMinusVertical,
   IconMoon,
+  IconStarFilled,
   IconSun,
 } from "@tabler/icons-react";
 
 import pjson from "../../package.json";
 import { menuEventChannel } from "../events/menu";
-import { MOD } from "../lib/tinykeys";
 import { Authed } from "./authed";
 
 const { version } = pjson;
@@ -91,17 +90,12 @@ export const Footer = () => {
                   color="gray.500"
                   colorScheme="gray"
                   display={{ base: "none", md: "flex" }}
+                  leftIcon={<IconStarFilled size={14} color="#ECC94B" />}
                   onClick={() => {
-                    menuEventChannel.emit("openCommandMenu");
+                    menuEventChannel.emit("openFavorites");
                   }}
                 >
-                  <HStack>
-                    <Text color={textColor}>Command menu</Text>
-                    <Text color={textColor}>
-                      <Kbd>{MOD == "Control" ? "Ctrl" : "⌘"}</Kbd> +{" "}
-                      <Kbd>K</Kbd>
-                    </Text>
-                  </HStack>
+                  <Text color={textColor}>Favorites</Text>
                 </Button>
               </Authed>
               <ThemeSwitcher />
@@ -114,8 +108,10 @@ export const Footer = () => {
             alignItems="center"
           >
             <FooterLink href="/" text="Home" />
+            <FooterLink href="/tracker" text="Tracker" />
             <FooterLink href="/home" text="Quiz" />
             <FooterLink href="/ielts" text="IELTS" />
+            <FooterLink href="/courses" text="Data Courses" />
             <FooterLink href="/privacy" text="Privacy Policy" />
             <FooterLink href="/terms" text="Terms of Service" />
           </Flex>

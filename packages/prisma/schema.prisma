@@ -94,8 +94,9 @@ model User {
 
   collabTerms     Term[]
   collabStudySets StudySetCollaborator[]
-  ankiSchedules   AnkiCardSchedule[]
-  ankiReviewLogs  AnkiReviewLog[]
+  ankiSchedules         AnkiCardSchedule[]
+  ankiReviewLogs        AnkiReviewLog[]
+  ankiDeckConfigPresets AnkiDeckConfigPreset[]
 
   ieltsCustomExams IeltsCustomExam[]
   ieltsCollections IeltsCollection[]
@@ -104,6 +105,9 @@ model User {
 
   customCourses  CourseCustom[]
   courseProgress CourseProgress[]
+
+  personalTracker PersonalTracker?
+  userFavorites   UserFavorites?
 
   @@index([organizationId])
   @@index([type])
@@ -408,6 +412,11 @@ model StudySet {
   definitionLanguage String             @default("en")
   cortexStale        Boolean            @default(true)
   ankiTemplate       Json?
+  ankiConfigPresetId String?
+  isFilteredDeck     Boolean            @default(false)
+  filteredConfig     Json?
+
+  ankiConfigPreset AnkiDeckConfigPreset? @relation(fields: [ankiConfigPresetId], references: [id], onDelete: SetNull)
 
   collab       StudySetCollab?
   terms        Term[]
@@ -424,6 +433,7 @@ model StudySet {
 
   @@unique([id, userId])
   @@index([userId])
+  @@index([ankiConfigPresetId])
 }
 
 model StudySetCollaborator {
@@ -585,6 +595,9 @@ model Term {
   authorId           String?
   topicId            String?
   submissionId       String?
+  ankiNoteId         String? @db.VarChar(64)
+  ankiCardOrd        Int?
+  ankiTags           Json?
 
   studySet   StudySet             @relation(fields: [studySetId], references: [id], onDelete: Cascade)
   user       User?                @relation(fields: [authorId], references: [id], onDelete: SetNull)
@@ -603,6 +616,8 @@ model Term {
   @@index([authorId])
   @@index([topicId])
   @@index([submissionId])
+  @@index([studySetId, ankiNoteId])
+  @@index([ankiNoteId])
 }
 
 enum DistractorType {
@@ -672,6 +687,8 @@ enum LearnMode {
 
 enum LeaderboardType {
   Match
+  Blocks
+  Gravity
 }
 
 enum StudySetAnswerMode {
@@ -766,23 +783,61 @@ enum AnkiCardQueue {
   Review
   DayLearn
   Suspended
+  UserBuried
+  SchedBuried
+  PreviewRepeat
+}
+
+enum AnkiCardType {
+  New
+  Learning
+  Review
+  Relearning
+}
+
+model AnkiDeckConfigPreset {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String   @db.VarChar(120)
+  options   Json
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  studySets StudySet[]
+
+  @@unique([userId, name])
+  @@index([userId])
 }
 
 model AnkiCardSchedule {
-  id             String        @id @default(cuid())
-  userId         String
-  termId         String
-  studySetId     String
-  queue          AnkiCardQueue @default(New)
-  step           Int           @default(0)
-  interval       Int           @default(0)
-  easeFactor     Int           @default(2500)
-  reps           Int           @default(0)
-  lapses         Int           @default(0)
-  due            DateTime      @default(now())
-  lastReviewedAt DateTime?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id                 String         @id @default(cuid())
+  userId             String
+  termId             String
+  studySetId         String
+  queue              AnkiCardQueue  @default(New)
+  cardType           AnkiCardType   @default(New)
+  step               Int            @default(0)
+  interval           Int            @default(0)
+  easeFactor         Int            @default(2500)
+  reps               Int            @default(0)
+  lapses             Int            @default(0)
+  due                DateTime       @default(now())
+  lastReviewedAt     DateTime?
+  ankiNoteId         String?        @db.VarChar(64)
+  buriedDayKey       String?        @db.VarChar(16)
+  stability          Float?
+  difficulty         Float?
+  desiredRetention   Float?
+  decay              Float?
+  homeStudySetId     String?
+  filteredStudySetId String?
+  filteredPosition   Int?
+  originalDue        DateTime?
+  originalQueue      AnkiCardQueue?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   term     Term     @relation(fields: [termId], references: [id], onDelete: Cascade)
@@ -790,6 +845,9 @@ model AnkiCardSchedule {
 
   @@unique([userId, termId])
   @@index([userId, studySetId, due, queue])
+  @@index([userId, ankiNoteId])
+  @@index([userId, homeStudySetId])
+  @@index([userId, filteredStudySetId])
   @@index([termId])
   @@index([studySetId])
 }
@@ -800,6 +858,7 @@ enum AnkiReviewKind {
   Relearning
   Filtered
   Manual
+  Rescheduled
 }
 
 model AnkiReviewLog {
@@ -820,6 +879,7 @@ model AnkiReviewLog {
   studySet StudySet @relation(fields: [studySetId], references: [id], onDelete: Cascade)
 
   @@index([userId, studySetId, reviewedAt])
+  @@index([userId, termId, reviewedAt])
   @@index([termId])
   @@index([studySetId])
 }
@@ -927,4 +987,22 @@ model CourseProgress {
 
   @@unique([userId, courseId])
   @@index([userId, updatedAt])
+}
+
+model PersonalTracker {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  data      Json
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserFavorites {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  items     Json
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

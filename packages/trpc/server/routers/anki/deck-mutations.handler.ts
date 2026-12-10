@@ -7,6 +7,7 @@ import {
   deleteAnkiImportPrefix,
   extractAnkiImportIdsFromTexts,
 } from "@pno/images/server/media-storage";
+import { restoreQueueFromType } from "@pno/lib/src/anki/burying";
 import { normalizeDeckName } from "@pno/lib/src/anki/deck-tree";
 import {
   getAnkiPreset,
@@ -16,6 +17,7 @@ import {
 import {
   DEFAULT_DECK_OPTIONS,
   getAnkiDayKey,
+  getAnkiDayStart,
   resolveDeckOptions,
 } from "@pno/lib/src/anki/srs";
 import {
@@ -63,6 +65,9 @@ export async function assertDeckOwner(
       title: true,
       description: true,
       ankiTemplate: true,
+      ankiConfigPresetId: true,
+      isFilteredDeck: true,
+      filteredConfig: true,
     },
   });
 
@@ -394,6 +399,64 @@ export const deleteDeckHandler = async ({
   input: TDeleteAnkiDeckSchema;
 }) => {
   const studySet = await assertDeckOwner(ctx, input.studySetId);
+
+  if (studySet.isFilteredDeck) {
+    const now = new Date();
+    const nextDayStart = new Date(
+      getAnkiDayStart(now, DEFAULT_DECK_OPTIONS.rolloverHour).getTime() +
+        24 * 60 * 60 * 1000,
+    );
+    const filteredSchedules = await ctx.prisma.ankiCardSchedule.findMany({
+      where: {
+        userId: ctx.session.user.id,
+        filteredStudySetId: studySet.id,
+      },
+    });
+    for (const sched of filteredSchedules) {
+      const targetDue = sched.originalDue ?? sched.due;
+      const isBuriedOrSuspended =
+        sched.queue === "Suspended" ||
+        sched.queue === "UserBuried" ||
+        sched.queue === "SchedBuried";
+      const restoredQueue = isBuriedOrSuspended
+        ? sched.queue
+        : (sched.originalQueue ??
+          restoreQueueFromType(sched.cardType, targetDue, nextDayStart));
+      await ctx.prisma.ankiCardSchedule.update({
+        where: { id: sched.id },
+        data: {
+          studySetId: sched.homeStudySetId ?? sched.studySetId,
+          queue: restoredQueue,
+          due: targetDue,
+          filteredStudySetId: null,
+          filteredPosition: null,
+          originalDue: null,
+          originalQueue: null,
+          homeStudySetId: null,
+        },
+      });
+    }
+
+    await ctx.prisma.container.deleteMany({
+      where: {
+        entityId: studySet.id,
+        userId: ctx.session.user.id,
+      },
+    });
+
+    await ctx.prisma.studySet.deleteMany({
+      where: {
+        id: studySet.id,
+        userId: ctx.session.user.id,
+      },
+    });
+
+    return {
+      deletedCount: 1,
+      deletedIds: [studySet.id],
+    };
+  }
+
   const subtree = await getAnkiDeckSubtree(ctx.prisma, studySet);
   const ids = subtree.map((d) => d.id);
 

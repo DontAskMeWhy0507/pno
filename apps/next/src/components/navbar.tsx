@@ -7,21 +7,21 @@ import { avatarUrl } from "@pno/lib/avatar";
 import {
   Avatar,
   AvatarBadge,
+  Badge,
   Box,
   Button,
   Flex,
   HStack,
   IconButton,
-  Kbd,
   Text,
   useColorModeValue,
   useDisclosure,
 } from "@chakra-ui/react";
 
-import { IconMenu, IconSearch, IconX } from "@tabler/icons-react";
+import { IconMenu, IconStarFilled, IconX } from "@tabler/icons-react";
 
 import { menuEventChannel } from "../events/menu";
-import { MOD } from "../lib/tinykeys";
+import { useFavorites } from "../lib/favorites";
 import LeftNav from "./navbar/left-nav";
 import MobileMenu from "./navbar/mobile-menu";
 import UserMenu from "./navbar/user-menu";
@@ -30,6 +30,7 @@ export const Navbar: React.FC = () => {
   const { data: session, status } = useSession();
   const { isOpen: isMobileMenuOpen, onToggle: onMobileMenuToggle } =
     useDisclosure();
+  const { favorites } = useFavorites();
   const user = session?.user;
 
   const cmdBg = useColorModeValue(
@@ -69,12 +70,12 @@ export const Navbar: React.FC = () => {
           <HStack spacing={2}>
             {user && (
               <IconButton
-                aria-label="Open command menu"
-                icon={<IconSearch size={19} />}
+                aria-label="Open favorites"
+                icon={<IconStarFilled size={18} color="#ECC94B" />}
                 size="md"
                 variant="ghost"
                 rounded="xl"
-                onClick={() => menuEventChannel.emit("openCommandMenu")}
+                onClick={() => menuEventChannel.emit("openFavorites")}
               />
             )}
             {user && (
@@ -134,20 +135,26 @@ export const Navbar: React.FC = () => {
               backdropFilter="blur(12px)"
               _hover={{
                 bg: cmdHoverBg,
-                borderColor: "blue.400",
+                borderColor: "yellow.400",
               }}
               transition="all 150ms ease"
-              onClick={() => menuEventChannel.emit("openCommandMenu")}
-              leftIcon={<IconSearch size={15} />}
+              onClick={() => menuEventChannel.emit("openFavorites")}
+              leftIcon={<IconStarFilled size={15} color="#ECC94B" />}
             >
-              <HStack spacing={2.5}>
-                <Text fontSize="xs" fontWeight={600} color="gray.500">
-                  Search...
-                </Text>
+              <HStack spacing={2}>
                 <Text fontSize="xs" fontWeight={700}>
-                  <Kbd>{MOD == "Control" ? "Ctrl" : "⌘"}</Kbd> +{" "}
-                  <Kbd>K</Kbd>
+                  Favorites
                 </Text>
+                {favorites.length > 0 && (
+                  <Badge
+                    colorScheme="yellow"
+                    rounded="full"
+                    px={1.5}
+                    fontSize="2xs"
+                  >
+                    {favorites.length}
+                  </Badge>
+                )}
               </HStack>
             </Button>
           )}

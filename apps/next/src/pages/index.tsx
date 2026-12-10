@@ -9,6 +9,7 @@ import {
   Box,
   Container,
   Flex,
+  Grid,
   HStack,
   Heading,
   Icon,
@@ -25,12 +26,16 @@ import {
   IconArrowRight,
   IconBook,
   IconBrain,
+  IconCalendarStats,
   IconCards,
+  IconChecklist,
   IconCode,
   IconCube,
   IconDatabase,
   IconDeviceGamepad2,
+  IconFlame,
   IconHeadphones,
+  IconListCheck,
   IconMicrophone,
   IconPencil,
   IconSchool,
@@ -42,6 +47,136 @@ import { PageWrapper } from "../common/page-wrapper";
 import { Footer } from "../components/footer";
 import { getLayout } from "../layouts/main-layout";
 
+interface WorkspaceFeature {
+  icon: React.ElementType;
+  label: string;
+}
+
+interface WorkspaceCardConfig {
+  id: string;
+  title: string;
+  href: string;
+  badge: string;
+  colorScheme: string;
+  accentColor: string;
+  hoverBorderColor: string;
+  icon: React.ElementType;
+  iconGradient: string;
+  ctaGradient: string;
+  ctaHoverGradient: string;
+  ctaLabel: string;
+  description: React.ReactNode;
+  features: WorkspaceFeature[];
+}
+
+const WORKSPACES: WorkspaceCardConfig[] = [
+  {
+    id: "tracker",
+    title: "Tracker",
+    href: "/tracker",
+    badge: "Daily Focus • Training • Calendar",
+    colorScheme: "green",
+    accentColor: "green.400",
+    hoverBorderColor: "green.400",
+    icon: IconChecklist,
+    iconGradient:
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-green-500), var(--chakra-colors-teal-500))",
+    ctaGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-green-500), var(--chakra-colors-teal-600))",
+    ctaHoverGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-green-600), var(--chakra-colors-teal-700))",
+    ctaLabel: "Open Tracker",
+    description:
+      "Minimalist Personal Tracker: pick 1–3 daily priorities, log workout sets with a built-in rest timer, track weekly habits, and review your monthly calendar.",
+    features: [
+      { icon: IconListCheck, label: "1–3 Daily Priorities" },
+      { icon: IconFlame, label: "Set & Rest Timer" },
+      { icon: IconChecklist, label: "Weekly Checklist" },
+      { icon: IconCalendarStats, label: "Monthly Calendar" },
+    ],
+  },
+  {
+    id: "quiz",
+    title: "Quiz",
+    href: "/home",
+    badge: "Flashcards • Anki • Games",
+    colorScheme: "blue",
+    accentColor: "blue.400",
+    hoverBorderColor: "blue.400",
+    icon: IconCards,
+    iconGradient:
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-blue-400), #4f46e5)",
+    ctaGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-blue-400), #4f46e5)",
+    ctaHoverGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-blue-500), #4338ca)",
+    ctaLabel: "Open Quiz",
+    description: (
+      <>
+        Create and study vocabulary sets, import directly from Quizlet &amp;
+        Anki (<code>.apkg</code>), review with spaced repetition (SRS), and play
+        interactive modes.
+      </>
+    ),
+    features: [
+      { icon: IconCards, label: "Flashcards & Anki SRS" },
+      { icon: IconBrain, label: "Adaptive Learn & Test" },
+      { icon: IconDeviceGamepad2, label: "Match Game" },
+      { icon: IconCube, label: "Blocks Puzzle Game" },
+    ],
+  },
+  {
+    id: "ielts",
+    title: "IELTS",
+    href: "/ielts",
+    badge: "4 Skills • Computer-Delivered",
+    colorScheme: "purple",
+    accentColor: "purple.400",
+    hoverBorderColor: "purple.400",
+    icon: IconSchool,
+    iconGradient:
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-purple-500), var(--chakra-colors-blue-600))",
+    ctaGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-purple-500), var(--chakra-colors-blue-600))",
+    ctaHoverGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-purple-600), var(--chakra-colors-blue-700))",
+    ctaLabel: "Open IELTS",
+    description:
+      "Full 4-skill Computer-Delivered IELTS practice suite with countdown timers, 4-color passage highlights, Band 9.0 scoring, live Speaking recording, and cloud sync.",
+    features: [
+      { icon: IconBook, label: "Reading Split-Pane" },
+      { icon: IconHeadphones, label: "Listening Audio" },
+      { icon: IconPencil, label: "Writing Task 1 & 2" },
+      { icon: IconMicrophone, label: "Speaking & Recorder" },
+    ],
+  },
+  {
+    id: "courses",
+    title: "Data Courses",
+    href: "/courses",
+    badge: "16 Courses • Interactive",
+    colorScheme: "teal",
+    accentColor: "teal.400",
+    hoverBorderColor: "teal.400",
+    icon: IconCode,
+    iconGradient:
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-teal-500), var(--chakra-colors-blue-500))",
+    ctaGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-teal-600), var(--chakra-colors-blue-500))",
+    ctaHoverGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-teal-700), var(--chakra-colors-blue-600))",
+    ctaLabel: "Open Data Courses",
+    description:
+      "Interactive XómData tracks covering Python, SQL, R, Git, JavaScript & Excel with live SQL/JS/Python sandboxes and instant quizzes.",
+    features: [
+      { icon: IconCode, label: "Python, R & JS" },
+      { icon: IconDatabase, label: "Live SQL Sandbox" },
+      { icon: IconTerminal2, label: "Git & Excel" },
+      { icon: IconBook, label: "Interactive Quizzes" },
+    ],
+  },
+];
+
 const PnoPortalPage = () => {
   const cardBg = useColorModeValue("white", "gray.800");
   const cardBorder = useColorModeValue("gray.200", "gray.700");
@@ -51,24 +186,23 @@ const PnoPortalPage = () => {
   return (
     <>
       <HeadSeo
-        title="PNO — Quiz & IELTS Practice Platform"
+        title="PNO — Tracker, Quiz, IELTS & Data Courses Platform"
         hideTitleSuffix
       />
-      <Flex direction="column">
+      <Flex direction="column" minH="calc(100dvh - 80px)">
         <Flex
           as="main"
           pos="relative"
           zIndex={1}
-          minH="calc(100dvh - 80px)"
+          flex="1"
           direction="column"
-          justify="center"
-          pt={{ base: 2, md: 3 }}
-          pb={{ base: 8, md: 10 }}
+          pt={{ base: 4, md: 8, lg: 10 }}
+          pb={{ base: 8, md: 12, lg: 14 }}
         >
-          <Container maxW="7xl" px={{ base: 4, sm: 6 }}>
-            <VStack spacing={{ base: 6, md: 8 }}>
+          <Container maxW={{ base: "7xl", "2xl": "86rem" }} px={{ base: 4, sm: 6, xl: 8 }}>
+            <VStack spacing={{ base: 6, md: 8, xl: 10 }}>
               {/* Header */}
-              <VStack spacing={3} textAlign="center" maxW="4xl">
+              <VStack spacing={{ base: 3, md: 4 }} textAlign="center" maxW="4xl">
                 <Badge
                   colorScheme="blue"
                   px={3}
@@ -91,7 +225,7 @@ const PnoPortalPage = () => {
                 <Heading
                   as="h1"
                   fontFamily={outfit.style.fontFamily}
-                  fontSize={{ base: "2xl", sm: "3xl", md: "4xl", lg: "44px" }}
+                  fontSize="clamp(1.75rem, 1.2rem + 1.8vw, 3rem)"
                   fontWeight={800}
                   lineHeight={1.15}
                   letterSpacing="-0.02em"
@@ -106,7 +240,7 @@ const PnoPortalPage = () => {
                   </Text>
                 </Heading>
                 <Text
-                  fontSize={{ base: "sm", md: "md" }}
+                  fontSize={{ base: "sm", md: "md", xl: "lg" }}
                   color={subTextColor}
                   fontWeight={500}
                   maxW="2xl"
@@ -117,296 +251,66 @@ const PnoPortalPage = () => {
                 </Text>
               </VStack>
 
-              {/* 3 Big Choice Cards: QUIZ vs IELTS vs DATA COURSES */}
-              <SimpleGrid
-                columns={{ base: 1, lg: 3 }}
-                spacing={{ base: 5, md: 6 }}
+              {/* 4 Choice Cards: TRACKER, QUIZ, IELTS, DATA COURSES */}
+              <Grid
+                templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }}
+                columnGap={{ base: 5, md: 6, xl: 7 }}
+                rowGap={{ base: 6, lg: 6 }}
                 w="full"
               >
-                {/* Card 1: QUIZ */}
-                <LinkBox
-                  as="article"
-                  role="group"
-                  bg={cardBg}
-                  borderWidth="2px"
-                  borderColor={cardBorder}
-                  _hover={{
-                    borderColor: "blue.400",
-                    transform: "translateY(-4px)",
-                    shadow: "xl",
-                  }}
-                  _focusWithin={{
-                    borderColor: "blue.400",
-                    shadow: "xl",
-                  }}
-                  transition="all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
-                  rounded={{ base: "2xl", sm: "3xl" }}
-                  p={{ base: 5, sm: 7 }}
-                  shadow="md"
-                  display="flex"
-                  flexDirection="column"
-                  justifyContent="space-between"
-                >
-                  <Stack spacing={5}>
-                    <Flex justify="space-between" align="center" flexWrap="wrap" gap={2}>
-                      <Flex
-                        w={14}
-                        h={14}
-                        rounded="2xl"
-                        bg="blue.500"
-                        color="white"
-                        align="center"
-                        justify="center"
-                        shadow="md"
-                      >
-                        <Icon as={IconCards} boxSize={7} />
-                      </Flex>
-                      <Badge
-                        colorScheme="blue"
-                        px={3}
-                        py={1}
-                        rounded="lg"
-                        fontSize="xs"
-                        fontWeight={700}
-                      >
-                        Flashcards • Anki • Games
-                      </Badge>
-                    </Flex>
-
-                    <Stack spacing={1.5}>
-                      <Heading
-                        as="h2"
-                        fontFamily={outfit.style.fontFamily}
-                        fontSize={{ base: "2xl", sm: "3xl" }}
-                        fontWeight={800}
-                      >
-                        <LinkOverlay as={Link} href="/home">
-                          Quiz
-                        </LinkOverlay>
-                      </Heading>
-                      <Text color={subTextColor} fontSize="sm" lineHeight="tall">
-                        Create and study vocabulary sets, import directly from
-                        Quizlet &amp; Anki (<code>.apkg</code>), review with
-                        spaced repetition (SRS), and play interactive modes.
-                      </Text>
-                    </Stack>
-
-                    <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={2.5}>
-                      {[
-                        { icon: IconCards, label: "Flashcards & Anki SRS" },
-                        { icon: IconBrain, label: "Adaptive Learn & Test" },
-                        { icon: IconDeviceGamepad2, label: "Match Game" },
-                        { icon: IconCube, label: "Blocks Puzzle Game" },
-                      ].map((item) => (
-                        <HStack
-                          key={item.label}
-                          bg={pillBg}
-                          px={3}
-                          py={2}
-                          rounded="xl"
-                          spacing={2}
-                        >
-                          <Icon
-                            as={item.icon}
-                            boxSize={4}
-                            color="blue.400"
-                            flexShrink={0}
-                          />
-                          <Text fontSize="xs" fontWeight={600} noOfLines={1}>
-                            {item.label}
-                          </Text>
-                        </HStack>
-                      ))}
-                    </SimpleGrid>
-                  </Stack>
-
-                  <Flex
-                    mt={6}
-                    h={12}
-                    w="full"
-                    bg="blue.400"
-                    _groupHover={{ bg: "blue.300" }}
-                    color="white"
-                    rounded="2xl"
-                    fontWeight={700}
-                    fontSize="md"
-                    align="center"
-                    justify="center"
-                    gap={2}
-                    shadow="inset 0 1px 0 0 rgb(255 255 255/.2)"
-                    transition="background-color 0.15s ease"
-                  >
-                    <span>Open Quiz</span>
-                    <IconArrowRight size={18} />
-                  </Flex>
-                </LinkBox>
-
-                {/* Card 2: IELTS */}
-                <LinkBox
-                  as="article"
-                  role="group"
-                  bg={cardBg}
-                  borderWidth="2px"
-                  borderColor={cardBorder}
-                  _hover={{
-                    borderColor: "purple.400",
-                    transform: "translateY(-4px)",
-                    shadow: "xl",
-                  }}
-                  _focusWithin={{
-                    borderColor: "purple.400",
-                    shadow: "xl",
-                  }}
-                  transition="all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
-                  rounded={{ base: "2xl", sm: "3xl" }}
-                  p={{ base: 5, sm: 7 }}
-                  shadow="md"
-                  display="flex"
-                  flexDirection="column"
-                  justifyContent="space-between"
-                >
-                  <Stack spacing={5}>
-                    <Flex justify="space-between" align="center" flexWrap="wrap" gap={2}>
-                      <Flex
-                        w={14}
-                        h={14}
-                        rounded="2xl"
-                        bgGradient="linear(to-br, purple.500, blue.600)"
-                        color="white"
-                        align="center"
-                        justify="center"
-                        shadow="md"
-                      >
-                        <Icon as={IconSchool} boxSize={7} />
-                      </Flex>
-                      <Badge
-                        colorScheme="purple"
-                        px={3}
-                        py={1}
-                        rounded="lg"
-                        fontSize="xs"
-                        fontWeight={700}
-                      >
-                        4 Skills • Computer-Delivered
-                      </Badge>
-                    </Flex>
-
-                    <Stack spacing={1.5}>
-                      <Heading
-                        as="h2"
-                        fontFamily={outfit.style.fontFamily}
-                        fontSize={{ base: "2xl", sm: "3xl" }}
-                        fontWeight={800}
-                      >
-                        <LinkOverlay as={Link} href="/ielts">
-                          IELTS
-                        </LinkOverlay>
-                      </Heading>
-                      <Text color={subTextColor} fontSize="sm" lineHeight="tall">
-                        Full 4-skill Computer-Delivered IELTS practice suite
-                        with countdown timers, 4-color passage highlights, Band
-                        9.0 scoring, live Speaking recording, and cloud sync.
-                      </Text>
-                    </Stack>
-
-                    <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={2.5}>
-                      {[
-                        { icon: IconBook, label: "Reading Split-Pane" },
-                        { icon: IconHeadphones, label: "Listening Audio" },
-                        { icon: IconPencil, label: "Writing Task 1 & 2" },
-                        { icon: IconMicrophone, label: "Speaking & Recorder" },
-                      ].map((item) => (
-                        <HStack
-                          key={item.label}
-                          bg={pillBg}
-                          px={3}
-                          py={2}
-                          rounded="xl"
-                          spacing={2}
-                        >
-                          <Icon
-                            as={item.icon}
-                            boxSize={4}
-                            color="purple.400"
-                            flexShrink={0}
-                          />
-                          <Text fontSize="xs" fontWeight={600} noOfLines={1}>
-                            {item.label}
-                          </Text>
-                        </HStack>
-                      ))}
-                    </SimpleGrid>
-                  </Stack>
-
-                  <Flex
-                    mt={6}
-                    h={12}
-                    w="full"
-                    bgGradient="linear(to-r, purple.500, blue.600)"
-                    _groupHover={{
-                      bgGradient: "linear(to-r, purple.600, blue.700)",
+                {WORKSPACES.map((ws) => (
+                  <LinkBox
+                    key={ws.id}
+                    as="article"
+                    role="group"
+                    className="workspace-card-subgrid"
+                    bg={cardBg}
+                    borderWidth="2px"
+                    borderColor={cardBorder}
+                    _hover={{
+                      borderColor: ws.hoverBorderColor,
+                      transform: "translateY(-4px)",
+                      shadow: "xl",
                     }}
-                    color="white"
-                    rounded="2xl"
-                    fontWeight={700}
-                    fontSize="md"
-                    align="center"
-                    justify="center"
-                    gap={2}
-                    transition="all 0.15s ease"
+                    _focusWithin={{
+                      borderColor: ws.hoverBorderColor,
+                      shadow: "xl",
+                    }}
+                    transition="all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
+                    rounded={{ base: "2xl", sm: "3xl" }}
+                    p={{ base: 5, sm: 7, xl: 8 }}
+                    shadow="md"
+                    display="grid"
+                    gridTemplateRows="auto auto 1fr auto"
+                    rowGap={5}
                   >
-                    <span>Open IELTS</span>
-                    <IconArrowRight size={18} />
-                  </Flex>
-                </LinkBox>
-
-                {/* Card 3: DATA COURSES (XómData) */}
-                <LinkBox
-                  as="article"
-                  role="group"
-                  bg={cardBg}
-                  borderWidth="2px"
-                  borderColor={cardBorder}
-                  _hover={{
-                    borderColor: "teal.400",
-                    transform: "translateY(-4px)",
-                    shadow: "xl",
-                  }}
-                  _focusWithin={{
-                    borderColor: "teal.400",
-                    shadow: "xl",
-                  }}
-                  transition="all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
-                  rounded={{ base: "2xl", sm: "3xl" }}
-                  p={{ base: 5, sm: 7 }}
-                  shadow="md"
-                  display="flex"
-                  flexDirection="column"
-                  justifyContent="space-between"
-                >
-                  <Stack spacing={5}>
-                    <Flex justify="space-between" align="center" flexWrap="wrap" gap={2}>
+                    <Flex
+                      justify="space-between"
+                      align="center"
+                      flexWrap="wrap"
+                      gap={2}
+                    >
                       <Flex
                         w={14}
                         h={14}
                         rounded="2xl"
-                        bgGradient="linear(to-br, teal.400, blue.500)"
+                        bgImage={ws.iconGradient}
                         color="white"
                         align="center"
                         justify="center"
                         shadow="md"
                       >
-                        <Icon as={IconCode} boxSize={7} />
+                        <Icon as={ws.icon} boxSize={7} />
                       </Flex>
                       <Badge
-                        colorScheme="teal"
+                        colorScheme={ws.colorScheme}
                         px={3}
                         py={1}
                         rounded="lg"
                         fontSize="xs"
                         fontWeight={700}
                       >
-                        16 Courses • Interactive
+                        {ws.badge}
                       </Badge>
                     </Flex>
 
@@ -417,36 +321,33 @@ const PnoPortalPage = () => {
                         fontSize={{ base: "2xl", sm: "3xl" }}
                         fontWeight={800}
                       >
-                        <LinkOverlay as={Link} href="/courses">
-                          Data Courses
+                        <LinkOverlay as={Link} href={ws.href}>
+                          {ws.title}
                         </LinkOverlay>
                       </Heading>
                       <Text color={subTextColor} fontSize="sm" lineHeight="tall">
-                        Interactive XómData tracks covering Python, SQL, R,
-                        Git, JavaScript &amp; Excel with live SQL/JS/Python
-                        sandboxes and instant quizzes.
+                        {ws.description}
                       </Text>
                     </Stack>
 
-                    <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={2.5}>
-                      {[
-                        { icon: IconCode, label: "Python, R & JS" },
-                        { icon: IconDatabase, label: "Live SQL Sandbox" },
-                        { icon: IconTerminal2, label: "Git & Excel" },
-                        { icon: IconBook, label: "Interactive Quizzes" },
-                      ].map((item) => (
+                    <SimpleGrid
+                      columns={{ base: 1, sm: 2 }}
+                      spacing={2.5}
+                      alignSelf="start"
+                    >
+                      {ws.features.map((item) => (
                         <HStack
                           key={item.label}
                           bg={pillBg}
                           px={3}
-                          py={2}
+                          py={2.5}
                           rounded="xl"
                           spacing={2}
                         >
                           <Icon
                             as={item.icon}
                             boxSize={4}
-                            color="teal.400"
+                            color={ws.accentColor}
                             flexShrink={0}
                           />
                           <Text fontSize="xs" fontWeight={600} noOfLines={1}>
@@ -455,30 +356,32 @@ const PnoPortalPage = () => {
                         </HStack>
                       ))}
                     </SimpleGrid>
-                  </Stack>
 
-                  <Flex
-                    mt={6}
-                    h={12}
-                    w="full"
-                    bgGradient="linear(to-r, teal.500, blue.500)"
-                    _groupHover={{
-                      bgGradient: "linear(to-r, teal.600, blue.600)",
-                    }}
-                    color="white"
-                    rounded="2xl"
-                    fontWeight={700}
-                    fontSize="md"
-                    align="center"
-                    justify="center"
-                    gap={2}
-                    transition="all 0.15s ease"
-                  >
-                    <span>Open Data Courses</span>
-                    <IconArrowRight size={18} />
-                  </Flex>
-                </LinkBox>
-              </SimpleGrid>
+                    <Flex
+                      mt={1}
+                      h={12}
+                      w="full"
+                      alignSelf="end"
+                      bgImage={ws.ctaGradient}
+                      _groupHover={{
+                        bgImage: ws.ctaHoverGradient,
+                      }}
+                      color="white"
+                      rounded="2xl"
+                      fontWeight={700}
+                      fontSize="md"
+                      align="center"
+                      justify="center"
+                      gap={2}
+                      shadow="inset 0 1px 0 0 rgb(255 255 255/.2)"
+                      transition="all 0.15s ease"
+                    >
+                      <span>{ws.ctaLabel}</span>
+                      <IconArrowRight size={18} />
+                    </Flex>
+                  </LinkBox>
+                ))}
+              </Grid>
             </VStack>
           </Container>
         </Flex>

@@ -11,8 +11,9 @@ export const ZBulkAnkiCardActionSchema = z.object({
     )
     .min(1)
     .max(200),
-  action: z.enum(["suspend", "unsuspend", "delete", "move"]),
+  action: z.enum(["suspend", "unsuspend", "bury", "unbury", "delete", "move"]),
   targetStudySetId: z.string().min(1).optional(),
+  timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
 });
 
 export type TBulkAnkiCardActionSchema = z.infer<

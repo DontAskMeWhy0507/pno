@@ -1,6 +1,6 @@
 import type { RawAnkiRevlog } from "./extractor";
 import type { ParsedCard } from "./parser";
-import type { AnkiQueue } from "./srs";
+import { getAnkiDayKey, type AnkiCardType, type AnkiQueue } from "./srs";
 import type { AnkiStatsReviewKind } from "./stats";
 
 const DAY_MS = 86_400_000;
@@ -15,6 +15,7 @@ export interface CardRevlogSummary {
 
 export interface MappedAnkiScheduleInput {
   queue: AnkiQueue;
+  cardType: AnkiCardType;
   step: number;
   interval: number;
   easeFactor: number;
@@ -23,6 +24,11 @@ export interface MappedAnkiScheduleInput {
   due: Date;
   lastReviewedAt: Date | null;
   createdAt: Date;
+  buriedDayKey: string | null;
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
 }
 
 export interface MappedAnkiRevlogInput {
@@ -90,6 +96,21 @@ export function summarizeRevlogsByCard(
   return out;
 }
 
+function mapAnkiCardType(rawType: number): AnkiCardType {
+  switch (rawType) {
+    case 0:
+      return "New";
+    case 1:
+      return "Learning";
+    case 2:
+      return "Review";
+    case 3:
+      return "Relearning";
+    default:
+      return "New";
+  }
+}
+
 function mapQueueFromCardType(type: number, due: number): AnkiQueue {
   if (type === 2) return "Review";
   if (type === 1) return "Learning";
@@ -99,6 +120,10 @@ function mapQueueFromCardType(type: number, due: number): AnkiQueue {
 
 function mapAnkiQueue(rawQueue: number, rawType: number, due: number): AnkiQueue {
   switch (rawQueue) {
+    case -3:
+      return "UserBuried";
+    case -2:
+      return "SchedBuried";
     case -1:
       return "Suspended";
     case 0:
@@ -110,12 +135,57 @@ function mapAnkiQueue(rawQueue: number, rawType: number, due: number): AnkiQueue
     case 3:
       return "DayLearn";
     case 4:
-    case -2:
-    case -3:
-      return mapQueueFromCardType(rawType, due);
+      return "PreviewRepeat";
     default:
       return mapQueueFromCardType(rawType, due);
   }
+}
+
+interface ParsedFsrsData {
+  stability: number | null;
+  difficulty: number | null;
+  desiredRetention: number | null;
+  decay: number | null;
+}
+
+function parseFsrsCardData(
+  raw: string | { s?: number; d?: number; dr?: number; decay?: number } | null | undefined,
+): ParsedFsrsData {
+  const empty: ParsedFsrsData = {
+    stability: null,
+    difficulty: null,
+    desiredRetention: null,
+    decay: null,
+  };
+  if (!raw) return empty;
+
+  let obj: Record<string, unknown> | null = null;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return empty;
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return empty;
+    }
+  } else if (typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+
+  if (!obj) return empty;
+
+  const readFinite = (val: unknown): number | null =>
+    typeof val === "number" && Number.isFinite(val) ? val : null;
+
+  return {
+    stability: readFinite(obj.s),
+    difficulty: readFinite(obj.d),
+    desiredRetention: readFinite(obj.dr),
+    decay: readFinite(obj.decay),
+  };
 }
 
 /**
@@ -127,6 +197,7 @@ export function mapAnkiCardToSchedule(params: {
   collectionCreatedAt: number;
   revlogSummary?: CardRevlogSummary;
   now?: Date;
+  todayDayKey?: string;
 }): MappedAnkiScheduleInput | null {
   const srs = params.srs;
   if (!srs) return null;
@@ -143,7 +214,9 @@ export function mapAnkiCardToSchedule(params: {
       ? params.collectionCreatedAt * 1000
       : now.getTime();
 
+  const cardType = mapAnkiCardType(srs.type);
   const queue = mapAnkiQueue(srs.queue, srs.type, srs.due);
+  const isBuried = queue === "SchedBuried" || queue === "UserBuried";
   const isRelearning =
     (queue === "Learning" || queue === "DayLearn") && srs.type === 3;
 
@@ -153,7 +226,7 @@ export function mapAnkiCardToSchedule(params: {
   } else if (isRelearning) {
     // srs.ts `isRelearningCard()` requires interval >= 1 on Learning/DayLearn
     interval = Math.max(1, Math.round(srs.interval));
-  } else if (queue === "Suspended") {
+  } else if (queue === "Suspended" || isBuried) {
     interval = Math.max(0, Math.round(srs.interval));
   }
 
@@ -181,10 +254,14 @@ export function mapAnkiCardToSchedule(params: {
     } else if (srs.due > 0 && srs.due < 100_000) {
       dueMs = crtMs + srs.due * DAY_MS;
     }
-  } else if (queue === "Suspended") {
+  } else if (queue === "Suspended" || isBuried) {
+    // Preserve original due timestamp/day without shifting +1 day
     if (srs.due > 1_000_000_000) {
       dueMs = srs.due * 1000;
-    } else if (srs.type === 2 && Number.isFinite(srs.due)) {
+    } else if (
+      (srs.type === 2 || srs.type === 1 || srs.type === 3) &&
+      Number.isFinite(srs.due)
+    ) {
       dueMs = crtMs + srs.due * DAY_MS;
     }
   }
@@ -210,8 +287,14 @@ export function mapAnkiCardToSchedule(params: {
     new Date(now.getTime() - DAY_MS),
   );
 
+  const buriedDayKey = isBuried
+    ? (params.todayDayKey ?? getAnkiDayKey(now))
+    : null;
+  const fsrsData = parseFsrsCardData(srs.data);
+
   return {
     queue,
+    cardType,
     step,
     interval,
     easeFactor,
@@ -220,6 +303,11 @@ export function mapAnkiCardToSchedule(params: {
     due,
     lastReviewedAt,
     createdAt,
+    buriedDayKey,
+    stability: fsrsData.stability,
+    difficulty: fsrsData.difficulty,
+    desiredRetention: fsrsData.desiredRetention,
+    decay: fsrsData.decay,
   };
 }
 

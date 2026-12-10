@@ -22,6 +22,7 @@ import {
 import {
   IconBooks,
   IconBrain,
+  IconChecklist,
   IconCloudDownload,
   IconDatabase,
   IconFolder,
@@ -30,6 +31,7 @@ import {
   IconPlus,
   IconSchool,
   IconSearch,
+  IconStarFilled,
 } from "@tabler/icons-react";
 
 import { menuEventChannel } from "../../events/menu";
@@ -126,9 +128,10 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
   const sectionLabelColor = useColorModeValue("gray.500", "gray.400");
 
   const isPortal = router.pathname === "/";
+  const isTracker = router.pathname.startsWith("/tracker");
   const isIelts = router.pathname.startsWith("/ielts");
   const isCourses = router.pathname.startsWith("/courses");
-  const isQuiz = !isPortal && !isIelts && !isCourses;
+  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses;
 
   const [ieltsSearch, setIeltsSearch] = React.useState("");
   const [coursesSearch, setCoursesSearch] = React.useState("");
@@ -173,6 +176,24 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
       pb="max(24px, env(safe-area-inset-bottom))"
     >
       <Stack spacing={6} maxW="lg" mx="auto">
+        {/* Favorites Quick Access */}
+        {session?.user && (
+          <Button
+            size="sm"
+            h="42px"
+            rounded="xl"
+            variant="outline"
+            colorScheme="gray"
+            leftIcon={<IconStarFilled size={16} color="#ECC94B" />}
+            onClick={() => {
+              onClose();
+              menuEventChannel.emit("openFavorites");
+            }}
+          >
+            Favorites
+          </Button>
+        )}
+
         {/* Workspace Switcher */}
         <Stack spacing={2}>
           <Text
@@ -185,6 +206,20 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
             Workspace
           </Text>
           <SimpleGrid columns={2} spacing={2}>
+            <Button
+              size="sm"
+              h="40px"
+              rounded="xl"
+              variant={isTracker ? "solid" : "outline"}
+              colorScheme={isTracker ? "green" : "gray"}
+              leftIcon={<IconChecklist size={16} />}
+              onClick={async () => {
+                onClose();
+                await router.push("/tracker");
+              }}
+            >
+              Tracker
+            </Button>
             <Button
               size="sm"
               h="40px"
