@@ -318,13 +318,13 @@ describe("Anki Progress Import & Stats Integration", () => {
     expect(s108.lapses).toBe(8);
     expect(s108.due.getTime()).toBeLessThan(now.getTime());
 
-    // 9. Buried Review (-2) -> Review
+    // 9. Buried Review (-2) -> SchedBuried (v3 preserves buried queue)
     const s109 = mapAnkiCardToSchedule({
       srs: byId.get("109")?.srs,
       collectionCreatedAt: parsed.collectionCreatedAt,
       now,
     })!;
-    expect(s109.queue).toBe("Review");
+    expect(s109.queue).toBe("SchedBuried");
     expect(s109.interval).toBe(12);
 
     // Feed mapped schedules and revlogs into computeAnkiDeckStats(all time)
@@ -374,7 +374,7 @@ describe("Anki Progress Import & Stats Integration", () => {
       newCards: 1,
       learn: 3, // 102, 103, 105
       relearn: 1, // 104
-      young: 2, // 106 (8d), 109 (12d)
+      young: 1, // 106 (8d); 109 is SchedBuried
       mature: 1, // 107 (60d)
       suspended: 1, // 108
       total: 9,

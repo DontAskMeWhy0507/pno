@@ -35,6 +35,15 @@
       "dependsOn": ["^lint"],
       "passThroughEnv": ["ANALYZE"]
     },
+    "type-check": {
+      "dependsOn": ["^db:generate"]
+    },
+    "db:generate": {
+      "cache": false
+    },
+    "db:push": {
+      "cache": false
+    },
     "dev": {
       "cache": false
     }
@@ -62,6 +71,7 @@
     "NEXT_PUBLIC_CDN_WORKER_ENDPOINT",
     "NEXT_PUBLIC_CGI_ENDPOINT",
     "NEXT_PUBLIC_TELEMETRY_HOST",
-    "NEXT_PUBLIC_TELEMETRY_KEY"
+    "NEXT_PUBLIC_TELEMETRY_KEY",
+    "NEXT_PUBLIC_DATA_VERSION"
   ]
 }

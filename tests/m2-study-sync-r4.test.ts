@@ -1,4 +1,3 @@
-import { describe, expect, spyOn, test } from "bun:test";
 import { TestQuestionType, type TermWithDistractors, type StudiableTermWithDistractors } from "@pno/interfaces";
 import {
   enqueueSerializedAnkiMutation,
@@ -263,6 +262,18 @@ describe("syncRouter versions", () => {
       ieltsAttempt: {
         aggregate: async () => ({ _max: { completedAt: null }, _count: { _all: 0 } }),
       },
+      courseCustom: {
+        aggregate: async () => ({ _max: { updatedAt: null }, _count: { _all: 0 } }),
+      },
+      courseProgress: {
+        aggregate: async () => ({ _max: { updatedAt: null }, _count: { _all: 0 } }),
+      },
+      personalTracker: {
+        findUnique: async () => null,
+      },
+      userFavorites: {
+        findUnique: async () => null,
+      },
     };
 
     const mockLogger: { with: () => typeof mockLogger; error: () => void } = {
@@ -284,6 +295,9 @@ describe("syncRouter versions", () => {
     });
     expect(v1.quizVersion).toBe(v2.quizVersion);
     expect(v1.ankiVersion).toBe(v2.ankiVersion);
+    expect(v1.coursesVersion).toBe(v2.coursesVersion);
+    expect(v1.trackerVersion).toBe(v2.trackerVersion);
+    expect(v1.favoritesVersion).toBe(v2.favoritesVersion);
 
     ankiUpdatedAt = new Date("2026-12-02T01:00:00Z");
     ankiCount = 11;
@@ -434,10 +448,28 @@ describe("use-learn-store", () => {
   });
 });
 
+function spyOnJsonParse() {
+  const origParse = JSON.parse;
+  let calls = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    calls += 1;
+    return origParse(...args);
+  }) as typeof JSON.parse;
+  return {
+    getCalls: () => calls,
+    mockClear: () => {
+      calls = 0;
+    },
+    mockRestore: () => {
+      JSON.parse = origParse;
+    },
+  };
+}
+
 describe("ielts storage cache & AbortSignal", () => {
   test("caches localStorage JSON reads, invalidates on writes and external edits, and passes AbortSignal", async () => {
     const backing = installStorageMock();
-    const parseSpy = spyOn(JSON, "parse");
+    const parseSpy = spyOnJsonParse();
 
     try {
       const sampleExam: Exam = {
@@ -467,7 +499,7 @@ describe("ielts storage cache & AbortSignal", () => {
       expect(first.length).toBe(1);
       expect(second.length).toBe(1);
       // Repeated reads hit cache without JSON.parse
-      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(parseSpy.getCalls()).toBe(0);
 
       // Shallow-copy protection
       first.push({ ...sampleExam, id: "mutated" });
@@ -479,7 +511,7 @@ describe("ielts storage cache & AbortSignal", () => {
         JSON.stringify([sampleExam, { ...sampleExam, id: "custom-exam-2" }]),
       );
       expect(getCustomExams().length).toBe(2);
-      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(parseSpy.getCalls()).toBe(1);
 
       createCollection("Test Collection M2");
       renameCollection("Test Collection M2", "Renamed Collection M2");
@@ -525,7 +557,7 @@ describe("ielts storage cache & AbortSignal", () => {
 describe("courses storage cache", () => {
   test("caches progress/custom/deleted reads and updates immediately on writes and external changes", () => {
     const backing = installStorageMock();
-    const parseSpy = spyOn(JSON, "parse");
+    const parseSpy = spyOnJsonParse();
 
     try {
       const course: CourseDetail = {
@@ -563,20 +595,18 @@ describe("courses storage cache", () => {
       expect(loadCustomCourses()["course-m2-1"]?.title).toBe("Course M2");
       expect(loadCustomCourses()["course-m2-1"]?.title).toBe("Course M2");
       expect(loadDeletedCourseIds()).toEqual([]);
-      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(parseSpy.getCalls()).toBe(0);
 
       let prog = loadCoursesProgress();
       prog = toggleLessonCompleted(prog, "course-m2-1", "l1", true);
       prog = saveQuizState(prog, "course-m2-1", "l1", {
         answers: { q1: 0 },
-        submitted: true,
-        score: 1,
-        total: 1,
+        checked: { q1: true },
       });
       prog = savePracticeDraft(prog, "course-m2-1", "l1", "print(1)");
       expect(loadCoursesProgress().courses["course-m2-1"]?.completedLessons).toEqual(["l1"]);
       expect(loadCoursesProgress().courses["course-m2-1"]?.practiceDrafts["l1"]).toBe("print(1)");
-      expect(parseSpy).toHaveBeenCalledTimes(0);
+      expect(parseSpy.getCalls()).toBe(0);
 
       deleteCourseLocal("course-m2-1", true);
       expect(loadDeletedCourseIds()).toEqual(["course-m2-1"]);
@@ -584,7 +614,7 @@ describe("courses storage cache", () => {
 
       backing.set("pno_courses_deleted_v1", JSON.stringify(["ext-course"]));
       expect(loadDeletedCourseIds()).toEqual(["ext-course"]);
-      expect(parseSpy).toHaveBeenCalledTimes(1);
+      expect(parseSpy.getCalls()).toBe(1);
 
       const hydrated = hydrateCoursesFromCloud(
         [{ courseId: "course-m2-1", deleted: false, data: course }],

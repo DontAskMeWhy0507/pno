@@ -47,6 +47,12 @@ import {
   toggleLessonCompleted,
 } from "./utils/storage";
 
+const DATA_VERSION = process.env.NEXT_PUBLIC_DATA_VERSION;
+
+function withDataVersion(url: string): string {
+  return DATA_VERSION ? `${url}?v=${encodeURIComponent(DATA_VERSION)}` : url;
+}
+
 export default function CoursesApp() {
   const toast = useToast();
   const { data: session, status } = useSession();
@@ -210,7 +216,9 @@ export default function CoursesApp() {
           cloudProgUpdatedMap.set(p.courseId, ts);
         }
 
-        for (const [cid, localProg] of Object.entries(localProgBefore.courses)) {
+        for (const [cid, localProg] of Object.entries(
+          localProgBefore.courses,
+        )) {
           if (cloudDeletedSet.has(cid)) continue;
           const cloudTs = cloudProgUpdatedMap.get(cid);
           if (cloudTs === undefined || (localProg.updatedAt ?? 0) > cloudTs) {
@@ -230,7 +238,9 @@ export default function CoursesApp() {
   // Load lightweight built-in manifest once
   React.useEffect(() => {
     const controller = new AbortController();
-    fetch("/courses-data/manifest.json", { signal: controller.signal })
+    fetch(withDataVersion("/courses-data/manifest.json"), {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<CoursesManifest>;
@@ -315,7 +325,7 @@ export default function CoursesApp() {
       if (customCourses[cid]) return customCourses[cid]!;
       if (courseCache[cid]) return courseCache[cid]!;
       const res = await fetch(
-        `/courses-data/${encodeURIComponent(cid)}.json`,
+        withDataVersion(`/courses-data/${encodeURIComponent(cid)}.json`),
         signal ? { signal } : undefined,
       );
       if (!res.ok) throw new Error(`Course not found (${res.status})`);
@@ -340,7 +350,7 @@ export default function CoursesApp() {
     setLoadingCourseId(cid);
     setCourseError(null);
 
-    fetch(`/courses-data/${encodeURIComponent(cid)}.json`, {
+    fetch(withDataVersion(`/courses-data/${encodeURIComponent(cid)}.json`), {
       signal: controller.signal,
     })
       .then((res) => {

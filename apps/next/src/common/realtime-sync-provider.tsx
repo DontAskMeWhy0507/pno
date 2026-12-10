@@ -43,7 +43,10 @@ const SHARED_FEATURE_PREFIXES = [
 ];
 
 function clearSharedFeatureLocalCaches(): void {
-  if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+  if (
+    typeof window === "undefined" ||
+    typeof window.localStorage === "undefined"
+  ) {
     return;
   }
   try {
@@ -86,6 +89,7 @@ export default function RealtimeSyncProvider() {
   const prevFavoritesVersionRef = React.useRef<string | null>(null);
   const migratedFavoritesUserRef = React.useRef<string | null>(null);
   const lastFavoritesHydratedAtRef = React.useRef<number>(0);
+  const pendingFavoritesOpsRef = React.useRef<number>(0);
 
   React.useEffect(() => {
     prevQuizVersionRef.current = null;
@@ -99,7 +103,10 @@ export default function RealtimeSyncProvider() {
 
   React.useEffect(() => {
     if (status !== "authenticated" || !userId) return;
-    if (typeof window === "undefined" || typeof window.localStorage === "undefined") {
+    if (
+      typeof window === "undefined" ||
+      typeof window.localStorage === "undefined"
+    ) {
       return;
     }
     try {
@@ -152,16 +159,84 @@ export default function RealtimeSyncProvider() {
     staleTime: 10_000,
   });
 
+  const normalizeFavoritesList = React.useCallback(
+    (raw: unknown): FavoriteItem[] | null => {
+      if (!Array.isArray(raw)) return null;
+      return raw.filter(isValidFavoriteItem).map((item) => ({
+        ...item,
+        addedAt: typeof item.addedAt === "number" ? item.addedAt : Date.now(),
+      }));
+    },
+    [],
+  );
+
   const saveFavoritesMutation = api.favorites.save.useMutation({
-    onSuccess: () => {
+    onMutate: () => {
+      pendingFavoritesOpsRef.current += 1;
+    },
+    onSuccess: (data) => {
       broadcastSync("favorites");
+      if (pendingFavoritesOpsRef.current <= 1) {
+        const valid = normalizeFavoritesList(data?.items);
+        if (valid) replaceLocalFavorites(valid);
+      }
+    },
+    onSettled: () => {
+      pendingFavoritesOpsRef.current = Math.max(
+        0,
+        pendingFavoritesOpsRef.current - 1,
+      );
     },
   });
+  const addFavoriteMutation = api.favorites.add.useMutation({
+    onMutate: () => {
+      pendingFavoritesOpsRef.current += 1;
+    },
+    onSuccess: (data) => {
+      broadcastSync("favorites");
+      if (pendingFavoritesOpsRef.current <= 1) {
+        const valid = normalizeFavoritesList(data?.items);
+        if (valid) replaceLocalFavorites(valid);
+      }
+    },
+    onSettled: () => {
+      pendingFavoritesOpsRef.current = Math.max(
+        0,
+        pendingFavoritesOpsRef.current - 1,
+      );
+    },
+  });
+  const removeFavoriteMutation = api.favorites.remove.useMutation({
+    onMutate: () => {
+      pendingFavoritesOpsRef.current += 1;
+    },
+    onSuccess: (data) => {
+      broadcastSync("favorites");
+      if (pendingFavoritesOpsRef.current <= 1) {
+        const valid = normalizeFavoritesList(data?.items);
+        if (valid) replaceLocalFavorites(valid);
+      }
+    },
+    onSettled: () => {
+      pendingFavoritesOpsRef.current = Math.max(
+        0,
+        pendingFavoritesOpsRef.current - 1,
+      );
+    },
+  });
+
   const saveFavoritesRef = React.useRef(saveFavoritesMutation.mutate);
   saveFavoritesRef.current = saveFavoritesMutation.mutate;
+  const addFavoriteRef = React.useRef(addFavoriteMutation.mutate);
+  addFavoriteRef.current = addFavoriteMutation.mutate;
+  const removeFavoriteRef = React.useRef(removeFavoriteMutation.mutate);
+  removeFavoriteRef.current = removeFavoriteMutation.mutate;
 
   React.useEffect(() => {
     if (status !== "authenticated" || !userId || !favoritesQuery.isFetched) {
+      return;
+    }
+    if (pendingFavoritesOpsRef.current > 0) {
       return;
     }
     if (favoritesQuery.dataUpdatedAt === lastFavoritesHydratedAtRef.current) {
@@ -175,20 +250,14 @@ export default function RealtimeSyncProvider() {
         migratedFavoritesUserRef.current = userId;
         const local = loadFavorites();
         if (local.length > 0) {
-          saveFavoritesRef.current({ items: local });
+          saveFavoritesRef.current({ items: local, mode: "merge" });
         }
       }
       return;
     }
 
-    if (Array.isArray(cloudRow.items)) {
-      const valid = (cloudRow.items as unknown[])
-        .filter(isValidFavoriteItem)
-        .map((item) => ({
-          ...item,
-          addedAt:
-            typeof item.addedAt === "number" ? item.addedAt : Date.now(),
-        }));
+    const valid = normalizeFavoritesList(cloudRow.items);
+    if (valid) {
       replaceLocalFavorites(valid);
     }
   }, [
@@ -197,15 +266,26 @@ export default function RealtimeSyncProvider() {
     favoritesQuery.isFetched,
     favoritesQuery.data,
     favoritesQuery.dataUpdatedAt,
+    normalizeFavoritesList,
   ]);
 
   React.useEffect(() => {
     if (status !== "authenticated") return;
-    const onLocalWrite = (items: FavoriteItem[]) => {
-      saveFavoritesRef.current({ items });
+    const onLocalAdd = (item: FavoriteItem) => {
+      addFavoriteRef.current(item);
     };
+    const onLocalRemove = (id: string) => {
+      removeFavoriteRef.current({ id });
+    };
+    const onLocalWrite = (items: FavoriteItem[]) => {
+      saveFavoritesRef.current({ items, mode: "merge" });
+    };
+    menuEventChannel.on("favoritesLocalAdd", onLocalAdd);
+    menuEventChannel.on("favoritesLocalRemove", onLocalRemove);
     menuEventChannel.on("favoritesLocalWrite", onLocalWrite);
     return () => {
+      menuEventChannel.off("favoritesLocalAdd", onLocalAdd);
+      menuEventChannel.off("favoritesLocalRemove", onLocalRemove);
       menuEventChannel.off("favoritesLocalWrite", onLocalWrite);
     };
   }, [status]);

@@ -23,6 +23,11 @@ const withBundleAnalyzer = (await import("@next/bundle-analyzer")).default({
 });
 
 const appVersion = pjson.version;
+const dataVersion =
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  (process.env.VERCEL_GIT_COMMIT_SHA
+    ? process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 12)
+    : `build-${Date.now()}`);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -50,6 +55,9 @@ const getConsoleRewrites = async () => {
 
 /** @type {import("next").NextConfig} */
 let config = {
+  env: {
+    NEXT_PUBLIC_DATA_VERSION: dataVersion,
+  },
   generateBuildId: async () => {
     if (process.env.VERCEL_DEPLOYMENT_ID) {
       return process.env.VERCEL_DEPLOYMENT_ID;
@@ -203,7 +211,7 @@ let config = {
       headers: [
         {
           key: "Cache-Control",
-          value: "public, max-age=31536000, immutable",
+          value: "public, max-age=3600, stale-while-revalidate=86400",
         },
       ],
     },
@@ -212,7 +220,16 @@ let config = {
       headers: [
         {
           key: "Cache-Control",
-          value: "public, max-age=31536000, immutable",
+          value: "public, max-age=3600, stale-while-revalidate=86400",
+        },
+      ],
+    },
+    {
+      source: "/courses-data/manifest.json",
+      headers: [
+        {
+          key: "Cache-Control",
+          value: "public, max-age=0, must-revalidate",
         },
       ],
     },

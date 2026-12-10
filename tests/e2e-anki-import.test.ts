@@ -80,32 +80,32 @@ describe("E2E Anki Import & Feature Parity Verification", () => {
     };
 
     // Cycle 1: Rate Good (3) on first step -> moves to step 1 (10m)
-    card = calculateNextSchedule(card, 3, now);
+    card = calculateNextSchedule(card, 3, now, { enableFuzz: false });
     expect(card.queue).toBe("Learning");
     expect(card.step).toBe(1);
     expect(card.reps).toBe(1);
     expect(getIntervalEstimateLabel(card, 3, now)).toBe("1d");
 
     // Cycle 2: Rate Good (3) on final step -> graduates to Review with 1 day interval
-    card = calculateNextSchedule(card, 3, card.due);
+    card = calculateNextSchedule(card, 3, card.due, { enableFuzz: false });
     expect(card.queue).toBe("Review");
     expect(card.interval).toBe(1);
     expect(card.reps).toBe(2);
 
     // Cycle 3: Next day, review card and rate Good (3) -> interval becomes 1 * 2.5 = 3 days
     const day2 = new Date(card.due);
-    card = calculateNextSchedule(card, 3, day2);
+    card = calculateNextSchedule(card, 3, day2, { enableFuzz: false });
     expect(card.queue).toBe("Review");
     expect(card.interval).toBe(3); // Math.round(1 * 2.5) = 3
     expect(card.reps).toBe(3);
 
     // Cycle 4: User forgets and rates Again (1) -> card lapses, resets to learning, ease drops to 2300
     const day5 = new Date(card.due);
-    card = calculateNextSchedule(card, 1, day5);
+    card = calculateNextSchedule(card, 1, day5, { enableFuzz: false });
     expect(card.queue).toBe("Learning");
     expect(card.step).toBe(0);
     expect(card.lapses).toBe(1);
     expect(card.easeFactor).toBe(2300);
-    expect(getIntervalEstimateLabel(card, 1, day5)).toBe("< 1m");
+    expect(getIntervalEstimateLabel(card, 1, day5)).toBe("< 10m");
   });
 });

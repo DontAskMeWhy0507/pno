@@ -32,6 +32,12 @@ const STORAGE_KEY_DELETED_COLLECTIONS = 'ielts_deleted_collections_v2';
 const fullExamCache = new Map<string, Exam>();
 const storageJsonCache = new Map<string, { raw: string | null; value: unknown }>();
 
+const DATA_VERSION = process.env.NEXT_PUBLIC_DATA_VERSION;
+
+function withDataVersion(url: string): string {
+  return DATA_VERSION ? `${url}?v=${encodeURIComponent(DATA_VERSION)}` : url;
+}
+
 function readCachedStorageJson<T>(key: string, fallback: () => T): T {
   const raw = localStorage.getItem(key);
   const hit = storageJsonCache.get(key);
@@ -182,7 +188,7 @@ export async function loadFullExam(
   if (!dataFile) return undefined;
 
   const res = await fetch(
-    `/ielts-data/${encodeURIComponent(dataFile)}`,
+    withDataVersion(`/ielts-data/${encodeURIComponent(dataFile)}`),
     options?.signal ? { signal: options.signal } : undefined
   );
   if (!res.ok) {

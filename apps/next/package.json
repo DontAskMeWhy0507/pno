@@ -10,6 +10,7 @@
     "dev": "next dev",
     "lint": "next lint",
     "lint:report": "eslint . --format json --output-file ../../lint-results/next.json",
+    "type-check": "tsc --noEmit",
     "start": "next start",
     "theme": "chakra-cli tokens src/lib/chakra-theme.ts"
   },

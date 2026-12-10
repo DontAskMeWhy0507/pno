@@ -103,8 +103,8 @@ describe("AnkiConnect sync helpers", () => {
       },
       { nowMs, dayStartMs, ankiToday: 105 },
     );
-    expect(buriedReview.queue).toBe("Review");
-    expect(buriedReview.due.getTime()).toBe(dayStartMs + DAY_MS);
+    expect(buriedReview.queue).toBe("SchedBuried");
+    expect(buriedReview.due.getTime()).toBe(dayStartMs);
 
     const autoBuriedLearning = mapAnkiConnectCardToSchedule(
       {
@@ -119,8 +119,8 @@ describe("AnkiConnect sync helpers", () => {
       },
       { nowMs, dayStartMs, ankiToday: 105 },
     );
-    expect(autoBuriedLearning.queue).toBe("Learning");
-    expect(autoBuriedLearning.due.getTime()).toBe(dayStartMs + DAY_MS);
+    expect(autoBuriedLearning.queue).toBe("UserBuried");
+    expect(autoBuriedLearning.due.getTime()).toBe(learningDueSec * 1000);
   });
 
   test("mapAnkiConnectCardToSchedule computes exact ankiToday due dates and today review guards", () => {

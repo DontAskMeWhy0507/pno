@@ -60,18 +60,23 @@ export function toggleFavorite(item: Omit<FavoriteItem, "addedAt">): {
 } {
   const current = loadFavorites();
   const exists = current.some((f) => f.id === item.id);
-  const next = exists
-    ? current.filter((f) => f.id !== item.id)
-    : [{ ...item, addedAt: Date.now() }, ...current];
+  if (exists) {
+    const next = current.filter((f) => f.id !== item.id);
+    persistFavorites(next);
+    menuEventChannel.emit("favoritesLocalRemove", item.id);
+    return { added: false, items: next };
+  }
+  const addedItem: FavoriteItem = { ...item, addedAt: Date.now() };
+  const next = [addedItem, ...current];
   persistFavorites(next);
-  menuEventChannel.emit("favoritesLocalWrite", next);
-  return { added: !exists, items: next };
+  menuEventChannel.emit("favoritesLocalAdd", addedItem);
+  return { added: true, items: next };
 }
 
 export function removeFavorite(id: string): FavoriteItem[] {
   const next = loadFavorites().filter((f) => f.id !== id);
   persistFavorites(next);
-  menuEventChannel.emit("favoritesLocalWrite", next);
+  menuEventChannel.emit("favoritesLocalRemove", id);
   return next;
 }
 

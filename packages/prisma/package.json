@@ -13,6 +13,7 @@
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
+    "db:generate": "prisma generate",
     "generate": "prisma generate",
     "postinstall": "prisma generate"
   },

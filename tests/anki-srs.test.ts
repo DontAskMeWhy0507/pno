@@ -189,7 +189,7 @@ describe("Anki V3 / SM-2 SRS Engine", () => {
 
   test("parseStepsString and formatStepsString handle minutes, hours, and days", () => {
     expect(parseStepsString("1m 10m 1d")).toEqual([1, 10, 1440]);
-    expect(parseStepsString("30s 2h")).toEqual([1, 120]);
+    expect(parseStepsString("30s 2h")).toEqual([0.5, 120]);
     expect(formatStepsString([1, 10, 1440])).toBe("1m 10m 1d");
   });
 
