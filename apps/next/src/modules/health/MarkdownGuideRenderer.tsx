@@ -57,11 +57,28 @@ export function extractToc(markdown: string): TocItem[] {
   return items;
 }
 
-function formatMathExpression(expr: string): string {
-  return expr
-    .replace(/\\times/g, "×")
-    .replace(/\^\{([^}]+)\}/g, "^$1")
-    .trim();
+function renderMathExpression(expr: string, key: string): React.ReactNode {
+  const normalized = expr.replace(/\\times/g, "×").trim();
+  const supParts = normalized.split(/\^\{([^}]+)\}/g);
+  return (
+    <Text
+      as="span"
+      key={key}
+      fontFamily="mono"
+      fontSize="0.92em"
+      fontWeight={600}
+    >
+      {supParts.map((part, idx) =>
+        idx % 2 === 1 ? (
+          <Box as="sup" key={`${key}-sup-${idx}`} fontSize="0.72em">
+            {part}
+          </Box>
+        ) : (
+          <React.Fragment key={`${key}-txt-${idx}`}>{part}</React.Fragment>
+        ),
+      )}
+    </Text>
+  );
 }
 
 function renderInline(text: string, keyPrefix = ""): React.ReactNode[] {
@@ -81,6 +98,11 @@ function renderInlineSegment(
   segment: string,
   keyPrefix: string,
 ): React.ReactNode[] {
+  // Handle nested italic pattern like *Clinical Trial (*The Health Suite*):*
+  const normalizedSegment = segment.replace(
+    /\*([^*]+)\(\*([^*]+)\*\):?\*/g,
+    (_, outer: string, inner: string) => `*${outer}(${inner}):*`,
+  );
   const tokenRegex =
     /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$]+\$|https?:\/\/[^\s)>]+)/g;
   const result: React.ReactNode[] = [];
@@ -88,9 +110,9 @@ function renderInlineSegment(
   let match: RegExpExecArray | null;
   let tokenIdx = 0;
 
-  while ((match = tokenRegex.exec(segment)) !== null) {
+  while ((match = tokenRegex.exec(normalizedSegment)) !== null) {
     if (match.index > lastIndex) {
-      result.push(segment.slice(lastIndex, match.index));
+      result.push(normalizedSegment.slice(lastIndex, match.index));
     }
 
     const token = match[0];
@@ -132,6 +154,8 @@ function renderInlineSegment(
           py={0.5}
           rounded="md"
           colorScheme="gray"
+          whiteSpace="pre-wrap"
+          wordBreak="break-word"
         >
           {token.slice(1, -1)}
         </Code>,
@@ -149,17 +173,7 @@ function renderInlineSegment(
         </Text>,
       );
     } else if (token.startsWith("$") && token.endsWith("$")) {
-      result.push(
-        <Text
-          as="span"
-          key={key}
-          fontFamily="mono"
-          fontSize="0.92em"
-          fontWeight={600}
-        >
-          {formatMathExpression(token.slice(1, -1))}
-        </Text>,
-      );
+      result.push(renderMathExpression(token.slice(1, -1), key));
     } else if (token.startsWith("http://") || token.startsWith("https://")) {
       // Strip trailing punctuation if any
       const cleanUrl = token.replace(/[.,;)]+$/, "");
@@ -186,8 +200,8 @@ function renderInlineSegment(
     lastIndex = tokenRegex.lastIndex;
   }
 
-  if (lastIndex < segment.length) {
-    result.push(segment.slice(lastIndex));
+  if (lastIndex < normalizedSegment.length) {
+    result.push(normalizedSegment.slice(lastIndex));
   }
 
   return result;
@@ -279,9 +293,9 @@ function parseListBlock(
 function renderListNode(node: ListNode, key: string): React.ReactNode {
   const ListComp = node.ordered ? OrderedList : UnorderedList;
   return (
-    <ListComp key={key} spacing={1.5} pl={5} my={2}>
+    <ListComp key={key} spacing={2} pl={5} my={2.5}>
       {node.items.map((item, idx) => (
-        <ListItem key={`${key}-li-${idx}`} lineHeight="tall">
+        <ListItem key={`${key}-li-${idx}`} lineHeight={1.75}>
           <Text as="span">
             {renderInline(item.content, `${key}-li-${idx}`)}
           </Text>
@@ -525,11 +539,13 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
                   {headers.map((_, cIdx) => (
                     <Td
                       key={`td-${tableStart}-${rIdx}-${cIdx}`}
-                      py={3}
+                      py={3.5}
+                      px={4}
                       fontSize="sm"
-                      lineHeight="tall"
+                      lineHeight={1.65}
                       whiteSpace="normal"
                       verticalAlign="top"
+                      minW={cIdx === 0 ? "120px" : "180px"}
                     >
                       {renderInline(
                         row[cIdx] ?? "",
@@ -580,7 +596,7 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
 
     if (paraLines.length > 0) {
       elements.push(
-        <Text key={`p-${paraStart}`} my={2.5} lineHeight="tall">
+        <Text key={`p-${paraStart}`} my={3} lineHeight={1.75}>
           {renderInline(paraLines.join(" "), `p-${paraStart}`)}
         </Text>,
       );
@@ -589,5 +605,15 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
     }
   }
 
-  return <Box>{elements}</Box>;
+  return (
+    <Box
+      fontSize={{ base: "15px", md: "16px" }}
+      lineHeight={1.75}
+      sx={{
+        "& > h1:first-of-type": { mt: 0 },
+      }}
+    >
+      {elements}
+    </Box>
+  );
 };

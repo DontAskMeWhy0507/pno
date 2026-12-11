@@ -111,16 +111,55 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
   metadata,
 }) => {
   const [searchQuery, setSearchQuery] = React.useState("");
+  const [activeId, setActiveId] = React.useState<string>("");
+  const [scrollProgress, setScrollProgress] = React.useState(0);
   const toc: TocItem[] = React.useMemo(() => extractToc(markdown), [markdown]);
   const { intro, sections } = React.useMemo(
     () => splitTopLevelSections(markdown),
     [markdown],
   );
 
+  React.useEffect(() => {
+    const onScroll = () => {
+      const docHeight =
+        document.documentElement.scrollHeight - window.innerHeight;
+      if (docHeight > 0) {
+        setScrollProgress(
+          Math.min(100, Math.max(0, (window.scrollY / docHeight) * 100)),
+        );
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  React.useEffect(() => {
+    const headingElements = toc
+      .map((item) => document.getElementById(item.id))
+      .filter((el): el is HTMLElement => el !== null);
+    if (headingElements.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((e) => e.isIntersecting);
+        if (visible?.target.id) {
+          setActiveId(visible.target.id);
+        }
+      },
+      { rootMargin: "-96px 0px -65% 0px", threshold: 0.1 },
+    );
+
+    headingElements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [toc, searchQuery]);
+
   const cardBg = useColorModeValue("white", "gray.800");
   const borderColor = useColorModeValue("gray.200", "gray.700");
   const mutedColor = useColorModeValue("gray.600", "gray.400");
   const tocHoverBg = useColorModeValue("red.50", "whiteAlpha.100");
+  const tocActiveBg = useColorModeValue("red.50", "rgba(254, 178, 178, 0.14)");
+  const tocActiveColor = useColorModeValue("red.600", "red.300");
   const heroBg = useColorModeValue(
     "linear(to-br, red.50, orange.50)",
     "linear(to-br, gray.800, gray.850)",
@@ -151,244 +190,270 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
   };
 
   return (
-    <Container maxW="7xl" py={{ base: 6, md: 10 }} px={{ base: 4, sm: 6 }}>
-      <VStack spacing={6} align="stretch">
-        {/* Hero Header */}
-        <Box
-          bgGradient={heroBg}
-          borderWidth="1.5px"
-          borderColor={borderColor}
-          rounded="2xl"
-          p={{ base: 5, md: 8 }}
-          shadow="sm"
-        >
-          <Stack spacing={4}>
-            <Flex
-              justify="space-between"
-              align={{ base: "flex-start", sm: "center" }}
-              direction={{ base: "column", sm: "row" }}
-              gap={3}
-            >
-              <HStack spacing={2.5} flexWrap="wrap">
-                <Badge
-                  colorScheme="red"
-                  px={3}
-                  py={1}
-                  rounded="full"
-                  fontSize="xs"
-                  fontWeight={700}
-                >
-                  <HStack spacing={1.5}>
-                    <Icon as={IconHeartbeat} boxSize={3.5} />
-                    <span>Health &amp; Longevity Master Guide</span>
-                  </HStack>
-                </Badge>
-                <Badge
-                  colorScheme="gray"
-                  variant="subtle"
-                  px={2.5}
-                  py={1}
-                  rounded="full"
-                  fontSize="xs"
-                >
-                  Updated {formattedDate}
-                </Badge>
-              </HStack>
-              <Text fontSize="xs" color={mutedColor} fontWeight={600}>
-                8 Sections • 11 Consolidated Sources
-              </Text>
-            </Flex>
-
-            <Heading
-              as="h1"
-              fontFamily={outfit.style.fontFamily}
-              fontSize={{ base: "2xl", md: "3xl" }}
-              fontWeight={800}
-              lineHeight={1.2}
-            >
-              Health, Longevity, Nutrition &amp; Behavioral Psychology
-            </Heading>
-
-            <Text fontSize={{ base: "sm", md: "md" }} color={mutedColor}>
-              {metadata.summary}
-            </Text>
-
-            <Flex
-              gap={3}
-              direction={{ base: "column", md: "row" }}
-              align={{ base: "stretch", md: "center" }}
-              pt={1}
-            >
-              <InputGroup maxW={{ md: "420px" }} size="md">
-                <InputLeftElement pointerEvents="none" color="gray.400">
-                  <IconSearch size={17} />
-                </InputLeftElement>
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter sections (e.g. sleep, caffeine, eczema, Zone 2)..."
-                  bg={cardBg}
-                  rounded="xl"
-                  borderWidth="1.5px"
-                  borderColor={borderColor}
-                />
-              </InputGroup>
-
-              {/* Mobile Section Jump */}
-              <Box display={{ base: "block", lg: "none" }}>
-                <Select
-                  placeholder="Jump to section..."
-                  bg={cardBg}
-                  rounded="xl"
-                  borderWidth="1.5px"
-                  borderColor={borderColor}
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    const el = document.getElementById(e.target.value);
-                    el?.scrollIntoView({ behavior: "smooth" });
-                  }}
-                >
-                  {toc
-                    .filter((item) => item.level === 2)
-                    .map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.title}
-                      </option>
-                    ))}
-                </Select>
-              </Box>
-            </Flex>
-          </Stack>
-        </Box>
-
-        {/* Main Content + Sticky TOC */}
-        <Grid
-          templateColumns={{ base: "1fr", lg: "280px 1fr" }}
-          gap={6}
-          alignItems="start"
-        >
-          {/* Desktop Sticky TOC */}
+    <>
+      <Box
+        position="fixed"
+        top={0}
+        left={0}
+        h="3px"
+        w={`${scrollProgress}%`}
+        bgGradient="linear(to-r, red.500, orange.400)"
+        zIndex={1200}
+        transition="width 100ms ease-out"
+        pointerEvents="none"
+      />
+      <Container maxW="7xl" py={{ base: 6, md: 10 }} px={{ base: 4, sm: 6 }}>
+        <VStack spacing={6} align="stretch">
+          {/* Hero Header */}
           <Box
-            display={{ base: "none", lg: "block" }}
-            position="sticky"
-            top="92px"
-            maxH="calc(100vh - 112px)"
-            overflowY="auto"
-            bg={cardBg}
-            borderWidth="1.5px"
-            borderColor={borderColor}
-            rounded="2xl"
-            p={4}
-            shadow="sm"
-          >
-            <HStack
-              spacing={2}
-              mb={3}
-              pb={2}
-              borderBottomWidth="1px"
-              borderColor={borderColor}
-            >
-              <Icon as={IconListTree} boxSize={4} color="red.500" />
-              <Text
-                fontFamily={outfit.style.fontFamily}
-                fontWeight={700}
-                fontSize="sm"
-              >
-                Table of Contents
-              </Text>
-            </HStack>
-            <VStack align="stretch" spacing={0.5}>
-              {toc.map((item) => (
-                <ChakraLink
-                  key={item.id}
-                  href={`#${item.id}`}
-                  px={2.5}
-                  py={1.5}
-                  pl={item.level === 3 ? 5 : 2.5}
-                  rounded="lg"
-                  fontSize={item.level === 2 ? "xs" : "2xs"}
-                  fontWeight={item.level === 2 ? 700 : 500}
-                  color={item.level === 2 ? undefined : mutedColor}
-                  _hover={{
-                    bg: tocHoverBg,
-                    textDecoration: "none",
-                  }}
-                  noOfLines={2}
-                >
-                  {item.title}
-                </ChakraLink>
-              ))}
-            </VStack>
-            <Button
-              mt={4}
-              size="xs"
-              w="full"
-              variant="outline"
-              rounded="lg"
-              leftIcon={<IconArrowUp size={14} />}
-              onClick={scrollToTop}
-            >
-              Back to top
-            </Button>
-          </Box>
-
-          {/* Guide Body */}
-          <Box
-            bg={cardBg}
+            bgGradient={heroBg}
             borderWidth="1.5px"
             borderColor={borderColor}
             rounded="2xl"
             p={{ base: 5, md: 8 }}
             shadow="sm"
-            minW={0}
           >
-            {filteredSections ? (
-              <Stack spacing={4}>
-                <HStack justify="space-between" flexWrap="wrap" gap={2}>
-                  <HStack spacing={2}>
-                    <Icon as={IconBook2} boxSize={4} color="red.500" />
-                    <Text fontSize="sm" fontWeight={700}>
-                      Showing {filteredSections.length} matching section
-                      {filteredSections.length === 1 ? "" : "s"} for &ldquo;
-                      {searchQuery.trim()}&rdquo;
-                    </Text>
-                  </HStack>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setSearchQuery("")}
+            <Stack spacing={4}>
+              <Flex
+                justify="space-between"
+                align={{ base: "flex-start", sm: "center" }}
+                direction={{ base: "column", sm: "row" }}
+                gap={3}
+              >
+                <HStack spacing={2.5} flexWrap="wrap">
+                  <Badge
+                    colorScheme="red"
+                    px={3}
+                    py={1}
+                    rounded="full"
+                    fontSize="xs"
+                    fontWeight={700}
                   >
-                    Clear filter
-                  </Button>
+                    <HStack spacing={1.5}>
+                      <Icon as={IconHeartbeat} boxSize={3.5} />
+                      <span>Health &amp; Longevity Master Guide</span>
+                    </HStack>
+                  </Badge>
+                  <Badge
+                    colorScheme="gray"
+                    variant="subtle"
+                    px={2.5}
+                    py={1}
+                    rounded="full"
+                    fontSize="xs"
+                  >
+                    Updated {formattedDate}
+                  </Badge>
                 </HStack>
-                {filteredSections.length === 0 ? (
-                  <Text color={mutedColor} py={6} textAlign="center">
-                    No sections matched &ldquo;{searchQuery.trim()}&rdquo;. Try
-                    keywords like <strong>sleep</strong>,{" "}
-                    <strong>caffeine</strong>, <strong>autophagy</strong>,{" "}
-                    <strong>eczema</strong>, or <strong>Zone 2</strong>.
-                  </Text>
-                ) : (
-                  filteredSections.map((sec) => (
+                <Text fontSize="xs" color={mutedColor} fontWeight={600}>
+                  8 Sections • 11 Consolidated Sources
+                </Text>
+              </Flex>
+
+              <Heading
+                as="h1"
+                fontFamily={outfit.style.fontFamily}
+                fontSize={{ base: "2xl", md: "3xl" }}
+                fontWeight={800}
+                lineHeight={1.2}
+              >
+                Health, Longevity, Nutrition &amp; Behavioral Psychology
+              </Heading>
+
+              <Text fontSize={{ base: "sm", md: "md" }} color={mutedColor}>
+                {metadata.summary}
+              </Text>
+
+              <Flex
+                gap={3}
+                direction={{ base: "column", md: "row" }}
+                align={{ base: "stretch", md: "center" }}
+                pt={1}
+              >
+                <InputGroup maxW={{ md: "420px" }} size="md">
+                  <InputLeftElement pointerEvents="none" color="gray.400">
+                    <IconSearch size={17} />
+                  </InputLeftElement>
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter sections (e.g. sleep, caffeine, eczema, Zone 2)..."
+                    bg={cardBg}
+                    rounded="xl"
+                    borderWidth="1.5px"
+                    borderColor={borderColor}
+                  />
+                </InputGroup>
+
+                {/* Mobile Section Jump */}
+                <Box display={{ base: "block", lg: "none" }}>
+                  <Select
+                    placeholder="Jump to section..."
+                    bg={cardBg}
+                    rounded="xl"
+                    borderWidth="1.5px"
+                    borderColor={borderColor}
+                    onChange={(e) => {
+                      if (!e.target.value) return;
+                      const el = document.getElementById(e.target.value);
+                      el?.scrollIntoView({ behavior: "smooth" });
+                    }}
+                  >
+                    {toc
+                      .filter((item) => item.level === 2)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.title}
+                        </option>
+                      ))}
+                  </Select>
+                </Box>
+              </Flex>
+            </Stack>
+          </Box>
+
+          {/* Main Content + Sticky TOC */}
+          <Grid
+            templateColumns={{ base: "1fr", lg: "280px 1fr" }}
+            gap={6}
+            alignItems="start"
+          >
+            {/* Desktop Sticky TOC */}
+            <Box
+              display={{ base: "none", lg: "block" }}
+              position="sticky"
+              top="92px"
+              maxH="calc(100vh - 112px)"
+              overflowY="auto"
+              bg={cardBg}
+              borderWidth="1.5px"
+              borderColor={borderColor}
+              rounded="2xl"
+              p={4}
+              shadow="sm"
+            >
+              <HStack
+                spacing={2}
+                mb={3}
+                pb={2}
+                borderBottomWidth="1px"
+                borderColor={borderColor}
+              >
+                <Icon as={IconListTree} boxSize={4} color="red.500" />
+                <Text
+                  fontFamily={outfit.style.fontFamily}
+                  fontWeight={700}
+                  fontSize="sm"
+                >
+                  Table of Contents
+                </Text>
+              </HStack>
+              <VStack align="stretch" spacing={0.5}>
+                {toc.map((item) => {
+                  const isActive = activeId === item.id;
+                  return (
+                    <ChakraLink
+                      key={item.id}
+                      href={`#${item.id}`}
+                      px={2.5}
+                      py={1.5}
+                      pl={item.level === 3 ? 5 : 2.5}
+                      rounded="lg"
+                      fontSize={item.level === 2 ? "xs" : "2xs"}
+                      fontWeight={isActive || item.level === 2 ? 700 : 500}
+                      bg={isActive ? tocActiveBg : "transparent"}
+                      color={
+                        isActive
+                          ? tocActiveColor
+                          : item.level === 2
+                            ? undefined
+                            : mutedColor
+                      }
+                      _hover={{
+                        bg: isActive ? tocActiveBg : tocHoverBg,
+                        textDecoration: "none",
+                      }}
+                      noOfLines={2}
+                    >
+                      {item.title}
+                    </ChakraLink>
+                  );
+                })}
+              </VStack>
+              <Button
+                mt={4}
+                size="xs"
+                w="full"
+                variant="outline"
+                rounded="lg"
+                leftIcon={<IconArrowUp size={14} />}
+                onClick={scrollToTop}
+              >
+                Back to top
+              </Button>
+            </Box>
+
+            {/* Guide Body */}
+            <Box
+              bg={cardBg}
+              borderWidth="1.5px"
+              borderColor={borderColor}
+              rounded="2xl"
+              p={{ base: 5, md: 8 }}
+              shadow="sm"
+              minW={0}
+            >
+              {filteredSections ? (
+                <Stack spacing={4}>
+                  <HStack justify="space-between" flexWrap="wrap" gap={2}>
+                    <HStack spacing={2}>
+                      <Icon as={IconBook2} boxSize={4} color="red.500" />
+                      <Text fontSize="sm" fontWeight={700}>
+                        Showing {filteredSections.length} matching section
+                        {filteredSections.length === 1 ? "" : "s"} for &ldquo;
+                        {searchQuery.trim()}&rdquo;
+                      </Text>
+                    </HStack>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setSearchQuery("")}
+                    >
+                      Clear filter
+                    </Button>
+                  </HStack>
+                  {filteredSections.length === 0 ? (
+                    <Text color={mutedColor} py={6} textAlign="center">
+                      No sections matched &ldquo;{searchQuery.trim()}&rdquo;.
+                      Try keywords like <strong>sleep</strong>,{" "}
+                      <strong>caffeine</strong>, <strong>autophagy</strong>,{" "}
+                      <strong>eczema</strong>, or <strong>Zone 2</strong>.
+                    </Text>
+                  ) : (
+                    filteredSections.map((sec) => (
+                      <MarkdownGuideRenderer
+                        key={sec.id}
+                        markdown={sec.markdown}
+                      />
+                    ))
+                  )}
+                </Stack>
+              ) : (
+                <>
+                  {intro ? <MarkdownGuideRenderer markdown={intro} /> : null}
+                  {sections.map((sec) => (
                     <MarkdownGuideRenderer
                       key={sec.id}
                       markdown={sec.markdown}
                     />
-                  ))
-                )}
-              </Stack>
-            ) : (
-              <>
-                {intro ? <MarkdownGuideRenderer markdown={intro} /> : null}
-                {sections.map((sec) => (
-                  <MarkdownGuideRenderer key={sec.id} markdown={sec.markdown} />
-                ))}
-              </>
-            )}
-          </Box>
-        </Grid>
-      </VStack>
-    </Container>
+                  ))}
+                </>
+              )}
+            </Box>
+          </Grid>
+        </VStack>
+      </Container>
+    </>
   );
 };
 
