@@ -35,9 +35,12 @@ import {
   IconDeviceGamepad2,
   IconFlame,
   IconHeadphones,
+  IconHeartbeat,
   IconListCheck,
   IconMicrophone,
+  IconMoon,
   IconPencil,
+  IconSalad,
   IconSchool,
   IconSparkles,
   IconTerminal2,
@@ -175,6 +178,31 @@ const WORKSPACES: WorkspaceCardConfig[] = [
       { icon: IconBook, label: "Interactive Quizzes" },
     ],
   },
+  {
+    id: "health",
+    title: "Health Guide",
+    href: "/health",
+    badge: "Sleep • Nutrition • Longevity",
+    colorScheme: "red",
+    accentColor: "red.400",
+    hoverBorderColor: "red.400",
+    icon: IconHeartbeat,
+    iconGradient:
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-red-500), var(--chakra-colors-orange-500))",
+    ctaGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-red-500), var(--chakra-colors-orange-500))",
+    ctaHoverGradient:
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-red-600), var(--chakra-colors-orange-600))",
+    ctaLabel: "Open Health Guide",
+    description:
+      "Comprehensive Master Guide consolidating 11 evidence-based sources across Sleep, Circadian Rhythm, Nutrition, Fitness, Bryan Johnson Blueprint, Eczema & Mindset.",
+    features: [
+      { icon: IconMoon, label: "Sleep & Circadian" },
+      { icon: IconSalad, label: "Nutrition & Fasting" },
+      { icon: IconFlame, label: "Fitness & Zone 2" },
+      { icon: IconBrain, label: "Mindset & Skincare" },
+    ],
+  },
 ];
 
 const PnoPortalPage = () => {
@@ -199,10 +227,17 @@ const PnoPortalPage = () => {
           pt={{ base: 4, md: 8, lg: 10 }}
           pb={{ base: 8, md: 12, lg: 14 }}
         >
-          <Container maxW={{ base: "7xl", "2xl": "86rem" }} px={{ base: 4, sm: 6, xl: 8 }}>
+          <Container
+            maxW={{ base: "7xl", "2xl": "86rem" }}
+            px={{ base: 4, sm: 6, xl: 8 }}
+          >
             <VStack spacing={{ base: 6, md: 8, xl: 10 }}>
               {/* Header */}
-              <VStack spacing={{ base: 3, md: 4 }} textAlign="center" maxW="4xl">
+              <VStack
+                spacing={{ base: 3, md: 4 }}
+                textAlign="center"
+                maxW="4xl"
+              >
                 <Badge
                   colorScheme="blue"
                   px={3}
@@ -325,7 +360,11 @@ const PnoPortalPage = () => {
                           {ws.title}
                         </LinkOverlay>
                       </Heading>
-                      <Text color={subTextColor} fontSize="sm" lineHeight="tall">
+                      <Text
+                        color={subTextColor}
+                        fontSize="sm"
+                        lineHeight="tall"
+                      >
                         {ws.description}
                       </Text>
                     </Stack>

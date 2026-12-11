@@ -27,6 +27,7 @@ import {
   IconDatabase,
   IconFolder,
   IconFolderPlus,
+  IconHeartbeat,
   IconHome,
   IconPlus,
   IconSchool,
@@ -131,7 +132,8 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
   const isTracker = router.pathname.startsWith("/tracker");
   const isIelts = router.pathname.startsWith("/ielts");
   const isCourses = router.pathname.startsWith("/courses");
-  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses;
+  const isHealth = router.pathname.startsWith("/health");
+  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isHealth;
 
   const [ieltsSearch, setIeltsSearch] = React.useState("");
   const [coursesSearch, setCoursesSearch] = React.useState("");
@@ -275,6 +277,20 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               }}
             >
               Courses
+            </Button>
+            <Button
+              size="sm"
+              h="40px"
+              rounded="xl"
+              variant={isHealth ? "solid" : "outline"}
+              colorScheme={isHealth ? "red" : "gray"}
+              leftIcon={<IconHeartbeat size={16} />}
+              onClick={async () => {
+                onClose();
+                await router.push("/health");
+              }}
+            >
+              Health
             </Button>
           </SimpleGrid>
         </Stack>
