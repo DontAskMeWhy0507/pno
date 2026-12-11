@@ -31,6 +31,10 @@ import {
   IconSearch,
 } from "@tabler/icons-react";
 
+import {
+  HealthAtAGlanceStrip,
+  SectionVisualBanner,
+} from "./HealthVisualizations";
 import type { TocItem } from "./MarkdownGuideRenderer";
 import { MarkdownGuideRenderer, extractToc } from "./MarkdownGuideRenderer";
 
@@ -312,6 +316,9 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
             </Stack>
           </Box>
 
+          {/* At-a-Glance Visual KPI Strip */}
+          <HealthAtAGlanceStrip />
+
           {/* Main Content + Sticky TOC */}
           <Grid
             templateColumns={{ base: "1fr", lg: "280px 1fr" }}
@@ -431,10 +438,10 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
                     </Text>
                   ) : (
                     filteredSections.map((sec) => (
-                      <MarkdownGuideRenderer
-                        key={sec.id}
-                        markdown={sec.markdown}
-                      />
+                      <Box key={sec.id}>
+                        <SectionVisualBanner sectionId={sec.id} />
+                        <MarkdownGuideRenderer markdown={sec.markdown} />
+                      </Box>
                     ))
                   )}
                 </Stack>
@@ -442,10 +449,10 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
                 <>
                   {intro ? <MarkdownGuideRenderer markdown={intro} /> : null}
                   {sections.map((sec) => (
-                    <MarkdownGuideRenderer
-                      key={sec.id}
-                      markdown={sec.markdown}
-                    />
+                    <Box key={sec.id}>
+                      <SectionVisualBanner sectionId={sec.id} />
+                      <MarkdownGuideRenderer markdown={sec.markdown} />
+                    </Box>
                   ))}
                 </>
               )}
