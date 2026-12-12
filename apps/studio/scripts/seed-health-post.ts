@@ -58,9 +58,48 @@ function resolveHealthFilePath(filename: string): string {
   );
 }
 
-function extractTitle(markdown: string): string {
-  const match = /^#\s+(.+)$/m.exec(markdown);
-  return match?.[1]?.trim() || DEFAULT_TITLE;
+export function prepareHealthMarkdownForSeed(markdown: string): {
+  title: string;
+  bodyMarkdown: string;
+} {
+  const lines = markdown.split(/\r?\n/);
+  let title = DEFAULT_TITLE;
+  let strippedH1 = false;
+  let inTocSection = false;
+  const keptLines: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+
+    if (!strippedH1) {
+      const h1Match = /^#\s+(.+)$/.exec(trimmed);
+      if (h1Match?.[1]) {
+        title = h1Match[1].trim();
+        strippedH1 = true;
+        continue;
+      }
+    }
+
+    if (!inTocSection && /^##\s+table of contents\s*$/i.test(trimmed)) {
+      inTocSection = true;
+      continue;
+    }
+
+    if (inTocSection) {
+      if (/^##\s+/.test(trimmed)) {
+        inTocSection = false;
+      } else {
+        continue;
+      }
+    }
+
+    keptLines.push(line);
+  }
+
+  return {
+    title,
+    bodyMarkdown: keptLines.join("\n").trim(),
+  };
 }
 
 export async function seedHealthPost(): Promise<void> {
@@ -94,12 +133,12 @@ export async function seedHealthPost(): Promise<void> {
     fs.readFileSync(metaPath, "utf-8"),
   ) as HealthMetadataFile;
 
-  const title = extractTitle(markdown);
+  const { title, bodyMarkdown } = prepareHealthMarkdownForSeed(markdown);
   const excerpt =
     metadata.summary?.trim() ||
     "Complete master guide consolidating health, sleep, nutrition, fitness, longevity, and behavioral psychology.";
   const publishedAt = metadata.updatedAt?.trim() || new Date().toISOString();
-  const body = markdownToPortableText(markdown);
+  const body = markdownToPortableText(bodyMarkdown);
 
   const client = createClient({
     projectId,

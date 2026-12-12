@@ -567,8 +567,8 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
                         No sections matched &ldquo;{searchQuery.trim()}&rdquo;.
                       </Text>
                     ) : (
-                      filteredMarkdownSections.map((sec) => (
-                        <Box key={sec.id}>
+                      filteredMarkdownSections.map((sec, idx) => (
+                        <Box key={`${sec.id}-${idx}`}>
                           {post.showHealthVisuals ? (
                             <SectionVisualBanner sectionId={sec.id} />
                           ) : null}
@@ -582,8 +582,8 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
                     {markdownSplit.intro ? (
                       <MarkdownGuideRenderer markdown={markdownSplit.intro} />
                     ) : null}
-                    {markdownSplit.sections.map((sec) => (
-                      <Box key={sec.id}>
+                    {markdownSplit.sections.map((sec, idx) => (
+                      <Box key={`${sec.id}-${idx}`}>
                         {post.showHealthVisuals ? (
                           <SectionVisualBanner sectionId={sec.id} />
                         ) : null}
@@ -646,6 +646,7 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
                   <PortableTextRenderer
                     value={post.body ?? []}
                     highlightQuery={searchQuery}
+                    showHealthVisuals={post.showHealthVisuals}
                   />
                 </Stack>
               )}

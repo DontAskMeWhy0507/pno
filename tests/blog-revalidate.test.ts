@@ -19,10 +19,15 @@ function restoreSecretEnv() {
 
 function createMockResponse() {
   const revalidatedPaths: string[] = [];
+  const headers: Record<string, string> = {};
   let statusCode = 200;
   let jsonBody: unknown;
 
   const res = {
+    setHeader(name: string, value: string) {
+      headers[name.toLowerCase()] = value;
+      return this;
+    },
     status(code: number) {
       statusCode = code;
       return this;
@@ -38,6 +43,7 @@ function createMockResponse() {
 
   return {
     res,
+    getHeader: (name: string) => headers[name.toLowerCase()],
     getStatusCode: () => statusCode,
     getJsonBody: () => jsonBody,
     revalidatedPaths,
@@ -134,6 +140,7 @@ describe("blog revalidate module", () => {
     const getRes = createMockResponse();
     await handler(createMockRequest({ method: "GET" }), getRes.res);
     expect(getRes.getStatusCode()).toBe(405);
+    expect(getRes.getHeader("allow")).toBe("POST");
 
     const unsetRes = createMockResponse();
     await handler(

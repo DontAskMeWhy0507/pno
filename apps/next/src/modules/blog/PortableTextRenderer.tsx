@@ -42,6 +42,7 @@ import {
 
 import { IconCheck, IconCode, IconCopy } from "@tabler/icons-react";
 
+import { SectionVisualBanner } from "../health/HealthVisualizations";
 import { getSanityImageUrl } from "./image";
 import type {
   CalloutValue,
@@ -106,6 +107,14 @@ function buildHeadingIdLookup(
       block as unknown as PortableTextBlock,
     ).trim();
     if (!text) continue;
+    if (text.replace(/\s+/g, " ").toLowerCase() === "table of contents") {
+      const tocSkipId = "table-of-contents";
+      blockIds.set(block, tocSkipId);
+      if (typeof block._key === "string" && block._key) {
+        keyIds.set(block._key, tocSkipId);
+      }
+      continue;
+    }
 
     const tocItem = tocItems[tocIdx];
     tocIdx += 1;
@@ -124,6 +133,14 @@ function buildHeadingIdLookup(
       block as unknown as PortableTextBlock,
     ).trim();
     if (!text) continue;
+    if (text.replace(/\s+/g, " ").toLowerCase() === "table of contents") {
+      const tocSkipId = "table-of-contents";
+      blockIds.set(block, tocSkipId);
+      if (typeof block._key === "string" && block._key) {
+        keyIds.set(block._key, tocSkipId);
+      }
+      continue;
+    }
 
     const base = slugifyHeading(text) || "section";
     let count = (h4Seen.get(base) ?? 0) + 1;
@@ -250,11 +267,13 @@ const PortableCodeBlock: React.FC<{ value: CodeBlockValue }> = ({ value }) => {
 export interface PortableTextRendererProps {
   value: PortableTextBlockNode[];
   highlightQuery?: string;
+  showHealthVisuals?: boolean;
 }
 
 export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
   value,
   highlightQuery,
+  showHealthVisuals,
 }) => {
   const blocks = React.useMemo(
     () => (Array.isArray(value) ? value : []),
@@ -313,27 +332,32 @@ export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
           const id = resolveHeadingId(block, headingLookup);
           const highlighted = isHeadingHighlighted(block);
           return (
-            <Heading
-              id={id}
-              as="h2"
-              fontFamily={outfit.style.fontFamily}
-              fontSize={{ base: "xl", md: "2xl" }}
-              fontWeight={800}
-              color={headingColor}
-              mt={8}
-              mb={3}
-              pb={2}
-              px={highlighted ? 3 : 0}
-              py={highlighted ? 1.5 : undefined}
-              rounded={highlighted ? "lg" : undefined}
-              bg={highlighted ? highlightBg : undefined}
-              borderBottomWidth="1px"
-              borderColor={borderColor}
-              scrollMarginTop="90px"
-              transition="background-color 150ms ease"
-            >
-              {children}
-            </Heading>
+            <>
+              <Heading
+                id={id}
+                as="h2"
+                fontFamily={outfit.style.fontFamily}
+                fontSize={{ base: "xl", md: "2xl" }}
+                fontWeight={800}
+                color={headingColor}
+                mt={8}
+                mb={3}
+                pb={2}
+                px={highlighted ? 3 : 0}
+                py={highlighted ? 1.5 : undefined}
+                rounded={highlighted ? "lg" : undefined}
+                bg={highlighted ? highlightBg : undefined}
+                borderBottomWidth="1px"
+                borderColor={borderColor}
+                scrollMarginTop="90px"
+                transition="background-color 150ms ease"
+              >
+                {children}
+              </Heading>
+              {showHealthVisuals ? (
+                <SectionVisualBanner sectionId={id} />
+              ) : null}
+            </>
           );
         },
         h3: ({ children, value: block }) => {
@@ -623,7 +647,7 @@ export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
                               px={4}
                               fontSize="sm"
                               lineHeight={1.65}
-                              whiteSpace="normal"
+                              whiteSpace="pre-line"
                               verticalAlign="top"
                               minW={cIdx === 0 ? "120px" : "180px"}
                             >
@@ -650,6 +674,7 @@ export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
       isHeadingHighlighted,
       linkColor,
       mutedColor,
+      showHealthVisuals,
       tableHeaderBg,
       tableStripeBg,
     ],

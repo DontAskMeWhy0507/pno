@@ -85,7 +85,12 @@ export function extractTocFromPortableText(blocks: unknown[]): BlogTocItem[] {
     if (block.style !== "h2" && block.style !== "h3") continue;
 
     const title = extractBlockPlainText(block).trim();
-    if (!title) continue;
+    if (
+      !title ||
+      title.replace(/\s+/g, " ").toLowerCase() === "table of contents"
+    ) {
+      continue;
+    }
 
     const level = block.style === "h2" ? 2 : 3;
     const id = deduplicateHeadingId(slugifyHeading(title), seen, usedIds);
@@ -174,7 +179,9 @@ export function sanitizeHref(href: string | undefined): string | null {
   if (!trimmed || /[\u0000-\u001F\u007F]/.test(trimmed)) return null;
 
   if (
-    (trimmed.startsWith("/") && !trimmed.startsWith("//")) ||
+    (trimmed.startsWith("/") &&
+      !trimmed.startsWith("//") &&
+      !trimmed.startsWith("/\\")) ||
     trimmed.startsWith("#") ||
     trimmed.startsWith("./") ||
     trimmed.startsWith("../")

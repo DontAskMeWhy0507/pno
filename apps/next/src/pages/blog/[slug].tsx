@@ -22,7 +22,7 @@ const BlogPostPage = ({ post }: BlogPostPageProps) => {
     <>
       <HeadSeo title={post.title} description={post.excerpt || undefined} />
       <WithFooter>
-        <BlogPostApp post={post} />
+        <BlogPostApp key={post.id} post={post} />
       </WithFooter>
     </>
   );

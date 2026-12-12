@@ -38,6 +38,7 @@ export interface RawSanityPost {
   category?: RawSanityCategory | null;
   tags?: Array<string | null> | null;
   publishedAt?: string | null;
+  updatedAt?: string | null;
   _updatedAt?: string | null;
   featured?: boolean | null;
   showHealthVisuals?: boolean | null;
@@ -54,10 +55,17 @@ interface SanityConfig {
   token?: string;
 }
 
+interface SanityFetchClient {
+  fetch<R = unknown>(
+    query: string,
+    params?: Record<string, unknown>,
+  ): Promise<R>;
+}
+
 const PUBLISHED_POST_FILTER =
   '_type == "post" && !(_id in path("drafts.**")) && defined(slug.current)';
 
-const POST_SUMMARY_PROJECTION = `
+const POST_BASE_PROJECTION = `
   _id,
   title,
   "slug": slug.current,
@@ -71,9 +79,14 @@ const POST_SUMMARY_PROJECTION = `
   },
   tags,
   publishedAt,
+  updatedAt,
   _updatedAt,
   featured,
-  showHealthVisuals,
+  showHealthVisuals
+`;
+
+const POST_SUMMARY_PROJECTION = `
+  ${POST_BASE_PROJECTION},
   body[]{
     _type,
     style,
@@ -86,22 +99,7 @@ const POST_SUMMARY_PROJECTION = `
 `;
 
 const POST_DETAIL_PROJECTION = `
-  _id,
-  title,
-  "slug": slug.current,
-  excerpt,
-  coverImage,
-  "category": category->{
-    title,
-    "slug": slug.current,
-    color,
-    description
-  },
-  tags,
-  publishedAt,
-  _updatedAt,
-  featured,
-  showHealthVisuals,
+  ${POST_BASE_PROJECTION},
   body
 `;
 
@@ -178,7 +176,7 @@ function normalizeTags(tags?: Array<string | null> | null): string[] {
 
 export function mapSanityPostSummary(raw: RawSanityPost): BlogPostSummary {
   const publishedAt = raw.publishedAt ?? raw._updatedAt ?? "";
-  const updatedAt = raw._updatedAt ?? raw.publishedAt ?? "";
+  const updatedAt = raw.updatedAt ?? raw._updatedAt ?? raw.publishedAt ?? "";
   const body = Array.isArray(raw.body) ? raw.body : [];
 
   return {
@@ -213,18 +211,28 @@ async function getFallbackBlogSlugs(): Promise<string[]> {
   return fallbackPosts.map((post) => post.slug);
 }
 
-export async function fetchAllBlogPosts(): Promise<BlogPostSummary[]> {
-  const client = getSanityClient();
+export async function fetchAllBlogPosts(
+  clientOverride?: SanityFetchClient,
+): Promise<BlogPostSummary[]> {
+  const client = clientOverride ?? getSanityClient();
   if (!client) {
     return getFallbackBlogPosts();
   }
 
   try {
     const rawPosts = await client.fetch<RawSanityPost[]>(ALL_POSTS_QUERY);
-    if (!Array.isArray(rawPosts) || rawPosts.length === 0) {
+    const validPosts = Array.isArray(rawPosts)
+      ? rawPosts.filter(
+          (post) =>
+            Boolean(post) &&
+            typeof post.slug === "string" &&
+            isValidBlogSlug(post.slug),
+        )
+      : [];
+    if (validPosts.length === 0) {
       return getFallbackBlogPosts();
     }
-    return rawPosts.map(mapSanityPostSummary);
+    return validPosts.map(mapSanityPostSummary);
   } catch (error) {
     console.warn(
       "[blog/sanity] Failed to fetch blog posts; falling back to local guide.",

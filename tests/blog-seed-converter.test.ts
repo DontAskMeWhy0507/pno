@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 
 import { extractTocFromPortableText } from "../apps/next/src/modules/blog/utils";
+import { prepareHealthMarkdownForSeed } from "../apps/studio/scripts/seed-health-post";
 import { markdownToPortableText } from "../apps/studio/src/markdown-to-portable-text";
 
 describe("markdownToPortableText", () => {
@@ -163,15 +164,55 @@ describe("markdownToPortableText", () => {
     });
   });
 
-  test("converts comprehensive-health-master-guide.md cleanly with valid TOC headings", () => {
+  test("does not misparse a paragraph containing | followed by --- horizontal rule as a table, and preserves <br> newlines in table cells", () => {
+    const md = [
+      "Morning | Evening routine summary",
+      "---",
+      "",
+      "| Phase | Actions |",
+      "| :--- | :--- |",
+      "| **Phase 1** | Wake   at 6 AM<br>• Sunlight<br/>•   Water<br />• Delay caffeine |",
+    ].join("\n");
+
+    const blocks = markdownToPortableText(md);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?._type).toBe("block");
+    expect(blocks[0]?.style).toBe("normal");
+    expect(blocks[0]?.children?.map((c) => c.text).join("")).toBe(
+      "Morning | Evening routine summary",
+    );
+
+    expect(blocks[1]).toMatchObject({
+      _type: "simpleTable",
+      rows: [
+        { cells: ["Phase", "Actions"] },
+        {
+          cells: [
+            "Phase 1",
+            "Wake at 6 AM\n• Sunlight\n• Water\n• Delay caffeine",
+          ],
+        },
+      ],
+    });
+  });
+
+  test("prepareHealthMarkdownForSeed strips H1 and static Table of Contents before conversion", () => {
     const guidePath = path.resolve(
       __dirname,
       "../apps/next/src/modules/health/comprehensive-health-master-guide.md",
     );
     const markdown = fs.readFileSync(guidePath, "utf-8");
-    const blocks = markdownToPortableText(markdown);
+    const { title, bodyMarkdown } = prepareHealthMarkdownForSeed(markdown);
 
-    expect(blocks.length).toBeGreaterThan(50);
+    expect(title).toBe(
+      "Comprehensive Master Guide: Health, Longevity, Nutrition & Behavioral Psychology",
+    );
+    expect(bodyMarkdown).not.toMatch(/^#\s+/m);
+    expect(bodyMarkdown).not.toMatch(/^##\s+Table of Contents\s*$/im);
+
+    const blocks = markdownToPortableText(bodyMarkdown);
+
+    expect(blocks.some((b) => b._type === "block" && b.style === "h1")).toBe(false);
     expect(blocks.some((b) => b._type === "simpleTable")).toBe(true);
     expect(blocks.some((b) => b._type === "callout")).toBe(true);
     expect(blocks.some((b) => b._type === "block" && b.listItem === "number")).toBe(true);
@@ -179,6 +220,15 @@ describe("markdownToPortableText", () => {
 
     const toc = extractTocFromPortableText(blocks);
     expect(toc.length).toBeGreaterThan(10);
-    expect(toc.some((item) => item.level === 2 && item.title.includes("Sleep Architecture"))).toBe(true);
+    expect(
+      toc.some((item) => item.title.toLowerCase() === "table of contents"),
+    ).toBe(false);
+    expect(
+      toc.some(
+        (item) => item.level === 2 && item.title.includes("Sleep Architecture"),
+      ),
+    ).toBe(true);
+    expect(toc.some((item) => item.id.startsWith("1-"))).toBe(true);
+    expect(toc.some((item) => item.id.startsWith("2-"))).toBe(true);
   });
 });

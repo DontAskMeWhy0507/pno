@@ -59,7 +59,9 @@ export const LeftNav: React.FC<LeftNavProps> = () => {
   const isIelts = router.pathname.startsWith("/ielts");
   const isCourses = router.pathname.startsWith("/courses");
   const isBlog = router.pathname.startsWith("/blog");
-  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isBlog;
+  const isStudio = router.pathname.startsWith("/studio");
+  const isQuiz =
+    !isPortal && !isTracker && !isIelts && !isCourses && !isBlog && !isStudio;
 
   const workspaces = [
     {

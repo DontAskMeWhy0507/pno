@@ -370,7 +370,7 @@ function isHorizontalRule(line: string): boolean {
 
 function isTableSeparatorLine(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed.includes("|") && !/^:?-{2,}:?$/.test(trimmed)) return false;
+  if (!trimmed.includes("|")) return false;
   return /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$/.test(trimmed);
 }
 
@@ -397,7 +397,11 @@ function splitTableRowCells(line: string): string[] {
   rawCells.push(current);
 
   return rawCells.map((cell) =>
-    stripInlineMarkdown(cell.replace(/<br\s*\/?>/gi, " ")),
+    stripInlineMarkdown(cell.replace(/<br\s*\/?>/gi, "\n"))
+      .split("\n")
+      .map((line) => line.replace(/[ \t]+/g, " ").trim())
+      .join("\n")
+      .trim(),
   );
 }
 

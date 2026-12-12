@@ -14,6 +14,7 @@ describe("blog utils", () => {
   test("extractTocFromPortableText extracts h2/h3 with deduplicated ids", () => {
     const blocks = [
       { _type: "block", style: "normal", children: [{ text: "Intro" }] },
+      { _type: "block", style: "h2", children: [{ text: "Table of Contents" }] },
       { _type: "block", style: "h2", children: [{ text: "Sleep Protocol" }] },
       { _type: "block", style: "h3", children: [{ text: "Summary" }] },
       { _type: "block", style: "h2", children: [{ text: "Summary" }] },
@@ -69,5 +70,6 @@ describe("blog utils", () => {
     expect(sanitizeHref("mailto:team@example.com")).toBe("mailto:team@example.com");
     expect(sanitizeHref("data:text/html,<script>alert(1)</script>")).toBeNull();
     expect(sanitizeHref("//evil.example.com")).toBeNull();
+    expect(sanitizeHref("/\\evil.example.com")).toBeNull();
   });
 });
