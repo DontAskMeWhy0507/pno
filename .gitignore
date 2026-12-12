@@ -63,3 +63,5 @@ yarn-error.log*
 *.apkg
 /apps/next/public/uploads/
 *.log
+.worktrees/
+.superpowers/
