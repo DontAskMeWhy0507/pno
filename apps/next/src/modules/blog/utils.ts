@@ -2,6 +2,35 @@ import type { BlogTocItem } from "./types";
 
 const BLOG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const WORDS_PER_MINUTE = 200;
+const CHAKRA_COLOR_SCHEMES = new Set([
+  "gray",
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "teal",
+  "blue",
+  "cyan",
+  "purple",
+  "pink",
+]);
+
+export function resolveCategoryColorScheme(color?: string | null): string {
+  const normalized =
+    typeof color === "string" ? color.trim().toLowerCase() : "";
+  return CHAKRA_COLOR_SCHEMES.has(normalized) ? normalized : "blue";
+}
+
+export function formatBlogDate(dateStr?: string | null): string {
+  if (!dateStr) return "";
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
 
 export function slugifyHeading(text: string): string {
   return text
@@ -15,7 +44,7 @@ export function slugifyHeading(text: string): string {
 function deduplicateHeadingId(
   baseId: string,
   seen: Map<string, number>,
-  usedIds: Set<string>
+  usedIds: Set<string>,
 ): string {
   const normalizedBase = baseId || "section";
   let count = (seen.get(normalizedBase) ?? 0) + 1;
@@ -39,7 +68,7 @@ function extractBlockPlainText(block: Record<string, unknown>): string {
   if (!Array.isArray(block.children)) return "";
   return block.children
     .map((child) =>
-      isRecord(child) && typeof child.text === "string" ? child.text : ""
+      isRecord(child) && typeof child.text === "string" ? child.text : "",
     )
     .join("");
 }
@@ -119,7 +148,7 @@ function collectTextFromPortableTextBlocks(blocks: unknown[]): string {
 }
 
 export function estimateReadingTimeMinutes(
-  textOrBlocks: string | unknown[]
+  textOrBlocks: string | unknown[],
 ): number {
   const rawText =
     typeof textOrBlocks === "string"

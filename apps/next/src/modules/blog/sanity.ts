@@ -1,6 +1,4 @@
-import { createClient, type SanityClient } from "@sanity/client";
-import imageUrlBuilder from "@sanity/image-url";
-import type { SanityImageSource } from "@sanity/image-url/lib/types/types";
+import { type SanityClient, createClient } from "@sanity/client";
 
 import { getFallbackBlogPostBySlug, getFallbackBlogPosts } from "./fallback";
 import type {
@@ -15,6 +13,8 @@ import {
   extractTocFromPortableText,
   isValidBlogSlug,
 } from "./utils";
+
+export { getSanityImageUrl } from "./image";
 
 const SANITY_API_VERSION = "2024-12-01";
 const DEFAULT_DATASET = "production";
@@ -156,45 +156,6 @@ export function isSanityConfigured(): boolean {
   return getSanityConfig() !== null;
 }
 
-export function getSanityImageUrl(
-  source: SanityImageValue | null | undefined,
-  width?: number
-): string | null {
-  if (!source || !source.asset) {
-    return null;
-  }
-
-  const hasRef =
-    typeof source.asset._ref === "string" && source.asset._ref.trim().length > 0;
-  const directUrl =
-    typeof source.asset.url === "string" && source.asset.url.trim().length > 0
-      ? source.asset.url.trim()
-      : null;
-
-  if (!hasRef && !directUrl) {
-    return null;
-  }
-
-  const config = getSanityConfig();
-  if (!config) {
-    return directUrl;
-  }
-
-  try {
-    const builder = imageUrlBuilder({
-      projectId: config.projectId,
-      dataset: config.dataset,
-    });
-    let image = builder.image(source as SanityImageSource).auto("format");
-    if (typeof width === "number" && Number.isFinite(width) && width > 0) {
-      image = image.width(Math.round(width));
-    }
-    return image.url() || null;
-  } catch {
-    return directUrl;
-  }
-}
-
 function mapCategory(rawCategory?: RawSanityCategory | null): BlogCategory {
   return {
     title: rawCategory?.title?.trim() || DEFAULT_CATEGORY_TITLE,
@@ -267,7 +228,7 @@ export async function fetchAllBlogPosts(): Promise<BlogPostSummary[]> {
   } catch (error) {
     console.warn(
       "[blog/sanity] Failed to fetch blog posts; falling back to local guide.",
-      error
+      error,
     );
     return getFallbackBlogPosts();
   }
@@ -284,7 +245,7 @@ export async function fetchAllBlogSlugs(): Promise<string[]> {
     const validSlugs = Array.isArray(rawSlugs)
       ? rawSlugs.filter(
           (slug): slug is string =>
-            typeof slug === "string" && isValidBlogSlug(slug)
+            typeof slug === "string" && isValidBlogSlug(slug),
         )
       : [];
 
@@ -296,14 +257,14 @@ export async function fetchAllBlogSlugs(): Promise<string[]> {
   } catch (error) {
     console.warn(
       "[blog/sanity] Failed to fetch blog slugs; falling back to local guide.",
-      error
+      error,
     );
     return getFallbackBlogSlugs();
   }
 }
 
 export async function fetchBlogPostBySlug(
-  slug: string
+  slug: string,
 ): Promise<BlogPostDetail | null> {
   if (!isValidBlogSlug(slug)) {
     return null;
@@ -317,7 +278,7 @@ export async function fetchBlogPostBySlug(
   try {
     const rawPost = await client.fetch<RawSanityPostDetail | null>(
       POST_BY_SLUG_QUERY,
-      { slug }
+      { slug },
     );
     if (!rawPost) {
       return getFallbackBlogPostBySlug(slug);
@@ -326,7 +287,7 @@ export async function fetchBlogPostBySlug(
   } catch (error) {
     console.warn(
       `[blog/sanity] Failed to fetch blog post "${slug}"; checking fallback.`,
-      error
+      error,
     );
     return getFallbackBlogPostBySlug(slug);
   }
