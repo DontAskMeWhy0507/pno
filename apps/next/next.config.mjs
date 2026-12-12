@@ -32,7 +32,11 @@ const dataVersion =
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const domains = ["lh3.googleusercontent.com", "images.unsplash.com"];
+const domains = [
+  "lh3.googleusercontent.com",
+  "images.unsplash.com",
+  "cdn.sanity.io",
+];
 if (process.env.USERS_BUCKET_URL)
   domains.push(new URL(process.env.USERS_BUCKET_URL).host);
 if (process.env.ASSETS_BUCKET_URL)

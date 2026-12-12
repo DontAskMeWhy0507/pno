@@ -15,6 +15,9 @@ export const env = createEnv({
     NEXT_PUBLIC_CGI_ENDPOINT: z.string().url().optional(),
     NEXT_PUBLIC_TELEMETRY_HOST: z.string().optional(),
     NEXT_PUBLIC_TELEMETRY_KEY: z.string().optional(),
+    NEXT_PUBLIC_SANITY_PROJECT_ID: z.string().optional(),
+    NEXT_PUBLIC_SANITY_DATASET: z.string().optional(),
+    NEXT_PUBLIC_SANITY_STUDIO_URL: z.string().url().optional(),
   },
   runtimeEnv: {
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
@@ -29,6 +32,10 @@ export const env = createEnv({
     NEXT_PUBLIC_CGI_ENDPOINT: process.env.NEXT_PUBLIC_CGI_ENDPOINT,
     NEXT_PUBLIC_TELEMETRY_HOST: process.env.NEXT_PUBLIC_TELEMETRY_HOST,
     NEXT_PUBLIC_TELEMETRY_KEY: process.env.NEXT_PUBLIC_TELEMETRY_KEY,
+    NEXT_PUBLIC_SANITY_PROJECT_ID: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
+    NEXT_PUBLIC_SANITY_DATASET: process.env.NEXT_PUBLIC_SANITY_DATASET,
+    NEXT_PUBLIC_SANITY_STUDIO_URL:
+      process.env.NEXT_PUBLIC_SANITY_STUDIO_URL || undefined,
   },
   skipValidation: process.env.SKIP_ENV_VALIDATION === "true",
 });

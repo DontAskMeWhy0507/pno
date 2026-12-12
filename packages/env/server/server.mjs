@@ -72,6 +72,8 @@ export const env = createEnv({
     BYPASS_ORG_DOMAIN_BLACKLIST: z.string().optional(),
     ENABLE_EMAIL_WHITELIST: z.string().optional(),
     ALLOWED_EMAILS: z.string().optional(),
+    SANITY_API_READ_TOKEN: z.string().optional(),
+    SANITY_REVALIDATE_SECRET: z.string().optional(),
   },
   skipValidation: process.env.SKIP_ENV_VALIDATION === "true",
 });
