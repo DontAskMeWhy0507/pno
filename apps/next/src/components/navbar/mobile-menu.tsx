@@ -20,6 +20,7 @@ import {
 } from "@chakra-ui/react";
 
 import {
+  IconArticle,
   IconBooks,
   IconBrain,
   IconChecklist,
@@ -27,7 +28,6 @@ import {
   IconDatabase,
   IconFolder,
   IconFolderPlus,
-  IconHeartbeat,
   IconHome,
   IconPlus,
   IconSchool,
@@ -132,8 +132,8 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
   const isTracker = router.pathname.startsWith("/tracker");
   const isIelts = router.pathname.startsWith("/ielts");
   const isCourses = router.pathname.startsWith("/courses");
-  const isHealth = router.pathname.startsWith("/health");
-  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isHealth;
+  const isBlog = router.pathname.startsWith("/blog");
+  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isBlog;
 
   const [ieltsSearch, setIeltsSearch] = React.useState("");
   const [coursesSearch, setCoursesSearch] = React.useState("");
@@ -282,15 +282,15 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               size="sm"
               h="40px"
               rounded="xl"
-              variant={isHealth ? "solid" : "outline"}
-              colorScheme={isHealth ? "red" : "gray"}
-              leftIcon={<IconHeartbeat size={16} />}
+              variant={isBlog ? "solid" : "outline"}
+              colorScheme={isBlog ? "orange" : "gray"}
+              leftIcon={<IconArticle size={16} />}
               onClick={async () => {
                 onClose();
-                await router.push("/health");
+                await router.push("/blog");
               }}
             >
-              Health
+              Blog
             </Button>
           </SimpleGrid>
         </Stack>

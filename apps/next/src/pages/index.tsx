@@ -24,6 +24,7 @@ import {
 
 import {
   IconArrowRight,
+  IconArticle,
   IconBook,
   IconBrain,
   IconCalendarStats,
@@ -38,9 +39,7 @@ import {
   IconHeartbeat,
   IconListCheck,
   IconMicrophone,
-  IconMoon,
   IconPencil,
-  IconSalad,
   IconSchool,
   IconSparkles,
   IconTerminal2,
@@ -179,28 +178,28 @@ const WORKSPACES: WorkspaceCardConfig[] = [
     ],
   },
   {
-    id: "health",
-    title: "Health Guide",
-    href: "/health",
-    badge: "Sleep • Nutrition • Longevity",
-    colorScheme: "red",
-    accentColor: "red.400",
-    hoverBorderColor: "red.400",
-    icon: IconHeartbeat,
+    id: "blog",
+    title: "PNO Blog",
+    href: "/blog",
+    badge: "Health • Tech • Productivity",
+    colorScheme: "orange",
+    accentColor: "orange.400",
+    hoverBorderColor: "orange.400",
+    icon: IconArticle,
     iconGradient:
-      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-red-500), var(--chakra-colors-orange-500))",
+      "linear-gradient(to bottom right var(--in-oklab), var(--chakra-colors-orange-500), var(--chakra-colors-red-500))",
     ctaGradient:
-      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-red-500), var(--chakra-colors-orange-500))",
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-orange-500), var(--chakra-colors-red-500))",
     ctaHoverGradient:
-      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-red-600), var(--chakra-colors-orange-600))",
-    ctaLabel: "Open Health Guide",
+      "linear-gradient(to right var(--in-oklab), var(--chakra-colors-orange-600), var(--chakra-colors-red-600))",
+    ctaLabel: "Open Blog",
     description:
-      "Comprehensive Master Guide consolidating 11 evidence-based sources across Sleep, Circadian Rhythm, Nutrition, Fitness, Bryan Johnson Blueprint, Eczema & Mindset.",
+      "Long-form articles, research notes, and evidence-based guides spanning Health & Longevity, Technology, Productivity, and Personal Systems.",
     features: [
-      { icon: IconMoon, label: "Sleep & Circadian" },
-      { icon: IconSalad, label: "Nutrition & Fasting" },
-      { icon: IconFlame, label: "Fitness & Zone 2" },
-      { icon: IconBrain, label: "Mindset & Skincare" },
+      { icon: IconHeartbeat, label: "Health & Longevity" },
+      { icon: IconTerminal2, label: "Tech & Engineering" },
+      { icon: IconBrain, label: "Productivity & Focus" },
+      { icon: IconBook, label: "Deep-Dive Guides" },
     ],
   },
 ];

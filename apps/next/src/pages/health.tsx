@@ -1,58 +1,15 @@
-import fs from "fs";
-import type { GetStaticProps } from "next";
-import path from "path";
-import React from "react";
+import type { GetServerSideProps } from "next";
 
-import { HeadSeo } from "@pno/components/head-seo";
+import { HEALTH_GUIDE_SLUG } from "../modules/blog/fallback";
 
-import { PageWrapper } from "../common/page-wrapper";
-import { WithFooter } from "../components/with-footer";
-import { getLayout } from "../layouts/main-layout";
-import type { HealthGuideMetadata } from "../modules/health/HealthGuideApp";
-import { HealthGuideApp } from "../modules/health/HealthGuideApp";
+const HealthRedirectPage = () => null;
 
-interface HealthPageProps {
-  markdown: string;
-  metadata: HealthGuideMetadata;
-}
+export default HealthRedirectPage;
 
-const HealthPage = ({ markdown, metadata }: HealthPageProps) => {
-  return (
-    <>
-      <HeadSeo
-        title="Health, Longevity & Nutrition Master Guide"
-        description={metadata.summary}
-      />
-      <WithFooter>
-        <HealthGuideApp markdown={markdown} metadata={metadata} />
-      </WithFooter>
-    </>
-  );
-};
-
-HealthPage.getLayout = getLayout;
-HealthPage.PageWrapper = PageWrapper;
-
-export default HealthPage;
-
-export const getStaticProps: GetStaticProps<HealthPageProps> = async () => {
-  const healthDir = path.join(process.cwd(), "src", "modules", "health");
-  const [markdown, metadataRaw] = await Promise.all([
-    fs.promises.readFile(
-      path.join(healthDir, "comprehensive-health-master-guide.md"),
-      "utf8",
-    ),
-    fs.promises.readFile(
-      path.join(healthDir, "comprehensive-health-master-guide.metadata.json"),
-      "utf8",
-    ),
-  ]);
-  const metadata = JSON.parse(metadataRaw) as HealthGuideMetadata;
-
-  return {
-    props: {
-      markdown,
-      metadata,
+export const getServerSideProps: GetServerSideProps = () =>
+  Promise.resolve({
+    redirect: {
+      destination: `/blog/${HEALTH_GUIDE_SLUG}`,
+      permanent: true,
     },
-  };
-};
+  });

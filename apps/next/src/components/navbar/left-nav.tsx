@@ -16,10 +16,10 @@ import {
 } from "@chakra-ui/react";
 
 import {
+  IconArticle,
   IconBooks,
   IconChecklist,
   IconCode,
-  IconHeartbeat,
   IconHome,
   IconSchool,
   IconSearch,
@@ -52,14 +52,14 @@ export const LeftNav: React.FC<LeftNavProps> = () => {
   const quizActiveColor = useColorModeValue("blue.600", "blue.300");
   const ieltsActiveColor = useColorModeValue("purple.600", "purple.300");
   const coursesActiveColor = useColorModeValue("teal.600", "teal.300");
-  const healthActiveColor = useColorModeValue("red.600", "red.300");
+  const blogActiveColor = useColorModeValue("orange.600", "orange.300");
 
   const isPortal = router.pathname === "/";
   const isTracker = router.pathname.startsWith("/tracker");
   const isIelts = router.pathname.startsWith("/ielts");
   const isCourses = router.pathname.startsWith("/courses");
-  const isHealth = router.pathname.startsWith("/health");
-  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isHealth;
+  const isBlog = router.pathname.startsWith("/blog");
+  const isQuiz = !isPortal && !isTracker && !isIelts && !isCourses && !isBlog;
 
   const workspaces = [
     {
@@ -93,11 +93,11 @@ export const LeftNav: React.FC<LeftNavProps> = () => {
       onActiveClick: () => menuEventChannel.emit("coursesNavigate", "/courses"),
     },
     {
-      label: "Health",
-      href: "/health",
-      active: isHealth,
-      activeColor: healthActiveColor,
-      icon: IconHeartbeat,
+      label: "Blog",
+      href: "/blog",
+      active: isBlog,
+      activeColor: blogActiveColor,
+      icon: IconArticle,
     },
   ];
 
