@@ -565,7 +565,12 @@ export const CoursesCatalog: React.FC<CoursesCatalogProps> = ({
     : undefined;
 
   return (
-    <Container maxW="7xl" py={{ base: 4, md: 6 }} flex="1">
+    <Container
+      maxW="full"
+      px={{ base: 4, md: 8 }}
+      py={{ base: 4, md: 6 }}
+      flex="1"
+    >
       <Stack spacing={6}>
         {/* TOP PRIMARY TABS (IELTS-style: All Courses | In Progress | Completed + Progress/Resume) */}
         <Flex
@@ -855,7 +860,10 @@ export const CoursesCatalog: React.FC<CoursesCatalogProps> = ({
                 </Text>
               </Box>
             ) : (
-              <SimpleGrid columns={{ base: 1, md: 2, lg: 3 }} spacing={5}>
+              <SimpleGrid
+                columns={{ base: 1, md: 2, lg: 3, xl: 4, "2xl": 5 }}
+                spacing={5}
+              >
                 {filteredCourses.map((course: CourseSummary) => {
                   const meta = TRACK_META[course.track];
                   const cp = getCourseProgress(progress, course.id);

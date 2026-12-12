@@ -1070,7 +1070,12 @@ export const HomePage: FC<HomePageProps> = ({
   }, [exams, homeRoute, speakingExams, writingExams]);
 
   return (
-    <Container maxW="7xl" py={{ base: 4, md: 6 }} flex="1">
+    <Container
+      maxW="full"
+      px={{ base: 4, md: 8 }}
+      py={{ base: 4, md: 6 }}
+      flex="1"
+    >
       <Stack spacing={6}>
         {/* TOP PRIMARY TABS: Collections | History | Manage */}
         <Flex

@@ -24,7 +24,7 @@ const Create = () => {
       <HeadSeo title="Create a new set" />
       <LazyWrapper>
         <WithFooter>
-          <Container maxW="7xl">
+          <Container maxW="full" px={{ base: 4, md: 8 }}>
             <InternalCreate />
           </Container>
         </WithFooter>

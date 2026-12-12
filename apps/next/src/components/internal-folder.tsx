@@ -12,7 +12,7 @@ const InternalFolder = () => {
   return (
     <HydrateFolderData fallback={<FolderLoading />}>
       <WithFooter>
-        <Container maxW="7xl">
+        <Container maxW="full" px={{ base: 4, md: 8 }}>
           <Stack spacing={12}>
             <Stack spacing="0">
               <FolderHeading />

@@ -289,7 +289,11 @@ export const CoursePlayer: React.FC<CoursePlayerProps> = ({
   const lessonMeta = LESSON_TYPE_META[activeLesson.type];
 
   return (
-    <Container maxW="1400px" py={{ base: 3, md: 5 }}>
+    <Container
+      maxW="full"
+      px={{ base: 4, md: 8 }}
+      py={{ base: 3, md: 5 }}
+    >
       <Flex gap={6} align="flex-start">
         {/* Desktop Sticky Curriculum Sidebar */}
         <Box

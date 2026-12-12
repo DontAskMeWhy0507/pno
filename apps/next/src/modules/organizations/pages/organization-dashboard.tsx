@@ -27,7 +27,7 @@ export const OrganizationDashboard = () => {
   );
 
   return (
-    <Container maxW="6xl" flex="1" px="0">
+    <Container maxW="full" flex="1" px="0">
       <Stack spacing="12">
         {org && isUpgraded && org.published && <OrganizationWelcome />}
         <Stack spacing="6">

@@ -882,7 +882,12 @@ export default function TrackerApp() {
   };
 
   return (
-    <Container maxW="6xl" pt={0} pb={{ base: 4, md: 6 }} px={{ base: 3, sm: 6 }}>
+    <Container
+      maxW="full"
+      pt={0}
+      pb={{ base: 4, md: 6 }}
+      px={{ base: 4, md: 8 }}
+    >
       <Stack spacing={5}>
         {/* ==================== 0. STICKY COMPACT HEADER BAR ==================== */}
         <Box

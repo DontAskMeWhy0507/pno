@@ -104,7 +104,7 @@ export const ClassLayout: React.FC<
         <LazyWrapper>
           <ToastWrapper>
             <WithFooter>
-              <Container maxW="5xl">
+              <Container maxW="full" px={{ base: 4, md: 8 }}>
                 <Stack spacing="0">
                   <Skeleton w="full" h="32" rounded="2xl" isLoaded={!!data}>
                     <Box

@@ -525,7 +525,11 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
   }, []);
 
   return (
-    <Container maxW="5xl" px={{ base: 3, sm: 6 }} py={{ base: 4, md: 8 }}>
+    <Container
+      maxW="full"
+      px={{ base: 4, md: 8 }}
+      py={{ base: 4, md: 8 }}
+    >
       <Stack spacing={{ base: 5, md: 8 }}>
         {/* Back navigation */}
         <HStack justify="space-between" align="center" flexWrap="wrap" gap={2}>

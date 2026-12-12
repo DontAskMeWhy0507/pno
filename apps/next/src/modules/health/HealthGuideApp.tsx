@@ -206,7 +206,11 @@ export const HealthGuideApp: React.FC<HealthGuideAppProps> = ({
         transition="width 100ms ease-out"
         pointerEvents="none"
       />
-      <Container maxW="7xl" py={{ base: 6, md: 10 }} px={{ base: 4, sm: 6 }}>
+      <Container
+        maxW="full"
+        py={{ base: 6, md: 10 }}
+        px={{ base: 4, md: 8 }}
+      >
         <VStack spacing={6} align="stretch">
           {/* Hero Header */}
           <Box

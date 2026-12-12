@@ -33,7 +33,8 @@ export const Footer = () => {
 
   return (
     <Container
-      maxW="100vw"
+      maxW="full"
+      px="0"
       as="footer"
       bg="white"
       _dark={{
@@ -42,7 +43,7 @@ export const Footer = () => {
       borderTop="1px"
       borderTopColor={useColorModeValue("gray.200", "gray.750")}
     >
-      <Container maxW="7xl" py={{ base: "8", md: "10" }}>
+      <Container maxW="full" px={{ base: 4, md: 8 }} py={{ base: "8", md: "10" }}>
         <Stack spacing="6">
           <Flex
             justifyContent="space-between"

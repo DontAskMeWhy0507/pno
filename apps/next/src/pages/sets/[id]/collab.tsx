@@ -35,7 +35,7 @@ const Collab = () => {
       <LazyWrapper>
         <EditorGlobalStyles />
         <WithFooter>
-          <Container maxW="7xl">
+          <Container maxW="full" px={{ base: 4, md: 8 }}>
             <HydrateCollabData>
               <SearchImagesModal
                 isOpen={searchImagesOpen}

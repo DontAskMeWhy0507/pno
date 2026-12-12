@@ -393,7 +393,11 @@ export const CourseEditor: React.FC<CourseEditorProps> = ({
   };
 
   return (
-    <Container maxW="1400px" py={{ base: 3, md: 5 }}>
+    <Container
+      maxW="full"
+      px={{ base: 4, md: 8 }}
+      py={{ base: 3, md: 5 }}
+    >
       <Stack spacing={5}>
         {/* Top Bar + Course Metadata */}
         <Box

@@ -91,11 +91,19 @@ export const OrganizationLayout: React.FC<React.PropsWithChildren> = ({
                 <Box pb="2" overflowX="auto">
                   <OrganizationTabList />
                 </Box>
-                <Container maxW="6xl" overflow="hidden">
+                <Container
+                  maxW="full"
+                  px={{ base: 4, md: 8 }}
+                  overflow="hidden"
+                >
                   <TabPanels mt="10">{children}</TabPanels>
                 </Container>
               </Tabs>
-              <Container maxW="6xl" overflow="hidden">
+              <Container
+                maxW="full"
+                px={{ base: 4, md: 8 }}
+                overflow="hidden"
+              >
                 {isLoaded && isUpgraded && org.published && <ConfettiPlayer />}
               </Container>
             </Box>

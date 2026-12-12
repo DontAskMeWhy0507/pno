@@ -8,7 +8,7 @@ import { LinkArea } from "./link-area";
 export const FolderLoading = () => {
   return (
     <WithFooter>
-      <Container maxW="7xl">
+      <Container maxW="full" px={{ base: 4, md: 8 }}>
         <Stack spacing={12}>
           <FolderHeading.Skeleton />
           <Flex

@@ -31,7 +31,7 @@ const Home = () => {
     <AuthedPage>
       <HeadSeo title="Quiz" />
       <WithFooter>
-        <Container maxW="7xl">
+        <Container maxW="full" px={{ base: 4, md: 8 }}>
           <Stack spacing={12}>
             {!isLoading && isEmpty && <EmptyDashboard />}
             <SetGrid />

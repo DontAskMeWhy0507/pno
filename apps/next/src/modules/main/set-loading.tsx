@@ -14,13 +14,13 @@ interface SetLoadingProps {
 export const SetLoadingRaw: React.FC<SetLoadingProps> = ({ collab }) => {
   return (
     <WithFooter>
-      <Container maxW="7xl">
+      <Container maxW="full" px={{ base: 4, md: 8 }}>
         <Stack spacing="10">
           <HeadingAreaSkeleton collab={collab} />
         </Stack>
       </Container>
       <Container maxW="full" overflow="hidden" px="0" py="6">
-        <Container maxW="7xl" p="4">
+        <Container maxW="full" px={{ base: 4, md: 8 }} py="4">
           <Stack spacing={10} w="full">
             <FlashcardPreviewSkeleton />
             <DescriptionAreaSkeleton />

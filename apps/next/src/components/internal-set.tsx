@@ -39,20 +39,20 @@ const InternalSetContent: React.FC<InternalSetProps> = ({ collab }) => {
 
   return (
     <WithFooter>
-      <Container maxW="7xl">
+      <Container maxW="full" px={{ base: 4, md: 8 }}>
         <Stack spacing={10}>
           <HeadingArea />
         </Stack>
       </Container>
       <Container maxW="full" overflow="hidden" px="0" py="6">
-        <Container maxW="7xl" p="4">
+        <Container maxW="full" px={{ base: 4, md: 8 }} py="4">
           <Stack spacing={10} w="full">
             <FlashcardPreview />
             {isCollab ? <CollabDetails /> : <DescriptionArea />}
           </Stack>
         </Container>
       </Container>
-      <Container maxW="7xl">
+      <Container maxW="full" px={{ base: 4, md: 8 }}>
         <Stack spacing={10}>
           <TermsOverview />
         </Stack>
