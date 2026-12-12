@@ -1,0 +1,25 @@
+{
+  "name": "@pno/studio",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "sanity dev",
+    "build": "sanity build",
+    "deploy": "sanity deploy",
+    "type-check": "tsc --noEmit",
+    "seed:health": "bun run scripts/seed-health-post.ts"
+  },
+  "dependencies": {
+    "@sanity/client": "^7.28.0",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "sanity": "^3.68.0",
+    "styled-components": "^6.1.8"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.4",
+    "@types/react": "^18.2.43",
+    "@types/react-dom": "^18.2.17",
+    "typescript": "^5.3.3"
+  }
+}

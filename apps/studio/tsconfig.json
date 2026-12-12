@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["node"]
+  },
+  "include": [
+    "sanity.config.ts",
+    "sanity.cli.ts",
+    "schemas/**/*.ts",
+    "src/**/*.ts",
+    "scripts/**/*.ts"
+  ]
+}
