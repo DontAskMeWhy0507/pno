@@ -104,6 +104,11 @@ Helper logic lives in a pure, unit-testable module `apps/next/src/modules/blog/w
   - **Left Pane**: Monospace `<Textarea>` synced with `localStorage` draft key (`pno:blog-draft:${post?.id ?? "new"}`), cleared upon successful save.
   - **Right Pane**: Live `<MarkdownGuideRenderer markdown={markdownContent} />` inside a scrollable paper card matching `/blog/[slug]` typography, tables, code blocks, and math formulas.
 
+### 4.3 Fix Sticky Table of Contents (`_document.tsx` & `BlogPostApp.tsx`)
+
+- In `apps/next/src/pages/_document.tsx`, replace `overflow-x-hidden` on `<body>` with `overflow-x-clip` (matching `html { overflow-x: clip; }` in `globals.css`) so CSS `position: sticky` is not broken by an ancestor scroll container.
+- In `apps/next/src/modules/blog/BlogPostApp.tsx`, adjust the desktop sticky TOC offset from `top="92px"` / `maxH="calc(100vh - 112px)"` to `top="20px"` / `maxH="calc(100vh - 40px)"` (since `Navbar` scrolls with the page rather than staying fixed).
+
 ---
 
 ## 5. Testing & Verification
