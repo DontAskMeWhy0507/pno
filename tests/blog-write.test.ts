@@ -11,7 +11,12 @@ import {
 } from "../apps/next/src/modules/blog/write";
 
 function createMockSanityWriteClient(seed?: {
-  categories?: Array<{ _id: string; title: string; slug: string; color?: string }>;
+  categories?: Array<{
+    _id: string;
+    title: string;
+    slug: string;
+    color?: string;
+  }>;
   posts?: Array<{
     _id: string;
     title: string;
@@ -27,12 +32,26 @@ function createMockSanityWriteClient(seed?: {
   const categories = [...(seed?.categories ?? [])];
   const posts = [...(seed?.posts ?? [])];
   const createdDocs: unknown[] = [];
-  const patchedDocs: Array<{ id: string; setData: Record<string, unknown> }> = [];
+  const patchedDocs: Array<{ id: string; setData: Record<string, unknown> }> =
+    [];
   const deletedIds: string[] = [];
 
   const client: SanityWriteClient = {
-    fetch: async <R,>(query: string, params?: Record<string, unknown>): Promise<R> => {
-      if (query.includes('_type == "category"') && query.includes("slug.current == $slug")) {
+    fetch: async <R>(
+      query: string,
+      params?: Record<string, unknown>,
+    ): Promise<R> => {
+      if (
+        query.includes('_type == "category"') &&
+        query.includes("_id == $id")
+      ) {
+        const match = categories.find((c) => c._id === params?.id);
+        return (match ?? null) as R;
+      }
+      if (
+        query.includes('_type == "category"') &&
+        query.includes("slug.current == $slug")
+      ) {
         const match = categories.find((c) => c.slug === params?.slug);
         return (match ?? null) as R;
       }
@@ -53,7 +72,7 @@ function createMockSanityWriteClient(seed?: {
       }
       return null as R;
     },
-    create: async <R,>(doc: Record<string, unknown>): Promise<R> => {
+    create: async <R>(doc: Record<string, unknown>): Promise<R> => {
       createdDocs.push(doc);
       if (doc._type === "category") {
         const slug = (doc.slug as { current: string }).current;
@@ -77,7 +96,7 @@ function createMockSanityWriteClient(seed?: {
       posts.push(created);
       return created as R;
     },
-    createIfNotExists: async <R,>(doc: Record<string, unknown>): Promise<R> => {
+    createIfNotExists: async <R>(doc: Record<string, unknown>): Promise<R> => {
       const existing = categories.find((c) => c._id === doc._id);
       if (existing) return existing as R;
       const slug = (doc.slug as { current: string }).current;
@@ -238,6 +257,40 @@ describe("blog write helpers", () => {
       slug: "discipline-v2",
       previousSlug: "discipline",
     });
+
+    // Reverting categoryId to empty string resolves default Notes category
+    const reverted = await updateBlogPost(
+      {
+        id: "post-md",
+        title: "Discipline Reverted",
+        markdownContent: "Updated markdown.",
+        categoryId: "",
+      },
+      mock.client,
+    );
+    expect(reverted.id).toBe("post-md");
+    const lastPatch = mock.patchedDocs.at(-1);
+    expect(lastPatch?.setData.category).toStrictEqual({
+      _type: "reference",
+      _ref: "category-notes",
+    });
+
+    // Rejects nonexistent categoryId with 400
+    let missingCatErr: unknown = null;
+    try {
+      await createBlogPost(
+        {
+          title: "Bad Category Note",
+          markdownContent: "Test content",
+          categoryId: "nonexistent-cat-id",
+        },
+        mock.client,
+      );
+    } catch (err) {
+      missingCatErr = err;
+    }
+    expect(missingCatErr).toBeInstanceOf(BlogWriteError);
+    expect((missingCatErr as BlogWriteError).statusCode).toBe(400);
   });
 
   test("deleteBlogPost deletes published document and draft document", async () => {

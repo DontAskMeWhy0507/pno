@@ -276,6 +276,21 @@ export async function createOrGetSanityCategory(
   };
 }
 
+async function assertCategoryExists(
+  client: SanityWriteClient,
+  categoryId: string,
+): Promise<string> {
+  const cleanId = categoryId.trim();
+  const existing = await client.fetch<{ _id: string } | null>(
+    '*[_type == "category" && !(_id in path("drafts.**")) && _id == $id][0]{ _id }',
+    { id: cleanId },
+  );
+  if (!existing?._id) {
+    throw new BlogWriteError("Selected category does not exist.", 400);
+  }
+  return existing._id;
+}
+
 async function resolveDefaultNotesCategoryId(
   client: SanityWriteClient,
 ): Promise<string> {
@@ -347,8 +362,9 @@ export async function createBlogPost(
     deriveExcerptFromMarkdown(markdownContent) ||
     title;
 
-  const categoryId =
-    input.categoryId?.trim() || (await resolveDefaultNotesCategoryId(client));
+  const categoryId = input.categoryId?.trim()
+    ? await assertCategoryExists(client, input.categoryId)
+    : await resolveDefaultNotesCategoryId(client);
 
   const now = new Date().toISOString();
   const created = await client.create<{ _id: string }>({
@@ -466,10 +482,13 @@ export async function updateBlogPost(
     updatedAt: new Date().toISOString(),
   };
 
-  if (input.categoryId?.trim()) {
+  if (input.categoryId !== undefined) {
+    const resolvedCategoryId = input.categoryId.trim()
+      ? await assertCategoryExists(client, input.categoryId)
+      : await resolveDefaultNotesCategoryId(client);
     setPayload.category = {
       _type: "reference",
-      _ref: input.categoryId.trim(),
+      _ref: resolvedCategoryId,
     };
   }
   if (input.tags !== undefined) {

@@ -35,6 +35,7 @@ import {
   Textarea,
   Tooltip,
   useColorModeValue,
+  useDisclosure,
   useToast,
 } from "@chakra-ui/react";
 
@@ -128,9 +129,20 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
   const [isDraggingFile, setIsDraggingFile] = React.useState(false);
   const [mobileTab, setMobileTab] = React.useState(0);
 
+  const {
+    isOpen: isCatPopoverOpen,
+    onOpen: onCatPopoverOpen,
+    onClose: onCatPopoverClose,
+  } = useDisclosure();
+
   const titleInputRef = React.useRef<HTMLInputElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const hydratedRef = React.useRef(false);
+  const categoriesLoadedRef = React.useRef(false);
+  const categoryTouchedRef = React.useRef(false);
+  const baselineCategoryIdRef = React.useRef("");
+  const restoredDraftCategoryIdRef = React.useRef<string | null>(null);
 
   const headerBg = useColorModeValue("white", "gray.900");
   const paneBg = useColorModeValue("gray.50", "gray.950");
@@ -141,6 +153,8 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
 
   const resetToInitialValues = React.useCallback(
     (cats: CategoryOption[]) => {
+      categoryTouchedRef.current = false;
+      restoredDraftCategoryIdRef.current = null;
       if (initialPost) {
         setTitle(initialPost.title);
         setMarkdownContent(initialPost.markdown ?? "");
@@ -151,7 +165,9 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         const matchedCat = cats.find(
           (c) => c.slug === initialPost.category?.slug,
         );
-        setCategoryId(matchedCat?.id ?? "");
+        const nextCatId = matchedCat?.id ?? "";
+        baselineCategoryIdRef.current = nextCatId;
+        setCategoryId(nextCatId);
       } else {
         setTitle("");
         setMarkdownContent("");
@@ -160,20 +176,59 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         setTagsText("");
         setFeatured(false);
         const notesCat = cats.find((c) => c.slug === "notes");
-        setCategoryId(notesCat?.id ?? cats[0]?.id ?? "");
+        const nextCatId = notesCat?.id ?? cats[0]?.id ?? "";
+        baselineCategoryIdRef.current = nextCatId;
+        setCategoryId(nextCatId);
       }
       setHasLocalDraft(false);
     },
     [initialPost],
   );
 
-  // Load categories & initialize fields / local draft when opened
+  // Initialize fields synchronously when opened, then load categories without overwriting edits
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hydratedRef.current = false;
+      return;
+    }
+
     let active = true;
+    categoriesLoadedRef.current = false;
+    resetToInitialValues([]);
+
+    try {
+      const rawDraft = window.localStorage.getItem(draftKey);
+      if (rawDraft) {
+        const parsed = JSON.parse(rawDraft) as Partial<StoredDraft>;
+        if (
+          typeof parsed.markdownContent === "string" ||
+          typeof parsed.title === "string"
+        ) {
+          if (typeof parsed.title === "string") setTitle(parsed.title);
+          if (typeof parsed.markdownContent === "string") {
+            setMarkdownContent(parsed.markdownContent);
+          }
+          if (typeof parsed.slug === "string") setSlug(parsed.slug);
+          if (typeof parsed.excerpt === "string") setExcerpt(parsed.excerpt);
+          if (typeof parsed.tagsText === "string") setTagsText(parsed.tagsText);
+          if (typeof parsed.featured === "boolean")
+            setFeatured(parsed.featured);
+          if (typeof parsed.categoryId === "string") {
+            restoredDraftCategoryIdRef.current = parsed.categoryId;
+            setCategoryId(parsed.categoryId);
+          }
+          setHasLocalDraft(true);
+        }
+      }
+    } catch {
+      // Ignore invalid localStorage payload
+    }
+
+    hydratedRef.current = true;
 
     const loadCategories = async () => {
       let fetchedCats: CategoryOption[] = [];
+      let loadedOk = false;
       try {
         const res = await fetch("/api/blog/categories");
         if (res.ok) {
@@ -182,42 +237,41 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
           };
           if (Array.isArray(data.categories)) {
             fetchedCats = data.categories;
+            loadedOk = true;
           }
         }
       } catch {
-        // Ignore category fetch error; user can still save with default Notes
+        // Ignore category fetch error; user can still save
       }
 
       if (!active) return;
       setCategories(fetchedCats);
-      resetToInitialValues(fetchedCats);
+      categoriesLoadedRef.current = loadedOk;
 
-      try {
-        const rawDraft = window.localStorage.getItem(draftKey);
-        if (rawDraft) {
-          const parsed = JSON.parse(rawDraft) as Partial<StoredDraft>;
-          if (
-            typeof parsed.markdownContent === "string" ||
-            typeof parsed.title === "string"
-          ) {
-            if (typeof parsed.title === "string") setTitle(parsed.title);
-            if (typeof parsed.markdownContent === "string") {
-              setMarkdownContent(parsed.markdownContent);
-            }
-            if (typeof parsed.slug === "string") setSlug(parsed.slug);
-            if (typeof parsed.excerpt === "string") setExcerpt(parsed.excerpt);
-            if (typeof parsed.tagsText === "string")
-              setTagsText(parsed.tagsText);
-            if (typeof parsed.featured === "boolean")
-              setFeatured(parsed.featured);
-            if (typeof parsed.categoryId === "string" && parsed.categoryId) {
-              setCategoryId(parsed.categoryId);
-            }
-            setHasLocalDraft(true);
+      const resolvedBaselineCat = initialPost
+        ? fetchedCats.find((c) => c.slug === initialPost.category?.slug)?.id ??
+          ""
+        : fetchedCats.find((c) => c.slug === "notes")?.id ??
+          fetchedCats[0]?.id ??
+          "";
+      baselineCategoryIdRef.current = resolvedBaselineCat;
+
+      if (restoredDraftCategoryIdRef.current !== null) {
+        const draftCatId = restoredDraftCategoryIdRef.current;
+        const draftValid =
+          draftCatId === "" || fetchedCats.some((c) => c.id === draftCatId);
+        if (!categoryTouchedRef.current) {
+          if (draftValid) {
+            setCategoryId(draftCatId);
+          } else {
+            setCategoryId(resolvedBaselineCat);
           }
         }
-      } catch {
-        // Ignore invalid localStorage payload
+        return;
+      }
+
+      if (!categoryTouchedRef.current && loadedOk) {
+        setCategoryId(resolvedBaselineCat);
       }
     };
 
@@ -226,12 +280,37 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, draftKey, resetToInitialValues]);
+  }, [isOpen, draftKey, initialPost, resetToInitialValues]);
 
-  // Persist local draft automatically
+  // Persist local draft only when dirty relative to initialPost / empty defaults
   React.useEffect(() => {
-    if (!isOpen) return;
-    if (!title.trim() && !markdownContent.trim()) {
+    if (!isOpen || !hydratedRef.current) return;
+
+    const isDirty = initialPost
+      ? title !== (initialPost.title ?? "") ||
+        markdownContent !== (initialPost.markdown ?? "") ||
+        slug !== (initialPost.slug ?? "") ||
+        excerpt !== (initialPost.excerpt ?? "") ||
+        tagsText !== (initialPost.tags ?? []).join(", ") ||
+        featured !== Boolean(initialPost.featured) ||
+        (categoryTouchedRef.current &&
+          categoryId !== baselineCategoryIdRef.current)
+      : Boolean(
+          title.trim() ||
+            markdownContent.trim() ||
+            slug.trim() ||
+            excerpt.trim() ||
+            tagsText.trim() ||
+            featured,
+        );
+
+    if (!isDirty) {
+      try {
+        window.localStorage.removeItem(draftKey);
+      } catch {
+        // Ignore
+      }
+      setHasLocalDraft(false);
       return;
     }
 
@@ -260,6 +339,7 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
   }, [
     isOpen,
     draftKey,
+    initialPost,
     title,
     markdownContent,
     slug,
@@ -366,8 +446,10 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
           a.title.localeCompare(b.title),
         );
       });
+      categoryTouchedRef.current = true;
       setCategoryId(createdCat.id);
       setNewCategoryTitle("");
+      onCatPopoverClose();
       toast({
         title: `Category "${createdCat.title}" ready`,
         status: "success",
@@ -425,7 +507,13 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
           markdownContent,
           ...(slug.trim() ? { slug: slug.trim() } : {}),
           ...(excerpt.trim() ? { excerpt: excerpt.trim() } : {}),
-          ...(categoryId ? { categoryId } : {}),
+          ...(isEditing
+            ? categoriesLoadedRef.current || categoryTouchedRef.current
+              ? { categoryId }
+              : {}
+            : categoryId
+              ? { categoryId }
+              : {}),
           tags,
           featured,
         }),
@@ -518,7 +606,11 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         e.preventDefault();
         setIsDraggingFile(true);
       }}
-      onDragLeave={() => setIsDraggingFile(false)}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setIsDraggingFile(false);
+        }
+      }}
       onDrop={(e) => {
         e.preventDefault();
         setIsDraggingFile(false);
@@ -616,13 +708,13 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
               }
             />
           </Tooltip>
-          <Tooltip label="Checklist / Bullet">
+          <Tooltip label="Checklist / Task">
             <IconButton
-              aria-label="Insert List"
+              aria-label="Insert Checklist Item"
               icon={<IconChecklist size={15} />}
               size="xs"
               variant="ghost"
-              onClick={() => insertSnippet("\n* **", "** ", "Key point:")}
+              onClick={() => insertSnippet("\n- [ ] ", "\n", "Task item")}
             />
           </Tooltip>
           <Tooltip label="Callout Note">
@@ -784,10 +876,19 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                   w="155px"
                   rounded="xl"
                   value={categoryId}
-                  onChange={(e) => setCategoryId(e.target.value)}
+                  onChange={(e) => {
+                    categoryTouchedRef.current = true;
+                    setCategoryId(e.target.value);
+                  }}
                   aria-label="Category"
                 >
-                  <option value="">Notes (Default)</option>
+                  <option value="">
+                    {isEditing &&
+                    initialPost?.category?.title &&
+                    categories.length === 0
+                      ? initialPost.category.title
+                      : "Notes (Default)"}
+                  </option>
                   {categories.map((cat) => (
                     <option key={cat.id} value={cat.id}>
                       {cat.title}
@@ -795,7 +896,12 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                   ))}
                 </Select>
 
-                <Popover placement="bottom-end">
+                <Popover
+                  placement="bottom-end"
+                  isOpen={isCatPopoverOpen}
+                  onOpen={onCatPopoverOpen}
+                  onClose={onCatPopoverClose}
+                >
                   <PopoverTrigger>
                     <IconButton
                       aria-label="Add new category"
@@ -821,6 +927,12 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                             onChange={(e) =>
                               setNewCategoryTitle(e.target.value)
                             }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleCreateCategory();
+                              }
+                            }}
                           />
                           <Button
                             size="sm"

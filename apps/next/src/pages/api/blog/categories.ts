@@ -25,6 +25,10 @@ export default async function handler(
     return res.status(401).json({ error: "Unauthorized" });
   }
 
+  if (method === "POST" && !canEditBlog(session.user.email)) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+
   const client = getSanityWriteClient();
   if (!client) {
     if (method === "GET") {
@@ -39,10 +43,6 @@ export default async function handler(
     if (method === "GET") {
       const categories = await listSanityCategories(client);
       return res.status(200).json({ categories });
-    }
-
-    if (!canEditBlog(session.user.email)) {
-      return res.status(403).json({ error: "Forbidden" });
     }
 
     const body =

@@ -28,6 +28,7 @@ import {
   Select,
   Stack,
   Text,
+  Tooltip,
   VStack,
   useColorModeValue,
   useDisclosure,
@@ -55,6 +56,7 @@ import {
 import { MarkdownGuideRenderer } from "../health/MarkdownGuideRenderer";
 import { BlogQuickEditorModal } from "./BlogQuickEditorModal";
 import { PortableTextRenderer } from "./PortableTextRenderer";
+import { HEALTH_GUIDE_SLUG } from "./fallback";
 import { getSanityImageUrl } from "./image";
 import type { BlogPostDetail } from "./types";
 import { useBlogEditorAccess } from "./useBlogEditorAccess";
@@ -325,7 +327,8 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({
               ))}
               {editorAccess.canEdit &&
               editorAccess.writeConfigured &&
-              post.format === "markdown" ? (
+              post.format === "markdown" &&
+              post.id !== HEALTH_GUIDE_SLUG ? (
                 <>
                   <Button
                     size="sm"
@@ -350,6 +353,22 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({
                     Delete
                   </Button>
                 </>
+              ) : editorAccess.canEdit &&
+                !editorAccess.writeConfigured &&
+                post.format === "markdown" &&
+                post.id !== HEALTH_GUIDE_SLUG ? (
+                <Tooltip label="Add SANITY_API_WRITE_TOKEN to enable inline editing">
+                  <Badge
+                    colorScheme="orange"
+                    variant="subtle"
+                    px={2.5}
+                    py={1}
+                    rounded="full"
+                    fontSize="xs"
+                  >
+                    Inline write token missing
+                  </Badge>
+                </Tooltip>
               ) : editorAccess.canEdit &&
                 post.format === "portableText" &&
                 safeStudioUrl ? (

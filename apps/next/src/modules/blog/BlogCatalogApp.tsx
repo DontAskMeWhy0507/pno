@@ -21,6 +21,7 @@ import {
   SimpleGrid,
   Stack,
   Text,
+  Tooltip,
   VStack,
   useColorModeValue,
   useDisclosure,
@@ -207,17 +208,32 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
               </HStack>
 
               <HStack spacing={2} flexWrap="wrap">
-                {editorAccess.canEdit && editorAccess.writeConfigured ? (
-                  <Button
-                    size="sm"
-                    colorScheme="blue"
-                    rounded="xl"
-                    fontWeight={700}
-                    leftIcon={<IconPlus size={16} />}
-                    onClick={onEditorOpen}
-                  >
-                    Quick Note
-                  </Button>
+                {editorAccess.canEdit ? (
+                  editorAccess.writeConfigured ? (
+                    <Button
+                      size="sm"
+                      colorScheme="blue"
+                      rounded="xl"
+                      fontWeight={700}
+                      leftIcon={<IconPlus size={16} />}
+                      onClick={onEditorOpen}
+                    >
+                      Quick Note
+                    </Button>
+                  ) : (
+                    <Tooltip label="Add SANITY_API_WRITE_TOKEN to enable inline Quick Notes">
+                      <Badge
+                        colorScheme="orange"
+                        variant="subtle"
+                        px={2.5}
+                        py={1}
+                        rounded="full"
+                        fontSize="xs"
+                      >
+                        Inline write token missing
+                      </Badge>
+                    </Tooltip>
+                  )
                 ) : null}
                 {safeStudioUrl ? (
                   <Button
