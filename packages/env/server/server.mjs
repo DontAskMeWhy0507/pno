@@ -73,7 +73,9 @@ export const env = createEnv({
     ENABLE_EMAIL_WHITELIST: z.string().optional(),
     ALLOWED_EMAILS: z.string().optional(),
     SANITY_API_READ_TOKEN: z.string().optional(),
+    SANITY_API_WRITE_TOKEN: z.string().optional(),
     SANITY_REVALIDATE_SECRET: z.string().optional(),
+    BLOG_EDITOR_EMAILS: z.string().optional(),
   },
   skipValidation: process.env.SKIP_ENV_VALIDATION === "true",
 });

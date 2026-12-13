@@ -53,7 +53,7 @@ const Document = () => {
         />
       </Head>
       <body
-        className={`overflow-x-hidden bg-gray-50 dark:bg-gray-900 ${outfit.variable} ${openSans.variable}`}
+        className={`overflow-x-clip bg-gray-50 dark:bg-gray-900 ${outfit.variable} ${openSans.variable}`}
       >
         <ColorModeScript initialColorMode={theme.config.initialColorMode} />
         <Main />

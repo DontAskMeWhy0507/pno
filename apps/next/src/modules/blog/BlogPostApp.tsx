@@ -447,8 +447,8 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
               <Box
                 display={{ base: "none", lg: "block" }}
                 position="sticky"
-                top="92px"
-                maxH="calc(100vh - 112px)"
+                top="20px"
+                maxH="calc(100vh - 40px)"
                 overflowY="auto"
                 bg={cardBg}
                 borderWidth="1.5px"
