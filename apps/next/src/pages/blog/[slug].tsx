@@ -15,14 +15,15 @@ import type { BlogPostDetail } from "../../modules/blog/types";
 
 interface BlogPostPageProps {
   post: BlogPostDetail;
+  studioUrl: string | null;
 }
 
-const BlogPostPage = ({ post }: BlogPostPageProps) => {
+const BlogPostPage = ({ post, studioUrl }: BlogPostPageProps) => {
   return (
     <>
       <HeadSeo title={post.title} description={post.excerpt || undefined} />
       <WithFooter>
-        <BlogPostApp key={post.id} post={post} />
+        <BlogPostApp key={post.id} post={post} studioUrl={studioUrl} />
       </WithFooter>
     </>
   );
@@ -55,9 +56,12 @@ export const getStaticProps: GetStaticProps<BlogPostPageProps> = async (
     return { notFound: true, revalidate: 300 };
   }
 
+  const studioUrl = process.env.NEXT_PUBLIC_SANITY_STUDIO_URL?.trim() || null;
+
   return {
     props: {
       post,
+      studioUrl,
     },
     revalidate: 300,
   };

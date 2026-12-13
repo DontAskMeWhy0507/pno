@@ -2,7 +2,10 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 import { getServerAuthSession } from "@pno/auth";
 
-import { canEditBlog, isSanityWriteConfigured } from "../../../modules/blog/auth";
+import {
+  canEditBlog,
+  isSanityWriteConfigured,
+} from "../../../modules/blog/auth";
 
 export default async function handler(
   req: NextApiRequest,

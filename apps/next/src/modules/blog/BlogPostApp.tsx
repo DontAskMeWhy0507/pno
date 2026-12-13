@@ -1,9 +1,16 @@
 import NextLink from "next/link";
+import { useRouter } from "next/router";
 import React from "react";
 
 import { outfit } from "@pno/lib/chakra-theme";
 
 import {
+  AlertDialog,
+  AlertDialogBody,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogOverlay,
   Badge,
   Box,
   Button,
@@ -23,6 +30,8 @@ import {
   Text,
   VStack,
   useColorModeValue,
+  useDisclosure,
+  useToast,
 } from "@chakra-ui/react";
 
 import {
@@ -31,8 +40,11 @@ import {
   IconBook2,
   IconCalendar,
   IconClock,
+  IconEdit,
+  IconExternalLink,
   IconListTree,
   IconSearch,
+  IconTrash,
   IconX,
 } from "@tabler/icons-react";
 
@@ -41,17 +53,21 @@ import {
   SectionVisualBanner,
 } from "../health/HealthVisualizations";
 import { MarkdownGuideRenderer } from "../health/MarkdownGuideRenderer";
+import { BlogQuickEditorModal } from "./BlogQuickEditorModal";
 import { PortableTextRenderer } from "./PortableTextRenderer";
 import { getSanityImageUrl } from "./image";
 import type { BlogPostDetail } from "./types";
+import { useBlogEditorAccess } from "./useBlogEditorAccess";
 import {
   formatBlogDate,
   resolveCategoryColorScheme,
+  sanitizeHref,
   slugifyHeading,
 } from "./utils";
 
 export interface BlogPostAppProps {
   post: BlogPostDetail;
+  studioUrl?: string | null;
 }
 
 interface MarkdownSectionChunk {
@@ -107,10 +123,66 @@ function splitMarkdownSections(markdown: string): {
   return { intro: introLines.join("\n"), sections };
 }
 
-export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
+export const BlogPostApp: React.FC<BlogPostAppProps> = ({
+  post,
+  studioUrl,
+}) => {
+  const router = useRouter();
+  const toast = useToast();
+  const editorAccess = useBlogEditorAccess();
+  const {
+    isOpen: isEditOpen,
+    onOpen: onEditOpen,
+    onClose: onEditClose,
+  } = useDisclosure();
+  const {
+    isOpen: isDeleteOpen,
+    onOpen: onDeleteOpen,
+    onClose: onDeleteClose,
+  } = useDisclosure();
+  const cancelDeleteRef = React.useRef<HTMLButtonElement | null>(null);
+  const [isDeleting, setIsDeleting] = React.useState(false);
+
   const [searchQuery, setSearchQuery] = React.useState("");
   const [activeId, setActiveId] = React.useState<string>("");
   const [scrollProgress, setScrollProgress] = React.useState(0);
+
+  const safeStudioUrl = React.useMemo(
+    () => (studioUrl ? sanitizeHref(studioUrl) : null),
+    [studioUrl],
+  );
+
+  const handleDeletePost = async () => {
+    if (isDeleting) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch("/api/blog/posts", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: post.id }),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete post");
+      }
+      onDeleteClose();
+      toast({
+        title: "Post deleted",
+        status: "success",
+        duration: 2500,
+      });
+      await router.push("/blog");
+    } catch (err) {
+      toast({
+        title: "Could not delete post",
+        description: err instanceof Error ? err.message : undefined,
+        status: "error",
+        duration: 4000,
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   const toc = React.useMemo(() => post.toc ?? [], [post.toc]);
   const hasToc = toc.length > 0;
@@ -251,6 +323,52 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
                   {tag}
                 </Badge>
               ))}
+              {editorAccess.canEdit &&
+              editorAccess.writeConfigured &&
+              post.format === "markdown" ? (
+                <>
+                  <Button
+                    size="sm"
+                    colorScheme="blue"
+                    rounded="xl"
+                    fontWeight={700}
+                    leftIcon={<IconEdit size={15} />}
+                    onClick={onEditOpen}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    colorScheme="red"
+                    variant="outline"
+                    bg={cardBg}
+                    rounded="xl"
+                    fontWeight={700}
+                    leftIcon={<IconTrash size={15} />}
+                    onClick={onDeleteOpen}
+                  >
+                    Delete
+                  </Button>
+                </>
+              ) : editorAccess.canEdit &&
+                post.format === "portableText" &&
+                safeStudioUrl ? (
+                <Button
+                  as="a"
+                  href={safeStudioUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  size="sm"
+                  colorScheme="blue"
+                  variant="outline"
+                  bg={cardBg}
+                  rounded="xl"
+                  fontWeight={700}
+                  rightIcon={<IconExternalLink size={15} />}
+                >
+                  Open in Studio
+                </Button>
+              ) : null}
             </HStack>
           </HStack>
 
@@ -654,6 +772,56 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({ post }) => {
           </Grid>
         </VStack>
       </Container>
+
+      {post.format === "markdown" ? (
+        <BlogQuickEditorModal
+          isOpen={isEditOpen}
+          onClose={onEditClose}
+          initialPost={post}
+          onSaved={(result) => {
+            if (result.slug === post.slug) {
+              void router.replace(router.asPath);
+            } else {
+              void router.push(`/blog/${encodeURIComponent(result.slug)}`);
+            }
+          }}
+        />
+      ) : null}
+
+      <AlertDialog
+        isOpen={isDeleteOpen}
+        leastDestructiveRef={cancelDeleteRef}
+        onClose={onDeleteClose}
+      >
+        <AlertDialogOverlay>
+          <AlertDialogContent rounded="2xl">
+            <AlertDialogHeader fontSize="lg" fontWeight={800}>
+              Delete Post
+            </AlertDialogHeader>
+            <AlertDialogBody fontSize="sm">
+              Are you sure you want to permanently delete &ldquo;{post.title}
+              &rdquo;? This action cannot be undone.
+            </AlertDialogBody>
+            <AlertDialogFooter gap={2}>
+              <Button
+                ref={cancelDeleteRef}
+                onClick={onDeleteClose}
+                rounded="xl"
+              >
+                Cancel
+              </Button>
+              <Button
+                colorScheme="red"
+                rounded="xl"
+                isLoading={isDeleting}
+                onClick={() => void handleDeletePost()}
+              >
+                Delete
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialogOverlay>
+      </AlertDialog>
     </>
   );
 };

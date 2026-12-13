@@ -1,4 +1,4 @@
-import { createClient, type SanityClient } from "@sanity/client";
+import { type SanityClient, createClient } from "@sanity/client";
 
 import { isValidBlogSlug } from "./utils";
 
@@ -224,7 +224,10 @@ export async function createOrGetSanityCategory(
   const client = requireWriteClient(clientOverride);
   const title = input.title?.trim() ?? "";
   if (title.length < 2) {
-    throw new BlogWriteError("Category title must be at least 2 characters.", 400);
+    throw new BlogWriteError(
+      "Category title must be at least 2 characters.",
+      400,
+    );
   }
 
   const slug = deriveSlugFromTitle(title);
@@ -494,9 +497,12 @@ export async function deleteBlogPost(
   const existing = await client.fetch<{
     _id: string;
     slug?: string | null;
-  } | null>('*[_type == "post" && _id == $id][0]{ _id, "slug": slug.current }', {
-    id: cleanId,
-  });
+  } | null>(
+    '*[_type == "post" && _id == $id][0]{ _id, "slug": slug.current }',
+    {
+      id: cleanId,
+    },
+  );
 
   if (!existing) {
     throw new BlogWriteError("Post not found.", 404);

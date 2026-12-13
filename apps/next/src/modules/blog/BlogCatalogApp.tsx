@@ -1,4 +1,5 @@
 import NextLink from "next/link";
+import { useRouter } from "next/router";
 import React from "react";
 
 import { outfit } from "@pno/lib/chakra-theme";
@@ -22,6 +23,7 @@ import {
   Text,
   VStack,
   useColorModeValue,
+  useDisclosure,
 } from "@chakra-ui/react";
 
 import {
@@ -31,13 +33,16 @@ import {
   IconCalendar,
   IconClock,
   IconExternalLink,
+  IconPlus,
   IconSearch,
   IconSparkles,
   IconX,
 } from "@tabler/icons-react";
 
+import { BlogQuickEditorModal } from "./BlogQuickEditorModal";
 import { getSanityImageUrl } from "./image";
 import type { BlogPostSummary } from "./types";
+import { useBlogEditorAccess } from "./useBlogEditorAccess";
 import {
   formatBlogDate,
   resolveCategoryColorScheme,
@@ -60,6 +65,13 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
   posts,
   studioUrl,
 }) => {
+  const router = useRouter();
+  const editorAccess = useBlogEditorAccess();
+  const {
+    isOpen: isEditorOpen,
+    onOpen: onEditorOpen,
+    onClose: onEditorClose,
+  } = useDisclosure();
   const [searchQuery, setSearchQuery] = React.useState("");
   const [selectedCategory, setSelectedCategory] = React.useState<string>("all");
 
@@ -194,23 +206,37 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
                 </Badge>
               </HStack>
 
-              {safeStudioUrl ? (
-                <Button
-                  as="a"
-                  href={safeStudioUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  size="sm"
-                  colorScheme="blue"
-                  variant="outline"
-                  bg={cardBg}
-                  rounded="xl"
-                  fontWeight={700}
-                  rightIcon={<IconExternalLink size={15} />}
-                >
-                  Open Studio
-                </Button>
-              ) : null}
+              <HStack spacing={2} flexWrap="wrap">
+                {editorAccess.canEdit && editorAccess.writeConfigured ? (
+                  <Button
+                    size="sm"
+                    colorScheme="blue"
+                    rounded="xl"
+                    fontWeight={700}
+                    leftIcon={<IconPlus size={16} />}
+                    onClick={onEditorOpen}
+                  >
+                    Quick Note
+                  </Button>
+                ) : null}
+                {safeStudioUrl ? (
+                  <Button
+                    as="a"
+                    href={safeStudioUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    size="sm"
+                    colorScheme="blue"
+                    variant="outline"
+                    bg={cardBg}
+                    rounded="xl"
+                    fontWeight={700}
+                    rightIcon={<IconExternalLink size={15} />}
+                  >
+                    Open Studio
+                  </Button>
+                ) : null}
+              </HStack>
             </Flex>
 
             <Heading
@@ -705,6 +731,14 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
           </>
         )}
       </VStack>
+
+      <BlogQuickEditorModal
+        isOpen={isEditorOpen}
+        onClose={onEditorClose}
+        onSaved={(result) => {
+          void router.push(`/blog/${encodeURIComponent(result.slug)}`);
+        }}
+      />
     </Container>
   );
 };
