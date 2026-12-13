@@ -1,4 +1,20 @@
 import { defineArrayMember, defineField, defineType } from "sanity";
+import { MarkdownUploadInput } from "../src/MarkdownUploadInput";
+
+function resolvePostFormat(
+  doc: Record<string, unknown> | undefined,
+): "markdown" | "portableText" {
+  if (doc?.contentFormat === "markdown" || doc?.contentFormat === "portableText") {
+    return doc.contentFormat;
+  }
+  if (doc?.markdownContent || doc?.markdownFile) {
+    return "markdown";
+  }
+  if (Array.isArray(doc?.body) && doc.body.length > 0) {
+    return "portableText";
+  }
+  return "markdown";
+}
 
 export const post = defineType({
   name: "post",
@@ -90,10 +106,69 @@ export const post = defineType({
         "Enables HealthAtAGlanceStrip and section visual banners for the Health Master Guide.",
     }),
     defineField({
+      name: "contentFormat",
+      title: "Content Format",
+      type: "string",
+      initialValue: "markdown",
+      options: {
+        list: [
+          { title: "Markdown (.md file or text)", value: "markdown" },
+          { title: "Rich Text (Portable Text)", value: "portableText" },
+        ],
+        layout: "radio",
+      },
+      description:
+        "Choose Markdown to upload/paste .md files directly, or Rich Text for block-by-block editing.",
+    }),
+    defineField({
+      name: "markdownContent",
+      title: "Markdown Content (.md)",
+      type: "text",
+      rows: 22,
+      hidden: ({ document }) => resolvePostFormat(document) !== "markdown",
+      components: {
+        input: MarkdownUploadInput,
+      },
+      description:
+        "Paste raw Markdown or drop a .md file above. Supports headings (auto TOC), tables, code blocks, callouts, and LaTeX math.",
+      validation: (Rule) =>
+        Rule.custom((value, context) => {
+          const doc = context.document as Record<string, unknown> | undefined;
+          if (resolvePostFormat(doc) !== "markdown") return true;
+          const hasText = typeof value === "string" && value.trim().length > 0;
+          const hasFile = Boolean(doc?.markdownFile);
+          return (
+            hasText ||
+            hasFile ||
+            "Provide Markdown content or attach a .md file."
+          );
+        }),
+    }),
+    defineField({
+      name: "markdownFile",
+      title: "Or Attach .md File (Optional)",
+      type: "file",
+      options: {
+        accept: ".md,.markdown,.txt,text/markdown,text/plain",
+      },
+      hidden: ({ document }) => resolvePostFormat(document) !== "markdown",
+      description:
+        "Optional attached .md file used if Markdown Content above is left blank.",
+    }),
+    defineField({
       name: "body",
-      title: "Body",
+      title: "Body (Rich Text)",
       type: "array",
-      validation: (Rule) => Rule.required(),
+      hidden: ({ document }) => resolvePostFormat(document) !== "portableText",
+      validation: (Rule) =>
+        Rule.custom((value, context) => {
+          const doc = context.document as Record<string, unknown> | undefined;
+          if (resolvePostFormat(doc) !== "portableText") return true;
+          return (
+            (Array.isArray(value) && value.length > 0) ||
+            "Body blocks are required in Rich Text mode."
+          );
+        }),
       of: [
         defineArrayMember({
           type: "block",

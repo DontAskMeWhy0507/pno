@@ -1,5 +1,6 @@
 import {
   estimateReadingTimeMinutes,
+  extractTocFromMarkdown,
   extractTocFromPortableText,
   isValidBlogSlug,
   sanitizeHref,
@@ -71,5 +72,23 @@ describe("blog utils", () => {
     expect(sanitizeHref("data:text/html,<script>alert(1)</script>")).toBeNull();
     expect(sanitizeHref("//evil.example.com")).toBeNull();
     expect(sanitizeHref("/\\evil.example.com")).toBeNull();
+  });
+
+  test("extractTocFromMarkdown ignores headings inside fenced code blocks", () => {
+    const md = [
+      "## Table of Contents",
+      "## Real Section",
+      "```python",
+      "## Fake Heading Inside Code",
+      "```",
+      "### Nested Detail",
+      "~~~bash",
+      "### Also Ignored",
+      "~~~",
+    ].join("\n");
+    expect(extractTocFromMarkdown(md)).toStrictEqual([
+      { id: "real-section", level: 2, title: "Real Section" },
+      { id: "nested-detail", level: 3, title: "Nested Detail" },
+    ]);
   });
 });

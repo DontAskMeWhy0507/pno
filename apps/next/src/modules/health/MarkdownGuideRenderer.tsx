@@ -1,6 +1,6 @@
 import React from "react";
 
-import { outfit } from "@pno/lib/chakra-theme";
+import { sanitizeHref } from "../blog/utils";
 
 import {
   Alert,
@@ -57,8 +57,25 @@ export function extractToc(markdown: string): TocItem[] {
   return items;
 }
 
+import { outfit } from "@pno/lib/chakra-theme";
+
 function renderMathExpression(expr: string, key: string): React.ReactNode {
-  const normalized = expr.replace(/\\times/g, "×").trim();
+  const normalized = expr
+    .replace(/\\text\{([^}]*)\}/g, "$1")
+    .replace(/\\rightarrow|\\to\b/g, "→")
+    .replace(/\\leftarrow\b/g, "←")
+    .replace(/\\leftrightarrow\b/g, "↔")
+    .replace(/\\times\b/g, "×")
+    .replace(/\\approx\b/g, "≈")
+    .replace(/\\le\b/g, "≤")
+    .replace(/\\ge\b/g, "≥")
+    .replace(/\^\{\s*\\circ\s*\}/g, "°")
+    .replace(/\^\s*\\circ\b/g, "°")
+    .replace(/\\circ\b/g, "°")
+    .replace(/\\%/g, "%")
+    .replace(/\\--|--/g, "–")
+    .replace(/\s+/g, " ")
+    .trim();
   const supParts = normalized.split(/\^\{([^}]+)\}/g);
   return (
     <Text
@@ -104,7 +121,7 @@ function renderInlineSegment(
     (_, outer: string, inner: string) => `*${outer}(${inner}):*`,
   );
   const tokenRegex =
-    /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\$[^$]+\$|https?:\/\/[^\s)>]+)/g;
+    /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\$\$[^$]+\$\$|\$[^$]+\$|https?:\/\/[^\s)>]+)/g;
   const result: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -127,21 +144,26 @@ function renderInlineSegment(
       ) {
         const label = linkMatch[1];
         const href = linkMatch[2];
-        const isAnchor = href.startsWith("#");
-        result.push(
-          <ChakraLink
-            key={key}
-            href={href}
-            color="red.500"
-            _dark={{ color: "red.300" }}
-            fontWeight={600}
-            textDecoration="underline"
-            textUnderlineOffset="2px"
-            isExternal={!isAnchor}
-          >
-            {renderInlineSegment(label, `${key}-lbl`)}
-          </ChakraLink>,
-        );
+        const safeHref = sanitizeHref(href);
+        if (!safeHref) {
+          result.push(label);
+        } else {
+          const isAnchor = safeHref.startsWith("#");
+          result.push(
+            <ChakraLink
+              key={key}
+              href={safeHref}
+              color="red.500"
+              _dark={{ color: "red.300" }}
+              fontWeight={600}
+              textDecoration="underline"
+              textUnderlineOffset="2px"
+              isExternal={!isAnchor}
+            >
+              {renderInlineSegment(label, `${key}-lbl`)}
+            </ChakraLink>,
+          );
+        }
       } else {
         result.push(token);
       }
@@ -172,26 +194,33 @@ function renderInlineSegment(
           {renderInlineSegment(token.slice(1, -1), `${key}-i`)}
         </Text>,
       );
+    } else if (token.startsWith("$$") && token.endsWith("$$")) {
+      result.push(renderMathExpression(token.slice(2, -2), key));
     } else if (token.startsWith("$") && token.endsWith("$")) {
       result.push(renderMathExpression(token.slice(1, -1), key));
     } else if (token.startsWith("http://") || token.startsWith("https://")) {
       // Strip trailing punctuation if any
       const cleanUrl = token.replace(/[.,;)]+$/, "");
       const trailing = token.slice(cleanUrl.length);
-      result.push(
-        <ChakraLink
-          key={key}
-          href={cleanUrl}
-          color="rose.500"
-          _dark={{ color: "rose.300" }}
-          textDecoration="underline"
-          textUnderlineOffset="2px"
-          wordBreak="break-all"
-          isExternal
-        >
-          {cleanUrl}
-        </ChakraLink>,
-      );
+      const safeUrl = sanitizeHref(cleanUrl);
+      if (safeUrl) {
+        result.push(
+          <ChakraLink
+            key={key}
+            href={safeUrl}
+            color="rose.500"
+            _dark={{ color: "rose.300" }}
+            textDecoration="underline"
+            textUnderlineOffset="2px"
+            wordBreak="break-all"
+            isExternal
+          >
+            {safeUrl}
+          </ChakraLink>,
+        );
+      } else {
+        result.push(cleanUrl);
+      }
       if (trailing) result.push(trailing);
     } else {
       result.push(token);
@@ -337,6 +366,99 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
 
     if (!trimmed) {
       i++;
+      continue;
+    }
+
+    // Fenced code block
+    const fenceMatch = /^(```|~~~)(.*)$/.exec(trimmed);
+    if (fenceMatch && fenceMatch[1]) {
+      const fence = fenceMatch[1];
+      const lang = (fenceMatch[2] ?? "").trim();
+      const codeStart = i;
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !(lines[i] ?? "").trim().startsWith(fence)) {
+        codeLines.push(lines[i] ?? "");
+        i++;
+      }
+      if (i < lines.length) i++; // Skip closing fence
+      elements.push(
+        <Box
+          key={`code-${codeStart}`}
+          my={5}
+          rounded="xl"
+          overflow="hidden"
+          borderWidth="1px"
+          borderColor={borderColor}
+          bg={tableHeaderBg}
+        >
+          {lang ? (
+            <Box
+              px={4}
+              py={1.5}
+              borderBottomWidth="1px"
+              borderColor={borderColor}
+              fontSize="xs"
+              fontWeight={700}
+              color={mutedColor}
+            >
+              {lang}
+            </Box>
+          ) : null}
+          <Box
+            as="pre"
+            m={0}
+            p={4}
+            overflowX="auto"
+            fontFamily="mono"
+            fontSize="sm"
+            lineHeight={1.6}
+          >
+            <code>{codeLines.join("\n")}</code>
+          </Box>
+        </Box>,
+      );
+      continue;
+    }
+
+    // Display math block ($$...$$)
+    if (trimmed.startsWith("$$")) {
+      const mathStart = i;
+      let mathExpr = "";
+      if (trimmed.endsWith("$$") && trimmed.length > 4) {
+        mathExpr = trimmed.slice(2, -2).trim();
+        i++;
+      } else {
+        const mathLines: string[] = [trimmed.slice(2)];
+        i++;
+        while (i < lines.length) {
+          const cur = (lines[i] ?? "").trim();
+          if (cur.endsWith("$$")) {
+            mathLines.push(cur.slice(0, -2));
+            i++;
+            break;
+          }
+          mathLines.push(lines[i] ?? "");
+          i++;
+        }
+        mathExpr = mathLines.join(" ").trim();
+      }
+      elements.push(
+        <Box
+          key={`math-${mathStart}`}
+          my={4}
+          px={4}
+          py={3}
+          rounded="xl"
+          borderWidth="1px"
+          borderColor={borderColor}
+          bg={tableHeaderBg}
+          textAlign="center"
+          overflowX="auto"
+        >
+          {renderMathExpression(mathExpr, `math-block-${mathStart}`)}
+        </Box>,
+      );
       continue;
     }
 
@@ -580,6 +702,8 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
       const curTrimmed = cur.trim();
       if (
         !curTrimmed ||
+        /^(```|~~~)/.test(curTrimmed) ||
+        curTrimmed.startsWith("$$") ||
         /^---+$/.test(curTrimmed) ||
         /^#{1,4}\s+/.test(curTrimmed) ||
         curTrimmed.startsWith(">") ||

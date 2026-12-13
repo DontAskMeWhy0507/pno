@@ -284,4 +284,46 @@ describe("blog sanity module", () => {
     expect(fallbackWhenAllInvalid).toHaveLength(1);
     expect(fallbackWhenAllInvalid[0]?.slug).toBe(HEALTH_GUIDE_SLUG);
   });
+
+  test("mapSanityPostSummary and mapSanityPostDetail support Sanity Markdown posts", () => {
+    const md = [
+      "## Part 1: Mindset",
+      "",
+      Array.from({ length: 420 }, () => "discipline").join(" "),
+      "",
+      "### 1. Identity Change",
+    ].join("\n");
+
+    const summary = mapSanityPostSummary({
+      _id: "post-md-1",
+      title: "Discipline",
+      slug: "discipline",
+      contentFormat: "markdown",
+      markdownContent: md,
+    });
+    expect(summary.format).toBe("markdown");
+    expect(summary.readingTimeMinutes).toBe(3);
+
+    const detail = mapSanityPostDetail({
+      _id: "post-md-1",
+      title: "Discipline",
+      slug: "discipline",
+      contentFormat: "markdown",
+      markdownContent: md,
+    });
+    expect(detail.format).toBe("markdown");
+    expect(detail.markdown).toBe(md);
+    expect(detail.toc).toStrictEqual([
+      { id: "part-1-mindset", level: 2, title: "Part 1: Mindset" },
+      { id: "1-identity-change", level: 3, title: "1. Identity Change" },
+    ]);
+
+    const inferredSummary = mapSanityPostSummary({
+      _id: "post-md-2",
+      title: "Inferred Markdown",
+      slug: "inferred-markdown",
+      markdownContent: "## Hello\nWorld",
+    });
+    expect(inferredSummary.format).toBe("markdown");
+  });
 });

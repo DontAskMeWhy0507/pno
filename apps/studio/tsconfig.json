@@ -12,6 +12,7 @@
     "sanity.cli.ts",
     "schemas/**/*.ts",
     "src/**/*.ts",
+    "src/**/*.tsx",
     "scripts/**/*.ts"
   ]
 }

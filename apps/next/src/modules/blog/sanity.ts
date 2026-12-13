@@ -10,6 +10,7 @@ import type {
 } from "./types";
 import {
   estimateReadingTimeMinutes,
+  extractTocFromMarkdown,
   extractTocFromPortableText,
   isValidBlogSlug,
 } from "./utils";
@@ -42,6 +43,9 @@ export interface RawSanityPost {
   _updatedAt?: string | null;
   featured?: boolean | null;
   showHealthVisuals?: boolean | null;
+  contentFormat?: "markdown" | "portableText" | null;
+  markdownContent?: string | null;
+  markdownFileUrl?: string | null;
   body?: PortableTextBlockNode[] | null;
 }
 
@@ -82,7 +86,10 @@ const POST_BASE_PROJECTION = `
   updatedAt,
   _updatedAt,
   featured,
-  showHealthVisuals
+  showHealthVisuals,
+  contentFormat,
+  markdownContent,
+  "markdownFileUrl": markdownFile.asset->url
 `;
 
 const POST_SUMMARY_PROJECTION = `
@@ -143,7 +150,9 @@ function getSanityClient(): SanityClient | null {
     projectId: config.projectId,
     dataset: config.dataset,
     apiVersion: SANITY_API_VERSION,
-    useCdn: !config.token,
+    // Queries run server-side inside getStaticProps/getStaticPaths; bypass Sanity's
+    // API CDN so on-demand webhook revalidation always fetches freshly published edits.
+    useCdn: false,
     ...(config.token ? { token: config.token } : {}),
   });
   cachedClientKey = key;
@@ -174,10 +183,51 @@ function normalizeTags(tags?: Array<string | null> | null): string[] {
     .filter(Boolean);
 }
 
+function resolveSanityPostFormat(
+  raw: RawSanityPost,
+): "markdown" | "portableText" {
+  if (raw.contentFormat === "markdown" || raw.contentFormat === "portableText") {
+    return raw.contentFormat;
+  }
+  if (
+    (typeof raw.markdownContent === "string" &&
+      raw.markdownContent.trim().length > 0) ||
+    (typeof raw.markdownFileUrl === "string" &&
+      raw.markdownFileUrl.trim().length > 0)
+  ) {
+    return "markdown";
+  }
+  return "portableText";
+}
+
+function isTrustedSanityCdnUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && parsed.hostname === "cdn.sanity.io";
+  } catch {
+    return false;
+  }
+}
+
+async function fetchSanityMarkdownFile(url: string): Promise<string | null> {
+  if (!isTrustedSanityCdnUrl(url)) return null;
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    return await res.text();
+  } catch (error) {
+    console.warn("[blog/sanity] Failed to fetch attached .md file.", error);
+    return null;
+  }
+}
+
 export function mapSanityPostSummary(raw: RawSanityPost): BlogPostSummary {
   const publishedAt = raw.publishedAt ?? raw._updatedAt ?? "";
   const updatedAt = raw.updatedAt ?? raw._updatedAt ?? raw.publishedAt ?? "";
+  const format = resolveSanityPostFormat(raw);
   const body = Array.isArray(raw.body) ? raw.body : [];
+  const markdownText =
+    typeof raw.markdownContent === "string" ? raw.markdownContent : "";
 
   return {
     id: raw._id,
@@ -191,16 +241,34 @@ export function mapSanityPostSummary(raw: RawSanityPost): BlogPostSummary {
     updatedAt,
     featured: Boolean(raw.featured),
     showHealthVisuals: Boolean(raw.showHealthVisuals),
-    readingTimeMinutes: estimateReadingTimeMinutes(body),
-    format: "portableText",
+    readingTimeMinutes:
+      format === "markdown" && markdownText.trim().length > 0
+        ? estimateReadingTimeMinutes(markdownText)
+        : estimateReadingTimeMinutes(body),
+    format,
   };
 }
 
-export function mapSanityPostDetail(raw: RawSanityPostDetail): BlogPostDetail {
-  const body = Array.isArray(raw.body) ? raw.body : [];
+export function mapSanityPostDetail(
+  raw: RawSanityPostDetail,
+  resolvedMarkdown?: string | null,
+): BlogPostDetail {
+  const summary = mapSanityPostSummary(raw);
+  if (summary.format === "markdown") {
+    const markdown =
+      resolvedMarkdown ??
+      (typeof raw.markdownContent === "string" ? raw.markdownContent : "");
+    return {
+      ...summary,
+      readingTimeMinutes: estimateReadingTimeMinutes(markdown),
+      toc: extractTocFromMarkdown(markdown),
+      markdown,
+    };
+  }
 
+  const body = Array.isArray(raw.body) ? raw.body : [];
   return {
-    ...mapSanityPostSummary({ ...raw, body }),
+    ...summary,
     toc: extractTocFromPortableText(body),
     body,
   };
@@ -291,7 +359,19 @@ export async function fetchBlogPostBySlug(
     if (!rawPost) {
       return getFallbackBlogPostBySlug(slug);
     }
-    return mapSanityPostDetail(rawPost);
+    let resolvedMarkdown =
+      typeof rawPost.markdownContent === "string"
+        ? rawPost.markdownContent
+        : "";
+    if (
+      resolveSanityPostFormat(rawPost) === "markdown" &&
+      !resolvedMarkdown.trim() &&
+      rawPost.markdownFileUrl
+    ) {
+      resolvedMarkdown =
+        (await fetchSanityMarkdownFile(rawPost.markdownFileUrl)) ?? "";
+    }
+    return mapSanityPostDetail(rawPost, resolvedMarkdown);
   } catch (error) {
     console.warn(
       `[blog/sanity] Failed to fetch blog post "${slug}"; checking fallback.`,

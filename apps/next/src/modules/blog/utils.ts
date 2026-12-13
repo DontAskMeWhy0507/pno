@@ -106,14 +106,24 @@ export function extractTocFromMarkdown(markdown: string): BlogTocItem[] {
   const seen = new Map<string, number>();
   const usedIds = new Set<string>();
   const lines = markdown.split(/\r?\n/);
+  let inFence = false;
 
   for (const line of lines) {
-    const match = /^(#{2,3})\s+(.+)$/.exec(line.trim());
+    const trimmed = line.trim();
+    if (/^(```|~~~)/.test(trimmed)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const match = /^(#{2,3})\s+(.+)$/.exec(trimmed);
     if (!match || !match[1] || !match[2]) continue;
 
     const level = match[1].length;
     const rawTitle = match[2].trim();
-    if (rawTitle.toLowerCase() === "table of contents") continue;
+    if (rawTitle.replace(/\s+/g, " ").toLowerCase() === "table of contents") {
+      continue;
+    }
 
     const title = rawTitle.replace(/[`*_]/g, "");
     const id = deduplicateHeadingId(slugifyHeading(rawTitle), seen, usedIds);
