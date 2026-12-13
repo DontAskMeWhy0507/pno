@@ -65,3 +65,5 @@ yarn-error.log*
 *.log
 .worktrees/
 .superpowers/
+apps/studio/.sanity/
+apps/studio/dist/
