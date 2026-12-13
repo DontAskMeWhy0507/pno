@@ -1,3 +1,4 @@
+import { createBlogPostsHandler } from "../apps/next/src/modules/blog/posts-handler";
 import {
   BlogWriteError,
   type SanityWriteClient,
@@ -256,5 +257,123 @@ describe("blog write helpers", () => {
     expect(result).toStrictEqual({ id: "post-del", slug: "temp-note" });
     expect(mock.deletedIds).toContain("post-del");
     expect(mock.deletedIds).toContain("drafts.post-del");
+  });
+
+  test("blog posts handler enforces auth (401/403), validates method (405), mutates Sanity, and revalidates paths", async () => {
+    const mock = createMockSanityWriteClient({
+      posts: [
+        {
+          _id: "post-1",
+          title: "Initial",
+          slug: "old-slug",
+          contentFormat: "markdown",
+          markdownContent: "Old content",
+        },
+      ],
+    });
+    const revalidated: string[] = [];
+
+    const runRequest = async (opts: {
+      method: string;
+      email?: string | null;
+      body?: Record<string, unknown>;
+      query?: Record<string, string>;
+    }) => {
+      let statusCode = 200;
+      let jsonBody: unknown = null;
+      const headers: Record<string, string> = {};
+
+      const handler = createBlogPostsHandler({
+        getSession: async () =>
+          opts.email ? { user: { email: opts.email } } : null,
+        getClient: () => mock.client,
+        isEditor: (email) => email === "editor@example.com",
+      });
+
+      await handler(
+        {
+          method: opts.method,
+          body: opts.body ?? {},
+          query: opts.query ?? {},
+        } as never,
+        {
+          setHeader: (k: string, v: string) => {
+            headers[k] = v;
+          },
+          status: (code: number) => {
+            statusCode = code;
+            return {
+              json: (payload: unknown) => {
+                jsonBody = payload;
+                return undefined;
+              },
+            };
+          },
+          revalidate: async (path: string) => {
+            revalidated.push(path);
+          },
+        } as never,
+      );
+
+      return { statusCode, jsonBody, headers };
+    };
+
+    const unauth = await runRequest({ method: "POST", email: null });
+    expect(unauth.statusCode).toBe(401);
+
+    const forbidden = await runRequest({
+      method: "POST",
+      email: "reader@example.com",
+      body: { title: "Hi", markdownContent: "Hello" },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(revalidated).toStrictEqual([]);
+
+    const badMethod = await runRequest({
+      method: "GET",
+      email: "editor@example.com",
+    });
+    expect(badMethod.statusCode).toBe(405);
+    expect(badMethod.headers.Allow).toBe("POST, PATCH, DELETE");
+
+    const created = await runRequest({
+      method: "POST",
+      email: "editor@example.com",
+      body: { title: "Quick Note", markdownContent: "Hello **world**" },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.jsonBody).toMatchObject({ slug: "quick-note" });
+    expect(revalidated).toStrictEqual(["/blog", "/blog/quick-note"]);
+
+    revalidated.length = 0;
+    const updated = await runRequest({
+      method: "PATCH",
+      email: "editor@example.com",
+      body: {
+        id: "post-1",
+        title: "Updated",
+        slug: "new-slug",
+        markdownContent: "Updated text",
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.jsonBody).toMatchObject({
+      id: "post-1",
+      slug: "new-slug",
+    });
+    expect(revalidated).toStrictEqual([
+      "/blog",
+      "/blog/new-slug",
+      "/blog/old-slug",
+    ]);
+
+    revalidated.length = 0;
+    const deleted = await runRequest({
+      method: "DELETE",
+      email: "editor@example.com",
+      body: { id: "post-1" },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(revalidated).toStrictEqual(["/blog", "/blog/new-slug"]);
   });
 });
