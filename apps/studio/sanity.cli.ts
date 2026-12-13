@@ -4,7 +4,7 @@ const projectId =
   (typeof process !== "undefined"
     ? process.env.SANITY_STUDIO_PROJECT_ID ||
       process.env.NEXT_PUBLIC_SANITY_PROJECT_ID
-    : undefined) || "your-project-id";
+    : undefined) || "480e3kzp";
 
 const dataset =
   (typeof process !== "undefined"
@@ -17,4 +17,5 @@ export default defineCliConfig({
     projectId,
     dataset,
   },
+  studioHost: "pno-blog",
 });
