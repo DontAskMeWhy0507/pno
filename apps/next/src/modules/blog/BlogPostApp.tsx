@@ -56,11 +56,11 @@ import {
 import { MarkdownGuideRenderer } from "../health/MarkdownGuideRenderer";
 import { BlogQuickEditorModal } from "./BlogQuickEditorModal";
 import { PortableTextRenderer } from "./PortableTextRenderer";
-import { HEALTH_GUIDE_SLUG } from "./fallback";
 import { getSanityImageUrl } from "./image";
 import type { BlogPostDetail } from "./types";
 import { useBlogEditorAccess } from "./useBlogEditorAccess";
 import {
+  HEALTH_GUIDE_SLUG,
   formatBlogDate,
   resolveCategoryColorScheme,
   sanitizeHref,

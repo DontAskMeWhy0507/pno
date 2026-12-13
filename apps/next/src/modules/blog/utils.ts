@@ -1,5 +1,7 @@
 import type { BlogTocItem } from "./types";
 
+export const HEALTH_GUIDE_SLUG = "health-longevity-nutrition-guide";
+
 const BLOG_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const WORDS_PER_MINUTE = 200;
 const CHAKRA_COLOR_SCHEMES = new Set([

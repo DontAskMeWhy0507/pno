@@ -2,9 +2,13 @@ import { promises as fs } from "fs";
 import path from "path";
 
 import type { BlogCategory, BlogPostDetail, BlogPostSummary } from "./types";
-import { estimateReadingTimeMinutes, extractTocFromMarkdown } from "./utils";
+import {
+  HEALTH_GUIDE_SLUG,
+  estimateReadingTimeMinutes,
+  extractTocFromMarkdown,
+} from "./utils";
 
-export const HEALTH_GUIDE_SLUG = "health-longevity-nutrition-guide";
+export { HEALTH_GUIDE_SLUG };
 
 const HEALTH_GUIDE_MD_FILENAME = "comprehensive-health-master-guide.md";
 const HEALTH_GUIDE_META_FILENAME =
@@ -38,7 +42,15 @@ interface HealthGuideMetadataFile {
 async function readHealthModuleFile(filename: string): Promise<string> {
   const candidates = [
     path.join(process.cwd(), "src", "modules", "health", filename),
-    path.join(process.cwd(), "apps", "next", "src", "modules", "health", filename),
+    path.join(
+      process.cwd(),
+      "apps",
+      "next",
+      "src",
+      "modules",
+      "health",
+      filename,
+    ),
   ];
 
   if (typeof __dirname !== "undefined") {
@@ -59,7 +71,7 @@ async function readHealthModuleFile(filename: string): Promise<string> {
   }
 
   throw new Error(
-    `Could not locate health guide file "${filename}" in any expected path.`
+    `Could not locate health guide file "${filename}" in any expected path.`,
   );
 }
 
@@ -115,7 +127,7 @@ export async function getFallbackBlogPosts(): Promise<BlogPostSummary[]> {
 }
 
 export async function getFallbackBlogPostBySlug(
-  slug: string
+  slug: string,
 ): Promise<BlogPostDetail | null> {
   if (slug !== HEALTH_GUIDE_SLUG) {
     return null;
