@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 
 import {
   extractPrimaryFieldKey,
+  hasExternalMediaReference,
   mapAnkiConnectCardToSchedule,
   normalizeFrontMatchKey,
   shouldPullAnkiSchedule,
@@ -135,14 +136,18 @@ function buildMergedAnkiTemplate(params: {
     isCloze: boolean;
   };
   incomingOptions?: Record<string, unknown>;
+  ankiCrtDayOffset?: number | null;
 }): Prisma.InputJsonValue | undefined {
   const existingParsed = parseAnkiDeckTemplate(params.existingRaw);
   const hasIncomingTpl = Boolean(params.incomingTemplate);
   const hasIncomingOpts = Boolean(
     params.incomingOptions && Object.keys(params.incomingOptions).length > 0,
   );
+  const hasCrtOffset =
+    typeof params.ankiCrtDayOffset === "number" &&
+    Number.isFinite(params.ankiCrtDayOffset);
 
-  if (!hasIncomingTpl && !hasIncomingOpts) {
+  if (!hasIncomingTpl && !hasIncomingOpts && !hasCrtOffset) {
     return undefined;
   }
 
@@ -171,6 +176,10 @@ function buildMergedAnkiTemplate(params: {
       }
     : existingParsed?.options;
 
+  const resolvedCrtDayOffset = hasCrtOffset
+    ? Math.trunc(params.ankiCrtDayOffset!)
+    : existingParsed?.ankiCrtDayOffset;
+
   return {
     presetId: existingParsed?.presetId ?? baseTpl.presetId,
     fields: baseTpl.fields,
@@ -179,6 +188,9 @@ function buildMergedAnkiTemplate(params: {
     css: baseTpl.css,
     isCloze: baseTpl.isCloze,
     ...(mergedOptions ? { options: mergedOptions } : {}),
+    ...(resolvedCrtDayOffset !== undefined
+      ? { ankiCrtDayOffset: resolvedCrtDayOffset }
+      : {}),
   } as Prisma.InputJsonValue;
 }
 
@@ -247,10 +259,26 @@ export const pullFromAnkiConnectHandler = async ({
   let targetSet = candidateSets.find((s) => isAnkiStudySet(s)) ?? null;
   const now = new Date();
 
+  const existingDeckOpts = resolveDeckOptions(
+    parseAnkiDeckTemplate(targetSet?.ankiTemplate)?.options ??
+      (input.deckOptions as Record<string, unknown> | undefined),
+  );
+  const ankiCrtDayOffset =
+    typeof input.ankiToday === "number" && Number.isFinite(input.ankiToday)
+      ? Math.floor(
+          getAnkiDayStart(
+            now,
+            existingDeckOpts.rolloverHour,
+            input.timezoneOffsetMinutes,
+          ).getTime() / 86_400_000,
+        ) - Math.trunc(input.ankiToday)
+      : null;
+
   const mergedTemplateJson = buildMergedAnkiTemplate({
     existingRaw: targetSet?.ankiTemplate ?? null,
     incomingTemplate,
     incomingOptions: input.deckOptions,
+    ankiCrtDayOffset,
   });
 
   if (!targetSet) {
@@ -321,6 +349,7 @@ export const pullFromAnkiConnectHandler = async ({
     select: {
       id: true,
       termId: true,
+      queue: true,
       reps: true,
       lastReviewedAt: true,
     },
@@ -380,11 +409,7 @@ export const pullFromAnkiConnectHandler = async ({
   const usedTermIds = new Set<string>();
 
   const hasExternalMedia = (t: ExistingTermRow): boolean =>
-    t.word.includes("https://") ||
-    t.word.includes("http://") ||
-    t.definition.includes("https://") ||
-    t.definition.includes("http://") ||
-    Boolean(t.assetUrl && /^https?:\/\//i.test(t.assetUrl));
+    hasExternalMediaReference(t.word, t.definition, t.assetUrl);
 
   type PreparedCard = {
     card: TPullFromAnkiConnectSchema["cards"][number];
@@ -395,6 +420,7 @@ export const pullFromAnkiConnectHandler = async ({
     ankiNoteKey: string;
     ankiCardOrd: number | null;
     ankiTags: string[] | undefined;
+    ankiNewPosition: number | null;
     matchedTerm: ExistingTermRow | null;
   };
 
@@ -497,6 +523,14 @@ export const pullFromAnkiConnectHandler = async ({
       ankiMod: card.mod,
     };
 
+    const ankiNewPosition =
+      (card.queue === 0 || card.type === 0) &&
+      typeof card.due === "number" &&
+      Number.isFinite(card.due) &&
+      card.due >= 0
+        ? Math.min(2_147_483_647, Math.trunc(card.due))
+        : null;
+
     prepared.push({
       card,
       word: preserveExistingMedia && matched ? matched.word : word,
@@ -510,6 +544,7 @@ export const pullFromAnkiConnectHandler = async ({
       ankiNoteKey: formatAcNoteKey(card.ankiNoteId),
       ankiCardOrd: cardOrd,
       ankiTags: normalizedTags,
+      ankiNewPosition,
       matchedTerm: matched,
     });
   }
@@ -527,7 +562,7 @@ export const pullFromAnkiConnectHandler = async ({
     if (item.matchedTerm) {
       updateItems.push({ item, termId: item.matchedTerm.id });
     } else {
-      newItems.push({ item, rank: nextRank++ });
+      newItems.push({ item, rank: item.ankiNewPosition ?? nextRank++ });
     }
   }
 
@@ -557,6 +592,7 @@ export const pullFromAnkiConnectHandler = async ({
         definition: item.definition,
         wordRichText: item.wordRichText as Prisma.InputJsonValue,
         ankiNoteId: item.ankiNoteKey,
+        ...(item.ankiNewPosition !== null ? { rank: item.ankiNewPosition } : {}),
         ...(item.ankiCardOrd !== null ? { ankiCardOrd: item.ankiCardOrd } : {}),
         ...(item.ankiTags !== undefined
           ? { ankiTags: item.ankiTags as Prisma.InputJsonValue }
@@ -569,7 +605,9 @@ export const pullFromAnkiConnectHandler = async ({
   let schedulesUpdated = 0;
 
   if (input.syncProgress) {
-    const newRanks = newItems.map((n) => n.rank);
+    const newRanks = Array.from(new Set(newItems.map((n) => n.rank)));
+    const createdTermByCardId = new Map<number, string>();
+    const createdTermByNoteOrd = new Map<string, string>();
     const createdTermByRank = new Map<number, string>();
     if (newRanks.length > 0) {
       const createdTerms = await ctx.prisma.term.findMany({
@@ -577,10 +615,25 @@ export const pullFromAnkiConnectHandler = async ({
           studySetId,
           rank: { in: newRanks },
         },
-        select: { id: true, rank: true },
+        select: {
+          id: true,
+          rank: true,
+          ankiNoteId: true,
+          ankiCardOrd: true,
+          wordRichText: true,
+        },
       });
       for (const ct of createdTerms) {
-        createdTermByRank.set(ct.rank, ct.id);
+        const cId = readIntField(ct.wordRichText, "ankiCardId");
+        if (cId !== null) {
+          createdTermByCardId.set(cId, ct.id);
+        }
+        if (ct.ankiNoteId && ct.ankiCardOrd !== null) {
+          createdTermByNoteOrd.set(`${ct.ankiNoteId}:${ct.ankiCardOrd}`, ct.id);
+        }
+        if (!createdTermByRank.has(ct.rank)) {
+          createdTermByRank.set(ct.rank, ct.id);
+        }
       }
     }
 
@@ -610,6 +663,7 @@ export const pullFromAnkiConnectHandler = async ({
       termId: string;
       ankiNoteId: string;
       mapped: ReturnType<typeof mapAnkiConnectCardToSchedule>;
+      updateCreatedAt: boolean;
     }> = [];
 
     const parsedTpl = parseAnkiDeckTemplate(targetSet.ankiTemplate);
@@ -660,7 +714,12 @@ export const pullFromAnkiConnectHandler = async ({
       );
 
     for (const { item, rank } of newItems) {
-      const termId = createdTermByRank.get(rank);
+      const termId =
+        createdTermByCardId.get(item.card.ankiCardId) ??
+        (item.ankiCardOrd !== null
+          ? createdTermByNoteOrd.get(`${item.ankiNoteKey}:${item.ankiCardOrd}`)
+          : undefined) ??
+        createdTermByRank.get(rank);
       if (!termId) continue;
       const isPureNew =
         item.card.queue === 0 &&
@@ -682,7 +741,7 @@ export const pullFromAnkiConnectHandler = async ({
       if (
         !shouldPullAnkiSchedule(
           existing,
-          { reps: item.card.reps, mod: item.card.mod },
+          { reps: item.card.reps, mod: item.card.mod, queue: item.card.queue },
           input.forceOverwriteProgress,
         )
       ) {
@@ -709,6 +768,7 @@ export const pullFromAnkiConnectHandler = async ({
           termId,
           ankiNoteId: item.ankiNoteKey,
           mapped,
+          updateCreatedAt: Boolean(item.card.introducedToday),
         });
       }
     }
@@ -724,7 +784,7 @@ export const pullFromAnkiConnectHandler = async ({
     await runWithConcurrency(
       schedulesToUpdate,
       4,
-      async ({ termId, ankiNoteId, mapped }) => {
+      async ({ termId, ankiNoteId, mapped, updateCreatedAt }) => {
         await ctx.prisma.ankiCardSchedule.update({
           where: {
             userId_termId: { userId, termId },
@@ -745,7 +805,7 @@ export const pullFromAnkiConnectHandler = async ({
             difficulty: mapped.difficulty,
             desiredRetention: mapped.desiredRetention,
             decay: mapped.decay,
-            createdAt: mapped.createdAt,
+            ...(updateCreatedAt ? { createdAt: mapped.createdAt } : {}),
           },
         });
         schedulesUpdated += 1;

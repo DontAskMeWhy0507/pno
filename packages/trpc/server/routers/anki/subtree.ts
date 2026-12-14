@@ -518,19 +518,34 @@ export function buildDeckCountInputs(params: {
   const { decks, schedules, revlogs, now, timezoneOffsetMinutes } = params;
 
   const schedulesBySet = new Map<string, DeckScheduleRow[]>();
+  const filteredHomeCountBySet = new Map<string, number>();
   const scheduleByTermId = new Map<string, DeckScheduleRow>();
   for (const s of schedules) {
     scheduleByTermId.set(s.termId, s);
     const list = schedulesBySet.get(s.studySetId) ?? [];
     list.push(s);
     schedulesBySet.set(s.studySetId, list);
+    if (
+      s.homeStudySetId &&
+      s.filteredStudySetId &&
+      s.studySetId !== s.homeStudySetId
+    ) {
+      filteredHomeCountBySet.set(
+        s.homeStudySetId,
+        (filteredHomeCountBySet.get(s.homeStudySetId) ?? 0) + 1,
+      );
+    }
   }
 
   const revlogsBySet = new Map<string, DeckRevlogRow[]>();
+  const revlogsByTermId = new Map<string, DeckRevlogRow[]>();
   for (const r of revlogs) {
     const list = revlogsBySet.get(r.studySetId) ?? [];
     list.push(r);
     revlogsBySet.set(r.studySetId, list);
+    const tList = revlogsByTermId.get(r.termId) ?? [];
+    tList.push(r);
+    revlogsByTermId.set(r.termId, tList);
   }
 
   const inputs: DeckCountInput[] = [];
@@ -585,6 +600,10 @@ export function buildDeckCountInputs(params: {
           s.queue !== "SchedBuried" &&
           s.queue !== "Suspended");
 
+      const todayTermLogs = (revlogsByTermId.get(s.termId) ?? []).filter(
+        (r) => r.reviewedAt >= dayStart,
+      );
+
       if (s.createdAt >= dayStart && wasActuallyStudiedToday) {
         ownNewStudiedToday += 1;
       } else if (
@@ -592,8 +611,28 @@ export function buildDeckCountInputs(params: {
         s.lastReviewedAt &&
         s.lastReviewedAt >= dayStart
       ) {
-        // Covers both Review and interday DayLearn / Relearning cards studied today
-        reviewsByScheduleToday += 1;
+        const isPreExistingNewIntroducedToday =
+          todayTermLogs.length > 0 &&
+          !todayTermLogs.some((r) => r.kind === "Review") &&
+          s.reps <= todayTermLogs.length &&
+          s.lapses === 0 &&
+          s.interval === 0;
+        const isIntradayLearningCarryover =
+          todayTermLogs.length > 0 &&
+          !todayTermLogs.some(
+            (r) =>
+              r.kind === "Review" ||
+              (r.kind === "Relearning" && s.interval >= 1),
+          ) &&
+          s.queue !== "DayLearn" &&
+          s.interval === 0;
+
+        if (isPreExistingNewIntroducedToday) {
+          ownNewStudiedToday += 1;
+        } else if (!isIntradayLearningCarryover) {
+          // Covers Review and interday DayLearn / Relearning cards studied today
+          reviewsByScheduleToday += 1;
+        }
       }
 
       if (s.queue === "Suspended") {
@@ -619,10 +658,10 @@ export function buildDeckCountInputs(params: {
           ownIntradayLearn += 1;
         }
       } else if (effectiveQueue === "DayLearn") {
-        if (s.due <= now) {
+        if (s.due < nextDayStart) {
           ownInterdayLearn += 1;
         }
-      } else if (effectiveQueue === "Review" && s.due <= now) {
+      } else if (effectiveQueue === "Review" && s.due < nextDayStart) {
         ownDueReview += 1;
       }
     }
@@ -632,10 +671,14 @@ export function buildDeckCountInputs(params: {
       if (r.reviewedAt < dayStart) continue;
       if (r.kind === "Review") {
         reviewedTodayTermIds.add(r.termId);
-      } else if (r.kind === "Learning" || r.kind === "Relearning") {
-        // Include DayLearn (interday learning/relearning) reviews in ownReviewsStudiedToday
+      } else if (r.kind === "Relearning") {
         const sched = scheduleByTermId.get(r.termId);
-        if (sched && sched.createdAt < dayStart) {
+        if (sched && sched.createdAt < dayStart && sched.interval >= 1) {
+          reviewedTodayTermIds.add(r.termId);
+        }
+      } else if (r.kind === "Learning") {
+        const sched = scheduleByTermId.get(r.termId);
+        if (sched && sched.createdAt < dayStart && sched.queue === "DayLearn") {
           reviewedTodayTermIds.add(r.termId);
         }
       }
@@ -645,8 +688,10 @@ export function buildDeckCountInputs(params: {
       reviewedTodayTermIds.size,
     );
 
+    const filteredHomeCount = filteredHomeCountBySet.get(deck.id) ?? 0;
     const ownUnseenNew =
-      Math.max(0, deck.totalOwnCards - deckSchedules.length) + explicitNewCount;
+      Math.max(0, deck.totalOwnCards - deckSchedules.length - filteredHomeCount) +
+      explicitNewCount;
     const ownDueLearn = ownIntradayLearn + ownInterdayLearn;
 
     metaByDeckId.set(deck.id, {

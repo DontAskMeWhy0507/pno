@@ -13,10 +13,9 @@ import {
   type FsrsOptimizerItem,
   optimizeFsrsParameters,
 } from "@pno/lib/src/anki/fsrs-optimizer";
-import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
+import { rescheduleInterval } from "@pno/lib/src/anki/load-balancer";
 import {
   getAnkiDayStart,
-  resolveDeckOptions,
   scheduleAnkiDaysDue,
 } from "@pno/lib/src/anki/srs";
 
@@ -27,7 +26,10 @@ import type {
   TRescheduleFsrsSchema,
 } from "./fsrs-actions.schema";
 import { assertStudySetRowReadable } from "./access";
-import { getAnkiDeckSubtree } from "./subtree";
+import {
+  getAnkiDeckSubtree,
+  resolveDeckOptionsForStudySet,
+} from "./subtree";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -78,6 +80,13 @@ async function loadSubtreeDeckContext(
       created: true,
       visibility: true,
       ankiTemplate: true,
+      ankiConfigPreset: {
+        select: {
+          id: true,
+          name: true,
+          options: true,
+        },
+      },
     },
   });
   await assertStudySetRowReadable(ctx, studySet);
@@ -96,8 +105,7 @@ async function loadSubtreeDeckContext(
     new Set([studySet!.id, ...subtree.map((d) => d.id)]),
   );
 
-  const parsedTemplate = parseAnkiDeckTemplate(studySet?.ankiTemplate);
-  const options = resolveDeckOptions(parsedTemplate?.options);
+  const options = resolveDeckOptionsForStudySet(studySet!);
 
   return {
     studySet: studySet!,
@@ -414,21 +422,44 @@ export const rescheduleFsrsHandler = async ({
     };
 
     if (input.rescheduleCards && sched.queue === "Review") {
-      const rawIvl = nextInterval(memory.stability, desiredRetention, decay);
-      const nextIvl = Math.max(
-        1,
-        Math.min(options.maxIntervalDays, Math.round(rawIvl)),
-      );
-      const anchorDate = sched.lastReviewedAt ?? sched.due;
-      const nextDue = scheduleAnkiDaysDue(
+      const tzOffset = input.timezoneOffsetMinutes ?? 0;
+      const now = new Date();
+      const todayStart = getAnkiDayStart(now, options.rolloverHour, tzOffset);
+      const todayDayIdx = Math.floor(todayStart.getTime() / DAY_MS);
+      const anchorDate =
+        sched.lastReviewedAt ??
+        new Date(sched.due.getTime() - Math.max(1, sched.interval) * DAY_MS);
+      const anchorDayStart = getAnkiDayStart(
         anchorDate,
-        nextIvl,
         options.rolloverHour,
-        input.timezoneOffsetMinutes,
+        tzOffset,
       );
-      updateData.interval = nextIvl;
-      updateData.due = nextDue;
-      rescheduledCount++;
+      const daysElapsed = Math.max(
+        0,
+        Math.round((todayStart.getTime() - anchorDayStart.getTime()) / DAY_MS),
+      );
+      const rawIvl = nextInterval(memory.stability, desiredRetention, decay);
+      const reschedIvl = rescheduleInterval({
+        interval: rawIvl,
+        minimumInterval: 1,
+        maximumInterval: options.maxIntervalDays,
+        daysElapsed,
+        today: todayDayIdx,
+        dueCountsByDay: new Map<number, number>(),
+        easyDaysPercentages: options.easyDaysPercentages,
+        fuzzSeed: null,
+      });
+      if (reschedIvl != null) {
+        const nextDue = scheduleAnkiDaysDue(
+          anchorDate,
+          reschedIvl,
+          options.rolloverHour,
+          tzOffset,
+        );
+        updateData.interval = reschedIvl;
+        updateData.due = nextDue;
+        rescheduledCount++;
+      }
     }
 
     await ctx.prisma.ankiCardSchedule.update({

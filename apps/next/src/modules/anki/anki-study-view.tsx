@@ -1,6 +1,7 @@
 import dynamic from "next/dynamic";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
+import { useSession } from "next-auth/react";
 import {
   Badge,
   Box,
@@ -115,6 +116,7 @@ interface SessionCard {
   reps: number;
   lapses: number;
   due: Date | string;
+  lastReviewedAt?: Date | string | null;
   ankiNoteId?: string | null;
   ankiCardOrd?: number | null;
   ankiTags?: string[];
@@ -293,6 +295,7 @@ StudyTimerBadge.displayName = "StudyTimerBadge";
 
 export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   const router = useRouter();
+  const { data: authSession } = useSession();
   const toast = useToast();
 
   const [reviewStepCount, setReviewStepCount] = useState(0);
@@ -334,13 +337,24 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       ratedCard: SessionCard;
       prevBucket: "new" | "learn" | "review";
       addedLearn: boolean;
+      newlyEnteredLearnCount: number;
       prevMainQueue: SessionCard[];
       prevIntradayLearning: SessionCard[];
       undoData: UndoReviewPayload;
     }>
   >([]);
+  const [waitingCountdownSecs, setWaitingCountdownSecs] = useState<number | null>(
+    null,
+  );
 
   const currentLearningCutoffRef = useRef<number>(Date.now());
+  const activeCardRef = useRef<SessionCard | null>(null);
+  const mainQueueRef = useRef<SessionCard[]>([]);
+  const intradayLearningRef = useRef<SessionCard[]>([]);
+  const recentlyRatedIdsRef = useRef<Set<string>>(new Set());
+  activeCardRef.current = activeCard;
+  mainQueueRef.current = mainQueue;
+  intradayLearningRef.current = intradayLearning;
   const cardShownAtRef = useRef<number>(Date.now());
   const answerShownAtRef = useRef<number>(0);
   const lastRatedStepRef = useRef<number>(-1);
@@ -448,6 +462,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     answerShownAtRef.current = 0;
     prefetchInFlightRef.current = false;
     currentLearningCutoffRef.current = Date.now();
+    recentlyRatedIdsRef.current.clear();
 
     setReviewStepCount(0);
     setIsAnswerShown(false);
@@ -563,8 +578,26 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     [sessionCounts, activeCard, mainQueue, intradayLearning],
   );
   const totalRemainingSession = counts.new + counts.learn + counts.review;
+  const earliestFutureLearnDueMs = useMemo(() => {
+    if (intradayLearning.length === 0) return null;
+    let minDue = Infinity;
+    for (const c of intradayLearning) {
+      const ms = new Date(c.due).getTime();
+      if (Number.isFinite(ms) && ms < minDue) minDue = ms;
+    }
+    return Number.isFinite(minDue) ? minDue : null;
+  }, [intradayLearning]);
+  const isWaitingForLearnAhead =
+    sessionInitialized &&
+    currentCard === null &&
+    mainQueue.length === 0 &&
+    intradayLearning.length > 0 &&
+    earliestFutureLearnDueMs !== null;
   const isRefilling =
-    sessionInitialized && currentCard === null && totalRemainingSession > 0;
+    sessionInitialized &&
+    currentCard === null &&
+    !isWaitingForLearnAhead &&
+    totalRemainingSession > 0;
   const isFinished =
     pendingSettled &&
     sessionStudySetIdRef.current === studySetId &&
@@ -572,7 +605,46 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
     !queueQuery.isFetching &&
     sessionInitialized &&
     currentCard === null &&
+    !isWaitingForLearnAhead &&
     totalRemainingSession === 0;
+
+  // Countdown + auto-wake when waiting on intraday learning cards beyond learnAheadMinutes
+  useEffect(() => {
+    if (!isWaitingForLearnAhead || earliestFutureLearnDueMs === null) {
+      setWaitingCountdownSecs(null);
+      return;
+    }
+    const learnAheadMs = deckOptions.learnAheadMinutes * 60 * 1000;
+    const wakeAtMs = earliestFutureLearnDueMs - learnAheadMs;
+
+    const tick = () => {
+      const nowMs = Date.now();
+      const remMs = wakeAtMs - nowMs;
+      if (remMs <= 0) {
+        currentLearningCutoffRef.current = nowMs;
+        const picked = pickNextFromTwoQueues(
+          mainQueueRef.current,
+          intradayLearningRef.current,
+          nowMs,
+          learnAheadMs,
+        );
+        if (picked.active) {
+          setActiveCard(picked.active);
+          setMainQueue(picked.nextMain);
+          setIntradayLearning(picked.nextIntraday);
+          setWaitingCountdownSecs(null);
+          return;
+        }
+      }
+      setWaitingCountdownSecs(
+        Math.max(1, Math.ceil((earliestFutureLearnDueMs - nowMs) / 1000)),
+      );
+    };
+
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [isWaitingForLearnAhead, earliestFutureLearnDueMs, deckOptions.learnAheadMinutes]);
 
   const { isFetching: isQueueFetching, refetch: refetchQueue } = queueQuery;
 
@@ -610,6 +682,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
 
     prefetchInFlightRef.current = true;
     const opEpoch = sessionEpochRef.current;
+    const ratedBeforePrefetch = new Set(recentlyRatedIdsRef.current);
     void utils.client.anki.getReviewQueue
       .query(queueQueryInput)
       .then((res) => {
@@ -622,8 +695,15 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         if (fetchedMain.length > 0) {
           setMainQueue((prev) => {
             const existingIds = new Set(prev.map((c) => c.termId));
-            if (activeCard) existingIds.add(activeCard.termId);
-            for (const c of intradayLearning) existingIds.add(c.termId);
+            if (activeCardRef.current) {
+              existingIds.add(activeCardRef.current.termId);
+            }
+            for (const c of intradayLearningRef.current) {
+              existingIds.add(c.termId);
+            }
+            for (const id of recentlyRatedIdsRef.current) {
+              if (!ratedBeforePrefetch.has(id)) existingIds.add(id);
+            }
             const additions = fetchedMain.filter(
               (c) => !existingIds.has(c.termId),
             );
@@ -633,7 +713,15 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         if (fetchedIntraday.length > 0) {
           setIntradayLearning((prev) => {
             const existingIds = new Set(prev.map((c) => c.termId));
-            if (activeCard) existingIds.add(activeCard.termId);
+            if (activeCardRef.current) {
+              existingIds.add(activeCardRef.current.termId);
+            }
+            for (const c of mainQueueRef.current) {
+              existingIds.add(c.termId);
+            }
+            for (const id of recentlyRatedIdsRef.current) {
+              if (!ratedBeforePrefetch.has(id)) existingIds.add(id);
+            }
             const additions = fetchedIntraday.filter(
               (c) => !existingIds.has(c.termId),
             );
@@ -701,6 +789,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       }
       lastRatedStepRef.current = reviewStepCount;
       const ratedCard = currentCard;
+      recentlyRatedIdsRef.current.add(ratedCard.termId);
       hasReviewedRef.current = true;
 
       const now = new Date();
@@ -731,31 +820,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         }
       }
 
-      const seedPrefix = deckInfo?.userId ?? studySetId;
-      const prevState: CardScheduleState = {
-        queue: ratedCard.queue,
-        cardType: ratedCard.cardType,
-        step: ratedCard.step,
-        interval: ratedCard.interval,
-        easeFactor: ratedCard.easeFactor,
-        reps: ratedCard.reps,
-        lapses: ratedCard.lapses,
-        due: new Date(ratedCard.due),
-        lastReviewedAt: null,
-        stability: ratedCard.stability ?? null,
-        difficulty: ratedCard.difficulty ?? null,
-        desiredRetention: ratedCard.desiredRetention ?? null,
-        decay: ratedCard.decay ?? null,
-      };
-      const schedCfg = {
-        ...deckOptionsToScheduleConfig(cardOpts, timezoneOffsetMinutes, true),
-        fuzzSeed: computeClientFuzzSeed(
-          seedPrefix,
-          ratedCard.termId,
-          ratedCard.reps,
-        ),
-      };
-
+      const seedPrefix = authSession?.user?.id ?? deckInfo?.userId ?? studySetId;
       const filteredCfg =
         isFilteredDeck &&
         deckInfo?.filteredConfig &&
@@ -765,10 +830,47 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
               previewAgainSecs?: number;
               previewHardSecs?: number;
               previewGoodSecs?: number;
+              customStepsMinutes?: number[];
             })
           : null;
       const isPreviewMode =
         isFilteredDeck && filteredCfg?.reschedule === false;
+      const customFilteredSteps =
+        isFilteredDeck &&
+        !isPreviewMode &&
+        Array.isArray(filteredCfg?.customStepsMinutes)
+          ? {
+              learningStepsMinutes: filteredCfg!.customStepsMinutes,
+              relearningStepsMinutes: filteredCfg!.customStepsMinutes,
+            }
+          : null;
+
+      const prevState: CardScheduleState = {
+        queue: ratedCard.queue,
+        cardType: ratedCard.cardType,
+        step: ratedCard.step,
+        interval: ratedCard.interval,
+        easeFactor: ratedCard.easeFactor,
+        reps: ratedCard.reps,
+        lapses: ratedCard.lapses,
+        due: new Date(ratedCard.due),
+        lastReviewedAt: ratedCard.lastReviewedAt
+          ? new Date(ratedCard.lastReviewedAt)
+          : null,
+        stability: ratedCard.stability ?? null,
+        difficulty: ratedCard.difficulty ?? null,
+        desiredRetention: ratedCard.desiredRetention ?? null,
+        decay: ratedCard.decay ?? null,
+      };
+      const schedCfg = {
+        ...deckOptionsToScheduleConfig(cardOpts, timezoneOffsetMinutes, true),
+        ...(customFilteredSteps ?? {}),
+        fuzzSeed: computeClientFuzzSeed(
+          seedPrefix,
+          ratedCard.termId,
+          ratedCard.reps,
+        ),
+      };
 
       let nextState: CardScheduleState;
       let stayInIntradaySession: boolean;
@@ -810,6 +912,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         ratedCard,
         prevBucket,
         addedLearn: stayInIntradaySession,
+        newlyEnteredLearnCount,
         prevMainQueue: prevMainSnapshot,
         prevIntradayLearning: prevIntradaySnapshot,
       };
@@ -855,24 +958,76 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
                 ratedCard: undoMeta.ratedCard,
                 prevBucket: undoMeta.prevBucket,
                 addedLearn: undoMeta.addedLearn,
+                newlyEnteredLearnCount: undoMeta.newlyEnteredLearnCount,
                 prevMainQueue: undoMeta.prevMainQueue,
                 prevIntradayLearning: undoMeta.prevIntradayLearning,
                 undoData: res.undoData,
               },
             ]);
 
-            // Remove any siblings that were auto-buried on the server from local queues
+            // Remove any siblings that were auto-buried on the server from local queues (including activeCard)
             const buriedIds = new Set(
               (res.undoData.buriedSiblings ?? []).map((b) => b.termId),
             );
             if (buriedIds.size > 0) {
+              const removedFromSession: SessionCard[] = [];
+              if (
+                activeCardRef.current &&
+                buriedIds.has(activeCardRef.current.termId)
+              ) {
+                removedFromSession.push(activeCardRef.current);
+              }
+              for (const c of mainQueueRef.current) {
+                if (buriedIds.has(c.termId)) removedFromSession.push(c);
+              }
+              for (const c of intradayLearningRef.current) {
+                if (buriedIds.has(c.termId)) removedFromSession.push(c);
+              }
+              const nextMainFiltered = mainQueueRef.current.filter(
+                (c) => !buriedIds.has(c.termId),
+              );
+              const nextIntradayFiltered = intradayLearningRef.current.filter(
+                (c) => !buriedIds.has(c.termId),
+              );
+
               setLocalBuriedDelta((d) => d + buriedIds.size);
-              setMainQueue((prev) =>
-                prev.filter((c) => !buriedIds.has(c.termId)),
-              );
-              setIntradayLearning((prev) =>
-                prev.filter((c) => !buriedIds.has(c.termId)),
-              );
+              if (
+                activeCardRef.current &&
+                buriedIds.has(activeCardRef.current.termId)
+              ) {
+                const pickedNext = pickNextFromTwoQueues(
+                  nextMainFiltered,
+                  nextIntradayFiltered,
+                  currentLearningCutoffRef.current,
+                  cardOpts.learnAheadMinutes * 60 * 1000,
+                );
+                setIsAnswerShown(false);
+                setActiveCard(pickedNext.active);
+                setMainQueue(pickedNext.nextMain);
+                setIntradayLearning(pickedNext.nextIntraday);
+              } else {
+                setMainQueue(nextMainFiltered);
+                setIntradayLearning(nextIntradayFiltered);
+              }
+              if (removedFromSession.length > 0) {
+                setSessionCounts((prev) => {
+                  if (!prev) return prev;
+                  let decNew = 0;
+                  let decLearn = 0;
+                  let decReview = 0;
+                  for (const c of removedFromSession) {
+                    const b = bucketOfQueue(c.queue);
+                    if (b === "new") decNew += 1;
+                    else if (b === "review") decReview += 1;
+                    else decLearn += 1;
+                  }
+                  return {
+                    new: Math.max(0, prev.new - decNew),
+                    learn: Math.max(0, prev.learn - decLearn),
+                    review: Math.max(0, prev.review - decReview),
+                  };
+                });
+              }
             }
           }
 
@@ -934,6 +1089,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       if (stayInIntradaySession) {
         const nextEstCfg = {
           ...deckOptionsToScheduleConfig(cardOpts, timezoneOffsetMinutes, true),
+          ...(customFilteredSteps ?? {}),
           fuzzSeed: computeClientFuzzSeed(
             seedPrefix,
             ratedCard.termId,
@@ -998,6 +1154,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       reviewStepCount,
       deckOptions,
       optionsByDeckId,
+      authSession?.user?.id,
       deckInfo?.userId,
       deckInfo?.filteredConfig,
       isFilteredDeck,
@@ -1012,12 +1169,19 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
   );
 
   const handleUndo = useCallback(() => {
-    if (undoInFlightRef.current || undoStack.length === 0) return;
+    if (
+      undoInFlightRef.current ||
+      inFlightSubmitCount > 0 ||
+      undoStack.length === 0
+    ) {
+      return;
+    }
     undoInFlightRef.current = true;
 
     const opEpoch = sessionEpochRef.current;
     const opStudySetId = studySetId;
     const entry = undoStack[undoStack.length - 1]!;
+    recentlyRatedIdsRef.current.delete(entry.ratedCard.termId);
     const snapshot = {
       undoStack,
       activeCard,
@@ -1042,7 +1206,8 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           0,
           prev.learn +
             (entry.prevBucket === "learn" ? 1 : 0) -
-            (entry.addedLearn ? 1 : 0),
+            (entry.addedLearn ? 1 : 0) -
+            (entry.newlyEnteredLearnCount ?? 0),
         ),
       };
     });
@@ -1104,6 +1269,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
       });
   }, [
     undoStack,
+    inFlightSubmitCount,
     activeCard,
     mainQueue,
     intradayLearning,
@@ -1178,26 +1344,37 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
         };
       });
 
-      const mutationPromise: Promise<unknown> =
-        action === "bury"
-          ? buryCardsMutation.mutateAsync({
-              studySetId: targetDeckId,
-              termId: targetCard.termId,
-              scope,
-              timezoneOffsetMinutes,
-            })
-          : suspendCardsMutation.mutateAsync({
-              studySetId: targetDeckId,
-              termId: targetCard.termId,
-              suspended: true,
-              scope,
-              timezoneOffsetMinutes,
-            });
+      const removedIdSet = new Set(removedCards.map((c) => c.termId));
+      setUndoStack((prev) =>
+        prev.map((u) => ({
+          ...u,
+          prevMainQueue: u.prevMainQueue.filter(
+            (c) => !removedIdSet.has(c.termId),
+          ),
+          prevIntradayLearning: u.prevIntradayLearning.filter(
+            (c) => !removedIdSet.has(c.termId),
+          ),
+        })),
+      );
 
-      void enqueueSerializedAnkiMutation(
+      void enqueueSerializedAnkiMutation<unknown>(
         [studySetId, targetDeckId],
         targetCard.termId,
-        () => mutationPromise,
+        () =>
+          action === "bury"
+            ? buryCardsMutation.mutateAsync({
+                studySetId: targetDeckId,
+                termId: targetCard.termId,
+                scope,
+                timezoneOffsetMinutes,
+              })
+            : suspendCardsMutation.mutateAsync({
+                studySetId: targetDeckId,
+                termId: targetCard.termId,
+                suspended: true,
+                scope,
+                timezoneOffsetMinutes,
+              }),
       )
         .then(() => {
           broadcastSync("quiz", studySetId);
@@ -1541,6 +1718,67 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             ? "Loading next cards..."
             : "Loading Anki review queue..."}
         </Text>
+      </Container>
+    );
+  }
+
+  if (isWaitingForLearnAhead) {
+    const mins = Math.floor((waitingCountdownSecs ?? 0) / 60);
+    const secs = (waitingCountdownSecs ?? 0) % 60;
+    const waitLabel =
+      mins > 0 ? `${mins}m ${secs}s` : `${Math.max(1, secs)}s`;
+    return (
+      <Container maxW="2xl" py={20} textAlign="center">
+        <Stack spacing={6} align="center">
+          <Icon as={IconClock} boxSize={14} color="orange.400" />
+          <Heading size="lg">Learning cards due soon</Heading>
+          <Text color={secondaryText} fontSize="md">
+            You have {intradayLearning.length} learning{" "}
+            {intradayLearning.length === 1 ? "card" : "cards"} waiting. Next
+            card is due in <b>{waitLabel}</b> (learn-ahead limit:{" "}
+            {deckOptions.learnAheadMinutes}m).
+          </Text>
+          <HStack spacing={3} flexWrap="wrap" justify="center">
+            {undoStack.length > 0 && (
+              <Button
+                leftIcon={<IconArrowBackUp size={18} />}
+                variant="outline"
+                isDisabled={inFlightSubmitCount > 0}
+                onClick={handleUndo}
+              >
+                Undo Last Review
+              </Button>
+            )}
+            <Button
+              leftIcon={<IconRefresh size={18} />}
+              onClick={() => {
+                const nowMs = Date.now();
+                currentLearningCutoffRef.current = nowMs;
+                const picked = pickNextFromTwoQueues(
+                  mainQueueRef.current,
+                  intradayLearningRef.current,
+                  nowMs,
+                  deckOptions.learnAheadMinutes * 60 * 1000,
+                );
+                if (picked.active) {
+                  setActiveCard(picked.active);
+                  setMainQueue(picked.nextMain);
+                  setIntradayLearning(picked.nextIntraday);
+                } else {
+                  resetAndRefetchQueue();
+                }
+              }}
+            >
+              Check Now
+            </Button>
+            <Button
+              colorScheme="orange"
+              onClick={() => router.push(`/${studySetId}`)}
+            >
+              Back to Deck
+            </Button>
+          </HStack>
+        </Stack>
       </Container>
     );
   }

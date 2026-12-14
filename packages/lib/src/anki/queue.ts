@@ -74,6 +74,27 @@ export function fnv1a64(
 }
 
 /**
+ * Exact Anki Desktop SQLite `fnvhash(a, b)` scalar (`rslib/src/storage/sqlite.rs`).
+ * Hashes two 64-bit signed/unsigned integers (8 little-endian bytes each) with FNV-1a
+ * and returns a signed 64-bit integer matching SQLite `ORDER BY fnvhash(...)`.
+ */
+export function fnvhashI64(
+  a: bigint | number,
+  b: bigint | number,
+): bigint {
+  let hash = FNV1A_64_OFFSET_BASIS;
+  for (const raw of [a, b]) {
+    let u = BigInt.asUintN(64, typeof raw === "bigint" ? raw : BigInt(Math.trunc(raw)));
+    for (let i = 0; i < 8; i++) {
+      hash ^= u & BIGINT_BYTE_MASK;
+      hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK;
+      u >>= BIGINT_EIGHT;
+    }
+  }
+  return BigInt.asIntN(64, hash);
+}
+
+/**
  * Unsigned 32-bit Knuth multiplicative salt matching Anki's daily gather seed.
  */
 export function knuthSalt(daysElapsed: number): number {
@@ -190,11 +211,10 @@ export class LimitTreeMap {
     this.applyAllParentLimits = options?.applyAllParentLimits ?? false;
 
     for (const deck of decks) {
-      let reviewRem = deck.reviewLimit - deck.reviewsStudiedToday;
+      const reviewRem = deck.reviewLimit - deck.reviewsStudiedToday;
       let newRem = deck.newLimit - deck.newStudiedToday;
 
       if (this.capNewToReview) {
-        reviewRem -= deck.newStudiedToday;
         newRem = Math.min(newRem, reviewRem);
       }
 
@@ -320,10 +340,6 @@ export class LimitTreeMap {
         }
       } else {
         node.new = Math.max(0, node.new - 1);
-        if (this.capNewToReview) {
-          node.review = Math.max(0, node.review - 1);
-          node.new = Math.min(node.new, node.review);
-        }
       }
 
       if (node.review === 0 || node.new === 0) {
@@ -363,6 +379,8 @@ function cmpBigInt(a: bigint, b: bigint): number {
 export interface NewCardCandidate {
   termId: string;
   noteId: string;
+  ankiNoteId?: number | null;
+  ankiCardId?: number | null;
   deckId: string;
   deckTreeIdx: number;
   rank: number;
@@ -395,18 +413,22 @@ export function gatherNewCards<T extends NewCardCandidate>(
 
     case "deck_random_notes": {
       const noteHash = new Map<string, bigint>();
-      const getNoteHash = (noteId: string): bigint => {
-        let h = noteHash.get(noteId);
+      const getNoteHash = (c: T): bigint => {
+        const key = c.ankiNoteId != null ? `n:${c.ankiNoteId}` : `s:${c.noteId}`;
+        let h = noteHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(noteId, salt);
-          noteHash.set(noteId, h);
+          h =
+            c.ankiNoteId != null
+              ? fnvhashI64(c.ankiNoteId, salt)
+              : fnv1a64(c.noteId, salt);
+          noteHash.set(key, h);
         }
         return h;
       };
       return out.sort(
         (a, b) =>
           a.deckTreeIdx - b.deckTreeIdx ||
-          cmpBigInt(getNoteHash(a.noteId), getNoteHash(b.noteId)) ||
+          cmpBigInt(getNoteHash(a), getNoteHash(b)) ||
           a.templateIndex - b.templateIndex,
       );
     }
@@ -423,17 +445,21 @@ export function gatherNewCards<T extends NewCardCandidate>(
 
     case "random_notes": {
       const noteHash = new Map<string, bigint>();
-      const getNoteHash = (noteId: string): bigint => {
-        let h = noteHash.get(noteId);
+      const getNoteHash = (c: T): bigint => {
+        const key = c.ankiNoteId != null ? `n:${c.ankiNoteId}` : `s:${c.noteId}`;
+        let h = noteHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(noteId, salt);
-          noteHash.set(noteId, h);
+          h =
+            c.ankiNoteId != null
+              ? fnvhashI64(c.ankiNoteId, salt)
+              : fnv1a64(c.noteId, salt);
+          noteHash.set(key, h);
         }
         return h;
       };
       return out.sort(
         (a, b) =>
-          cmpBigInt(getNoteHash(a.noteId), getNoteHash(b.noteId)) ||
+          cmpBigInt(getNoteHash(a), getNoteHash(b)) ||
           a.templateIndex - b.templateIndex,
       );
     }
@@ -441,17 +467,19 @@ export function gatherNewCards<T extends NewCardCandidate>(
     case "random_cards":
     case "random": {
       const cardHash = new Map<string, bigint>();
-      const getCardHash = (termId: string): bigint => {
-        let h = cardHash.get(termId);
+      const getCardHash = (c: T): bigint => {
+        const key = c.ankiCardId != null ? `c:${c.ankiCardId}` : `s:${c.termId}`;
+        let h = cardHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(termId, salt);
-          cardHash.set(termId, h);
+          h =
+            c.ankiCardId != null
+              ? fnvhashI64(c.ankiCardId, salt)
+              : fnv1a64(c.termId, salt);
+          cardHash.set(key, h);
         }
         return h;
       };
-      return out.sort((a, b) =>
-        cmpBigInt(getCardHash(a.termId), getCardHash(b.termId)),
-      );
+      return out.sort((a, b) => cmpBigInt(getCardHash(a), getCardHash(b)));
     }
   }
 }
@@ -474,57 +502,68 @@ export function sortNewCards<T extends NewCardCandidate>(
 
     case "card_type_random": {
       const cardHash = new Map<string, bigint>();
-      const getCardHash = (termId: string): bigint => {
-        let h = cardHash.get(termId);
+      const getCardHash = (c: T): bigint => {
+        const key = c.ankiCardId != null ? `c:${c.ankiCardId}` : `s:${c.termId}`;
+        let h = cardHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(termId, daysElapsed);
-          cardHash.set(termId, h);
+          h =
+            c.ankiCardId != null
+              ? fnvhashI64(c.ankiCardId, daysElapsed)
+              : fnv1a64(c.termId, daysElapsed);
+          cardHash.set(key, h);
         }
         return h;
       };
       return out.sort(
         (a, b) =>
           a.templateIndex - b.templateIndex ||
-          cmpBigInt(getCardHash(a.termId), getCardHash(b.termId)),
+          cmpBigInt(getCardHash(a), getCardHash(b)),
       );
     }
 
     case "random_note_card_type": {
       const noteHash = new Map<string, bigint>();
-      const getNoteHash = (noteId: string): bigint => {
-        let h = noteHash.get(noteId);
+      const getNoteHash = (c: T): bigint => {
+        const key = c.ankiNoteId != null ? `n:${c.ankiNoteId}` : `s:${c.noteId}`;
+        let h = noteHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(noteId, daysElapsed);
-          noteHash.set(noteId, h);
+          h =
+            c.ankiNoteId != null
+              ? fnvhashI64(c.ankiNoteId, daysElapsed)
+              : fnv1a64(c.noteId, daysElapsed);
+          noteHash.set(key, h);
         }
         return h;
       };
       return out.sort(
         (a, b) =>
-          cmpBigInt(getNoteHash(a.noteId), getNoteHash(b.noteId)) ||
+          cmpBigInt(getNoteHash(a), getNoteHash(b)) ||
           a.templateIndex - b.templateIndex,
       );
     }
 
     case "random": {
       const cardHash = new Map<string, bigint>();
-      const getCardHash = (termId: string): bigint => {
-        let h = cardHash.get(termId);
+      const getCardHash = (c: T): bigint => {
+        const key = c.ankiCardId != null ? `c:${c.ankiCardId}` : `s:${c.termId}`;
+        let h = cardHash.get(key);
         if (h === undefined) {
-          h = fnv1a64(termId, daysElapsed);
-          cardHash.set(termId, h);
+          h =
+            c.ankiCardId != null
+              ? fnvhashI64(c.ankiCardId, daysElapsed)
+              : fnv1a64(c.termId, daysElapsed);
+          cardHash.set(key, h);
         }
         return h;
       };
-      return out.sort((a, b) =>
-        cmpBigInt(getCardHash(a.termId), getCardHash(b.termId)),
-      );
+      return out.sort((a, b) => cmpBigInt(getCardHash(a), getCardHash(b)));
     }
   }
 }
 
 export interface ReviewCardCandidate {
   termId: string;
+  ankiCardId?: number | null;
   deckId: string;
   deckTreeIdx: number;
   dueDay: number;
@@ -630,10 +669,16 @@ export function sortReviewCards<T extends ReviewCardCandidate>(
 
   const tieHash = new Map<string, bigint>();
   const getTieHash = (card: T): bigint => {
-    const key = `${card.termId}\0${card.updatedAtSec}`;
+    const key =
+      card.ankiCardId != null
+        ? `c:${card.ankiCardId}\0${card.updatedAtSec}`
+        : `s:${card.termId}\0${card.updatedAtSec}`;
     let h = tieHash.get(key);
     if (h === undefined) {
-      h = fnv1a64(card.termId, card.updatedAtSec);
+      h =
+        card.ankiCardId != null
+          ? fnvhashI64(card.ankiCardId, card.updatedAtSec)
+          : fnv1a64(card.termId, card.updatedAtSec);
       tieHash.set(key, h);
     }
     return h;

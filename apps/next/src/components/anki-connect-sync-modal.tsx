@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSession } from "next-auth/react";
 
 import {
+  buildAnkiConnectDueSpec,
   computeDueDaysFromNow,
   extractMediaFilenamesFromHtml,
   mapAnkiConnectDeckConfigToOptions,
@@ -10,8 +11,10 @@ import {
   type AnkiConnectCardInfo,
 } from "@pno/lib/src/anki/anki-connect-sync";
 import { flattenAnkiDeckTree } from "@pno/lib/src/anki/deck-tree";
+import { DEFAULT_DECK_OPTIONS, getAnkiDayStart } from "@pno/lib/src/anki/srs";
 import { outfit } from "@pno/lib/chakra-theme";
 import { api } from "@pno/trpc";
+import { waitForPendingAnkiMutations } from "../lib/anki-pending-mutations";
 
 import {
   Alert,
@@ -585,6 +588,30 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
     try {
       const sessionImportId = `ac_${Date.now().toString(36)}`;
 
+      const matchingDeckIds = pnoDecks
+        .filter((d) => targets.includes(d.title))
+        .map((d) => d.id);
+      if (matchingDeckIds.length > 0) {
+        setProgressLabel("Waiting for pending card reviews to finish...");
+        await Promise.all(
+          matchingDeckIds.map((id) => waitForPendingAnkiMutations(id)),
+        );
+      }
+
+      if (syncAnkiWeb && (syncMode === "pull" || syncMode === "two-way")) {
+        setProgressLabel("Syncing Anki Desktop with AnkiWeb before pull...");
+        try {
+          await triggerAnkiWebSync(cfg);
+          resultSummary.ankiWebSynced = true;
+        } catch (err) {
+          resultSummary.warnings.push(
+            err instanceof Error
+              ? `Pre-pull AnkiWeb sync skipped: ${err.message}`
+              : "Pre-pull AnkiWeb sync failed (check AnkiWeb login in Anki Desktop).",
+          );
+        }
+      }
+
       let introducedTodaySet = new Set<number>();
       let ratedTodaySet = new Set<number>();
       let ankiToday: number | null = null;
@@ -870,6 +897,12 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
             }> = [];
 
             const nowMs = Date.now();
+            const dayStartMs = getAnkiDayStart(
+              new Date(nowMs),
+              DEFAULT_DECK_OPTIONS.rolloverHour,
+              timezoneOffsetMinutes,
+            ).getTime();
+            const pushedTermIds = new Set<string>();
             for (const card of snapshot.cards) {
               let matched =
                 card.ankiCardId !== null
@@ -1021,22 +1054,17 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   });
                 }
 
-                if (card.schedule.queue === "Review") {
-                  const days = computeDueDaysFromNow(
-                    card.schedule.due,
-                    nowMs,
-                  );
-                  const key = `${days}!`;
-                  const arr = dueGroups.get(key) ?? [];
+                const daysSpec = buildAnkiConnectDueSpec(
+                  card.schedule.queue,
+                  computeDueDaysFromNow(card.schedule.due, nowMs, {
+                    dayStartMs,
+                  }),
+                  card.schedule.interval,
+                );
+                if (daysSpec !== null) {
+                  const arr = dueGroups.get(daysSpec) ?? [];
                   arr.push(matched.cardId);
-                  dueGroups.set(key, arr);
-                } else if (
-                  card.schedule.queue === "Learning" ||
-                  card.schedule.queue === "DayLearn"
-                ) {
-                  const arr = dueGroups.get("0") ?? [];
-                  arr.push(matched.cardId);
-                  dueGroups.set("0", arr);
+                  dueGroups.set(daysSpec, arr);
                 }
 
                 if (card.schedule.easeFactor >= 1300) {
@@ -1060,17 +1088,26 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   }
                 }
 
-                resultSummary.progressPushedToAnki += 1;
+                pushedTermIds.add(card.termId);
               }
             }
 
-            if (toSuspend.length > 0) await suspendCards(toSuspend, cfg);
-            if (toUnsuspend.length > 0) await unsuspendCards(toUnsuspend, cfg);
+            let pushSucceeded = false;
+            if (toSuspend.length > 0) {
+              await suspendCards(toSuspend, cfg);
+              pushSucceeded = true;
+            }
+            if (toUnsuspend.length > 0) {
+              await unsuspendCards(toUnsuspend, cfg);
+              pushSucceeded = true;
+            }
             if (easeCardIds.length > 0) {
               await setEaseFactors(easeCardIds, easeValues, cfg);
+              pushSucceeded = true;
             }
             for (const [daysSpec, ids] of dueGroups.entries()) {
               await setDueDate(ids, daysSpec, cfg);
+              pushSucceeded = true;
             }
             if (specificCardUpdates.length > 0) {
               let specificWarned = false;
@@ -1086,6 +1123,7 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     },
                     cfg,
                   );
+                  pushSucceeded = true;
                 } catch {
                   if (!specificWarned) {
                     specificWarned = true;
@@ -1095,6 +1133,9 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   }
                 }
               }
+            }
+            if (pushSucceeded) {
+              resultSummary.progressPushedToAnki += pushedTermIds.size;
             }
             if (leechNotesToAdd.size > 0) {
               await invokeAnkiConnect(
@@ -1163,6 +1204,14 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     cardIdByNote.set(nd.noteId, nd.cards[0]);
                   }
                 }
+                const newSuspendIds: number[] = [];
+                const newEaseIds: number[] = [];
+                const newEaseVals: number[] = [];
+                const newDueGroups = new Map<string, number[]>();
+                const cardByTermId = new Map(
+                  newCardsToAdd.map((c) => [c.termId, c]),
+                );
+
                 for (const pair of validPairs) {
                   const firstCardId = cardIdByNote.get(pair.noteId);
                   if (firstCardId !== undefined) {
@@ -1171,7 +1220,44 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                       ankiCardId: firstCardId,
                       ankiNoteId: pair.noteId,
                     });
+                    const pnoCard = cardByTermId.get(pair.termId);
+                    const sched = pnoCard?.schedule;
+                    if (
+                      syncProgress &&
+                      sched &&
+                      (sched.reps > 0 || sched.queue !== "New")
+                    ) {
+                      if (sched.queue === "Suspended") {
+                        newSuspendIds.push(firstCardId);
+                      }
+                      if (sched.easeFactor >= 1300) {
+                        newEaseIds.push(firstCardId);
+                        newEaseVals.push(sched.easeFactor);
+                      }
+                      const newDaysSpec = buildAnkiConnectDueSpec(
+                        sched.queue,
+                        computeDueDaysFromNow(sched.due, nowMs, {
+                          dayStartMs,
+                        }),
+                        sched.interval,
+                      );
+                      if (newDaysSpec !== null) {
+                        const arr = newDueGroups.get(newDaysSpec) ?? [];
+                        arr.push(firstCardId);
+                        newDueGroups.set(newDaysSpec, arr);
+                      }
+                      resultSummary.progressPushedToAnki += 1;
+                    }
                   }
+                }
+                if (newSuspendIds.length > 0) {
+                  await suspendCards(newSuspendIds, cfg);
+                }
+                if (newEaseIds.length > 0) {
+                  await setEaseFactors(newEaseIds, newEaseVals, cfg);
+                }
+                for (const [daysSpec, ids] of newDueGroups.entries()) {
+                  await setDueDate(ids, daysSpec, cfg);
                 }
               }
             }

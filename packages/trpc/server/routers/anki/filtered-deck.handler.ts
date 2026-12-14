@@ -33,7 +33,13 @@ import type {
   TRebuildFilteredDeckSchema,
 } from "./filtered-deck.schema";
 import { assertDeckOwner } from "./deck-mutations.handler";
-import { isAnkiStudySet } from "./subtree";
+import {
+  autoUnburyStaleSchedules,
+  buildDeckCountInputs,
+  isAnkiStudySet,
+  isBuriedQueue,
+  resolveDeckOptionsForStudySet,
+} from "./subtree";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -310,14 +316,24 @@ function sortFilteredCandidates(
 export async function emptyFilteredDeckInternal(
   ctx: NonNullableUserContext,
   filteredDeckId: string,
-  timezoneOffsetMinutes?: number,
+  timezoneOffsetMinutes: number = 0,
 ): Promise<{ restoredCount: number; restoredTermIds: string[] }> {
   const userId = ctx.session.user.id;
   const now = new Date();
+  const filteredDeckRow = await ctx.prisma.studySet.findUnique({
+    where: { id: filteredDeckId },
+    select: {
+      ankiTemplate: true,
+      ankiConfigPreset: { select: { options: true } },
+    },
+  });
+  const deckRolloverHour = filteredDeckRow
+    ? resolveDeckOptionsForStudySet(filteredDeckRow).rolloverHour
+    : DEFAULT_DECK_OPTIONS.rolloverHour;
   const nextDayStart = new Date(
     getAnkiDayStart(
       now,
-      DEFAULT_DECK_OPTIONS.rolloverHour,
+      deckRolloverHour,
       timezoneOffsetMinutes,
     ).getTime() + DAY_MS,
   );
@@ -377,16 +393,9 @@ async function populateFilteredDeck(
   opts: { allowEmpty: boolean; timezoneOffsetMinutes?: number },
 ): Promise<{ cardCount: number; termIds: string[] }> {
   const userId = ctx.session.user.id;
+  const tzOffset = opts.timezoneOffsetMinutes ?? 0;
   const now = new Date();
   const nowMs = now.getTime();
-  const dayStart = getAnkiDayStart(
-    now,
-    DEFAULT_DECK_OPTIONS.rolloverHour,
-    opts.timezoneOffsetMinutes,
-  );
-  const dayStartMs = dayStart.getTime();
-  const daysElapsed = Math.floor(dayStartMs / DAY_MS);
-  const salt = knuthSalt(daysElapsed);
 
   // Load user's non-filtered Anki decks
   const allUserSets = await ctx.prisma.studySet.findMany({
@@ -398,12 +407,23 @@ async function populateFilteredDeck(
       description: true,
       isFilteredDeck: true,
       ankiTemplate: true,
+      ankiConfigPreset: { select: { options: true } },
     },
   });
 
   const homeDecks = allUserSets.filter(
     (s) => !s.isFilteredDeck && s.id !== filteredDeckId && isAnkiStudySet(s),
   );
+  const filteredSetRow = allUserSets.find((s) => s.id === filteredDeckId);
+  const resolvedRolloverHour = filteredSetRow
+    ? resolveDeckOptionsForStudySet(filteredSetRow).rolloverHour
+    : homeDecks[0]
+      ? resolveDeckOptionsForStudySet(homeDecks[0]).rolloverHour
+      : DEFAULT_DECK_OPTIONS.rolloverHour;
+  const dayStart = getAnkiDayStart(now, resolvedRolloverHour, tzOffset);
+  const dayStartMs = dayStart.getTime();
+  const daysElapsed = Math.floor(dayStartMs / DAY_MS);
+  const salt = knuthSalt(daysElapsed);
   if (homeDecks.length === 0) {
     if (!opts.allowEmpty) {
       throw new TRPCError({
@@ -444,11 +464,32 @@ async function populateFilteredDeck(
   }
 
   const termIds = terms.map((t) => t.id);
-  const schedules = await ctx.prisma.ankiCardSchedule.findMany({
+  const schedulesRaw = await ctx.prisma.ankiCardSchedule.findMany({
     where: {
       userId,
       termId: { in: termIds },
     },
+  });
+  const schedules = schedulesRaw.map((s) => ({ ...s }));
+  const { metaByDeckId } = buildDeckCountInputs({
+    decks: homeDecks.map((d) => ({
+      id: d.id,
+      title: d.title,
+      description: d.description,
+      ankiTemplate: d.ankiTemplate,
+      ankiConfigPreset: d.ankiConfigPreset ?? null,
+      totalOwnCards: 0,
+    })),
+    schedules,
+    revlogs: [],
+    now,
+    timezoneOffsetMinutes: tzOffset,
+  });
+  await autoUnburyStaleSchedules({
+    prisma: ctx.prisma,
+    userId,
+    schedules,
+    metaByDeckId,
   });
   const scheduleByTermId = new Map(schedules.map((s) => [s.termId, s]));
 
@@ -493,11 +534,7 @@ async function populateFilteredDeck(
     const sched = scheduleByTermId.get(term.id) ?? null;
     if (sched) {
       if (sched.filteredStudySetId != null) continue;
-      if (
-        sched.queue === "Suspended" ||
-        sched.queue === "UserBuried" ||
-        sched.queue === "SchedBuried"
-      ) {
+      if (sched.queue === "Suspended" || isBuriedQueue(sched.queue)) {
         continue;
       }
     }
@@ -647,6 +684,7 @@ async function populateFilteredDeck(
         originalQueue,
         originalDue,
         queue: filteredQueue,
+        ...(filteredQueue === "Learning" ? { due: now } : {}),
       },
     });
     movedTermIds.push(item.term.id);

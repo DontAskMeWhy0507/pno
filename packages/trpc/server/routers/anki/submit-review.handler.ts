@@ -453,6 +453,7 @@ export const submitReviewHandler = async ({
           }
         : {
             originalDue: nextState.due,
+            originalQueue: nextState.queue,
           }
       : {};
 
@@ -685,8 +686,9 @@ export const submitReviewHandler = async ({
                 continue;
               }
 
-              // Never overwrite Suspended or UserBuried (or already SchedBuried)
+              // Never overwrite Suspended, UserBuried, SchedBuried, or cards in a filtered deck
               if (
+                sibSched.filteredStudySetId != null ||
                 sibSched.queue === "Suspended" ||
                 sibSched.queue === "UserBuried" ||
                 sibSched.queue === "SchedBuried"
@@ -694,11 +696,15 @@ export const submitReviewHandler = async ({
                 continue;
               }
 
+              const nextDayStartMs = todayStart.getTime() + DAY_MS;
+              const isSibDueToday = sibSched.due.getTime() < nextDayStartMs;
               const shouldBury =
                 (sibSched.queue === "New" && effectiveBuryMode.buryNew) ||
                 (sibSched.queue === "Review" &&
+                  isSibDueToday &&
                   effectiveBuryMode.buryReviews) ||
                 (sibSched.queue === "DayLearn" &&
+                  isSibDueToday &&
                   effectiveBuryMode.buryInterdayLearning);
 
               if (!shouldBury) continue;

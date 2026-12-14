@@ -779,10 +779,20 @@ function constrainPassingInterval(
   maximum: number,
   intervalModifier: number,
   fuzzFactor: number | null,
+  config?: ScheduleConfig,
 ): number {
   const adjusted = raw * intervalModifier;
   const effMin = Math.max(1, minimum);
   const effMax = Math.max(1, maximum);
+  if (config && fuzzFactor != null) {
+    return finalizeReviewIntervalWithLoadBalancer(
+      adjusted,
+      effMin,
+      effMax,
+      config,
+      fuzzFactor,
+    );
+  }
   return withReviewFuzz(fuzzFactor, adjusted, effMin, effMax);
 }
 
@@ -963,10 +973,10 @@ function calculateFsrsSchedule(
       };
     }
 
-    // No configured step applies: check FSRS short-term scheduling (< 0.5 days)
+    // No configured step applies: check FSRS short-term scheduling (< 0.5 days) only when steps are empty
     if (
       fsrsAllowShortTerm &&
-      (config.fsrsEnableShortTermWithSteps || steps.length === 0) &&
+      steps.length === 0 &&
       chosen.interval < 0.5
     ) {
       const scheduledSecs = Math.max(1, Math.trunc(chosen.interval * DAY_SECS));
@@ -1683,6 +1693,7 @@ export function calculateNextSchedule(
       config.maxIntervalDays,
       ivlMod,
       fuzzFactor,
+      config,
     );
 
     const goodRaw = (scheduledDays + daysLate / 2) * ease;
@@ -1696,6 +1707,7 @@ export function calculateNextSchedule(
       config.maxIntervalDays,
       ivlMod,
       fuzzFactor,
+      config,
     );
 
     const easyRaw =
@@ -1707,6 +1719,7 @@ export function calculateNextSchedule(
       config.maxIntervalDays,
       ivlMod,
       fuzzFactor,
+      config,
     );
   }
 

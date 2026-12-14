@@ -4,6 +4,7 @@ import {
   restoreQueueFromType,
   type BuryMode,
 } from "../burying";
+import * as queueMod from "../queue";
 import {
   cmpLearningByRepsThenDue,
   fnv1a64,
@@ -126,23 +127,54 @@ describe("Anki v3 Queue Contract (queue.ts — parity with rslib/scheduler/queue
         newCardsIgnoreReviewLimit: false,
       });
 
-      // reviewRem = 10 - 3 - 4 = 3; newRem = min(20 - 4, 3) = 3
-      expect(tree.getRemaining("root", "Review")).toBe(3);
-      expect(tree.getRemaining("root", "New")).toBe(3);
+      // Anki v3 limits.rs: reviewRem = 10 - 3 = 7; newRem = min(20 - 4, 7) = 7
+      // Studying New cards does NOT reduce reviewRem; studying Reviews reduces both.
+      expect(tree.getRemaining("root", "Review")).toBe(7);
+      expect(tree.getRemaining("root", "New")).toBe(7);
 
-      // DayLearn card consumes Review limit -> drops Review to 2 and caps New to 2
+      // DayLearn card consumes Review limit -> drops Review to 6 and caps New to 6
       expect(tree.decrement("root", "Review")).toBe(true);
-      expect(tree.getRemaining("root", "Review")).toBe(2);
-      expect(tree.getRemaining("root", "New")).toBe(2);
+      expect(tree.getRemaining("root", "Review")).toBe(6);
+      expect(tree.getRemaining("root", "New")).toBe(6);
 
-      // Exhaust remaining 2 reviews -> New also hits 0
-      expect(tree.decrement("root", "Review")).toBe(true);
-      expect(tree.decrement("root", "Review")).toBe(true);
+      // Taking a New card reduces New to 5, while Review stays 6
+      expect(tree.decrement("root", "New")).toBe(true);
+      expect(tree.getRemaining("root", "New")).toBe(5);
+      expect(tree.getRemaining("root", "Review")).toBe(6);
+
+      // Exhaust remaining 6 reviews -> New also hits 0
+      for (let i = 0; i < 6; i++) {
+        expect(tree.decrement("root", "Review")).toBe(true);
+      }
       expect(tree.canTake("root", "Review")).toBe(false);
       expect(tree.canTake("root", "New")).toBe(false);
       expect(tree.isRootLimitReached("Review")).toBe(true);
       expect(tree.isRootLimitReached("New")).toBe(true);
       expect(tree.decrement("root", "New")).toBe(false);
+    });
+
+    it("studying 20 New cards with reviewLimit: 20 and newCardsIgnoreReviewLimit: false leaves all 20 Review cards available", () => {
+      const decks: LimitDeckInput[] = [
+        {
+          deckId: "root",
+          parentDeckId: null,
+          newLimit: 20,
+          reviewLimit: 20,
+          newStudiedToday: 0,
+          reviewsStudiedToday: 0,
+        },
+      ];
+
+      const tree = new LimitTreeMap(decks, {
+        newCardsIgnoreReviewLimit: false,
+      });
+
+      for (let i = 0; i < 20; i++) {
+        expect(tree.decrement("root", "New")).toBe(true);
+      }
+      expect(tree.getRemaining("root", "New")).toBe(0);
+      expect(tree.getRemaining("root", "Review")).toBe(20);
+      expect(tree.canTake("root", "Review")).toBe(true);
     });
 
     it("decouples new and review limits when newCardsIgnoreReviewLimit is true", () => {
@@ -874,5 +906,178 @@ describe("Anki Search Query Contract (search-query.ts)", () => {
       false,
     );
     expect(matchesAnkiSearchQuery(card, "")).toBe(true);
+  });
+});
+
+describe("Anki Desktop SQLite fnvhash(id, salt) Parity (queue.ts)", () => {
+  function refFnvHashI64(a: bigint, b: bigint): bigint {
+    let hash = BigInt("0xcbf29ce484222325");
+    const prime = BigInt("0x100000001b3");
+    const mask = BigInt("0xffffffffffffffff");
+    const byteMask = BigInt(0xff);
+    const eight = BigInt(8);
+    for (const val of [a, b]) {
+      let u = BigInt.asUintN(64, val);
+      for (let i = 0; i < 8; i++) {
+        hash ^= u & byteMask;
+        hash = (hash * prime) & mask;
+        u >>= eight;
+      }
+    }
+    return BigInt.asIntN(64, hash);
+  }
+
+  it("fnvhashI64 matches Rust fnv::FnvHasher over 2x little-endian i64 as signed 64-bit integer", () => {
+    const fnvhashI64 = (
+      queueMod as unknown as {
+        fnvhashI64?: (a: bigint | number, b: bigint | number) => bigint;
+      }
+    ).fnvhashI64;
+    expect(typeof fnvhashI64).toBe("function");
+
+    const salt = BigInt(knuthSalt(500));
+    const h = fnvhashI64!(1712345678901n, salt);
+    expect(h).toBe(refFnvHashI64(1712345678901n, salt));
+    expect(h).toBeGreaterThanOrEqual(-(BigInt(1) << BigInt(63)));
+    expect(h).toBeLessThan(BigInt(1) << BigInt(63));
+  });
+
+  it("gatherNewCards and sortNewCards use numeric ankiNoteId / ankiCardId with fnvhashI64 when available", () => {
+    const ankiDays = 500;
+    const salt = BigInt(knuthSalt(ankiDays));
+    const candidates: Array<
+      NewCardCandidate & { ankiNoteId?: number | null; ankiCardId?: number | null }
+    > = [
+      {
+        termId: "pno-uuid-1",
+        noteId: "ac:1712345678001",
+        ankiNoteId: 1712345678001,
+        ankiCardId: 1712345679001,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        rank: 1,
+        templateIndex: 0,
+      },
+      {
+        termId: "pno-uuid-2",
+        noteId: "ac:1712345678002",
+        ankiNoteId: 1712345678002,
+        ankiCardId: 1712345679002,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        rank: 2,
+        templateIndex: 0,
+      },
+      {
+        termId: "pno-uuid-3",
+        noteId: "ac:1712345678003",
+        ankiNoteId: 1712345678003,
+        ankiCardId: 1712345679003,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        rank: 3,
+        templateIndex: 0,
+      },
+    ];
+
+    const expectedByNoteGather = [...candidates]
+      .sort((a, b) => {
+        const ha = refFnvHashI64(BigInt(a.ankiNoteId!), salt);
+        const hb = refFnvHashI64(BigInt(b.ankiNoteId!), salt);
+        return ha < hb ? -1 : ha > hb ? 1 : 0;
+      })
+      .map((c) => c.termId);
+
+    expect(
+      gatherNewCards(candidates, "random_notes", ankiDays).map((c) => c.termId),
+    ).toEqual(expectedByNoteGather);
+    expect(
+      gatherNewCards(candidates, "deck_random_notes", ankiDays).map(
+        (c) => c.termId,
+      ),
+    ).toEqual(expectedByNoteGather);
+
+    const expectedByCardGather = [...candidates]
+      .sort((a, b) => {
+        const ha = refFnvHashI64(BigInt(a.ankiCardId!), salt);
+        const hb = refFnvHashI64(BigInt(b.ankiCardId!), salt);
+        return ha < hb ? -1 : ha > hb ? 1 : 0;
+      })
+      .map((c) => c.termId);
+
+    expect(
+      gatherNewCards(candidates, "random_cards", ankiDays).map((c) => c.termId),
+    ).toEqual(expectedByCardGather);
+
+    const expectedByCardSort = [...candidates]
+      .sort((a, b) => {
+        const ha = refFnvHashI64(BigInt(a.ankiCardId!), BigInt(ankiDays));
+        const hb = refFnvHashI64(BigInt(b.ankiCardId!), BigInt(ankiDays));
+        return ha < hb ? -1 : ha > hb ? 1 : 0;
+      })
+      .map((c) => c.termId);
+
+    expect(
+      sortNewCards(candidates, "random", ankiDays).map((c) => c.termId),
+    ).toEqual(expectedByCardSort);
+  });
+
+  it("sortReviewCards random tie-breaker uses numeric ankiCardId with fnvhashI64 when available", () => {
+    const reviews: Array<ReviewCardCandidate & { ankiCardId?: number | null }> = [
+      {
+        termId: "pno-rev-1",
+        ankiCardId: 1712345680001,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        dueDay: 500,
+        interval: 10,
+        easeFactor: 2500,
+        rank: 1,
+        templateIndex: 0,
+        updatedAtSec: 1700000101,
+      },
+      {
+        termId: "pno-rev-2",
+        ankiCardId: 1712345680002,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        dueDay: 500,
+        interval: 10,
+        easeFactor: 2500,
+        rank: 2,
+        templateIndex: 0,
+        updatedAtSec: 1700000202,
+      },
+      {
+        termId: "pno-rev-3",
+        ankiCardId: 1712345680003,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        dueDay: 500,
+        interval: 10,
+        easeFactor: 2500,
+        rank: 3,
+        templateIndex: 0,
+        updatedAtSec: 1700000303,
+      },
+    ];
+
+    const expected = [...reviews]
+      .sort((a, b) => {
+        const ha = refFnvHashI64(
+          BigInt(a.ankiCardId!),
+          BigInt(a.updatedAtSec),
+        );
+        const hb = refFnvHashI64(
+          BigInt(b.ankiCardId!),
+          BigInt(b.updatedAtSec),
+        );
+        return ha < hb ? -1 : ha > hb ? 1 : 0;
+      })
+      .map((c) => c.termId);
+
+    expect(sortReviewCards(reviews, "random").map((c) => c.termId)).toEqual(
+      expected,
+    );
   });
 });

@@ -81,6 +81,7 @@ export interface AnkiConnectDeckConfig {
 export interface MappedAnkiConnectSchedule {
   queue: AnkiQueue;
   cardType: AnkiCardType;
+  newPosition: number | null;
   step: number;
   interval: number;
   easeFactor: number;
@@ -270,6 +271,7 @@ export function mapAnkiConnectDeckConfigToOptions(
         : null;
   if (rawFsrsWeights) {
     out.fsrsWeights = rawFsrsWeights.map((n) => Number(n));
+    out.schedulerAlgorithm = "fsrs";
   }
 
   if (
@@ -444,10 +446,7 @@ export function mapAnkiConnectCardToSchedule(
   } else if (effectiveDueQueue === "Review" || effectiveDueQueue === "DayLearn") {
     if (ankiToday !== null) {
       const daysFromToday = card.due - ankiToday;
-      due =
-        daysFromToday <= 0
-          ? new Date(dayStartMs)
-          : new Date(dayStartMs + daysFromToday * DAY_MS);
+      due = new Date(dayStartMs + daysFromToday * DAY_MS);
     } else if (effectiveDueQueue === "DayLearn") {
       due =
         card.due > 1_000_000_000
@@ -483,9 +482,18 @@ export function mapAnkiConnectCardToSchedule(
     : null;
   const fsrs = parseOptionalFsrsData(card);
 
+  const newPosition =
+    effectiveDueQueue === "New" &&
+    typeof card.due === "number" &&
+    Number.isFinite(card.due) &&
+    card.due >= 0
+      ? Math.min(2_147_483_647, Math.trunc(card.due))
+      : null;
+
   return {
     queue,
     cardType,
+    newPosition,
     step: 0,
     interval,
     easeFactor,
@@ -503,16 +511,81 @@ export function mapAnkiConnectCardToSchedule(
 }
 
 /**
- * Computes non-negative whole days until `dueDate` from `nowMs`, for AnkiConnect `setDueDate`.
+ * Computes non-negative whole days until `dueDate` from `dayStartMs` (when provided)
+ * or `nowMs`, for AnkiConnect `setDueDate`.
  */
 export function computeDueDaysFromNow(
   dueDate: Date | string,
   nowMs = Date.now(),
+  opts?: { dayStartMs?: number },
 ): number {
   const dueMs =
     typeof dueDate === "string" ? Date.parse(dueDate) : dueDate.getTime();
   if (!Number.isFinite(dueMs)) return 0;
-  return Math.max(0, Math.round((dueMs - nowMs) / DAY_MS));
+  const anchorMs =
+    typeof opts?.dayStartMs === "number" && Number.isFinite(opts.dayStartMs)
+      ? opts.dayStartMs
+      : nowMs;
+  return Math.max(0, Math.round((dueMs - anchorMs) / DAY_MS));
+}
+
+/**
+ * Builds the `setDueDate` argument string for AnkiConnect Push without clobbering
+ * existing Review `interval` or converting Learning/DayLearn cards into Review cards.
+ */
+export function buildAnkiConnectDueSpec(
+  queue: string,
+  days: number,
+  interval: number,
+): string | null {
+  if (queue === "Learning" || queue === "DayLearn") {
+    return null;
+  }
+  if (queue !== "Review") {
+    return null;
+  }
+  const safeDays = Math.max(0, Math.trunc(days));
+  const safeInterval = Math.max(0, Math.trunc(interval));
+  if (safeDays > 0 && safeDays === safeInterval) {
+    return `${safeDays}!`;
+  }
+  return `${safeDays}`;
+}
+
+/**
+ * Checks whether stored card content references external media URLs (`<img src="http...">`,
+ * `data-anki-sound="http..."`, `[sound:http...]`, or `assetUrl`), ignoring plain web hyperlinks.
+ */
+export function hasExternalMediaReference(
+  word: string,
+  definition: string,
+  assetUrl: string | null | undefined,
+): boolean {
+  if (assetUrl && /^https?:\/\//i.test(assetUrl)) {
+    return true;
+  }
+  const checkHtml = (html: string): boolean => {
+    if (!html) return false;
+    if (
+      /<img\b[^>]*\bsrc\s*=\s*(?:"https?:\/\/|'https?:\/\/|https?:\/\/)/i.test(
+        html,
+      )
+    ) {
+      return true;
+    }
+    if (
+      /\bdata-anki-sound\s*=\s*(?:"https?:\/\/|'https?:\/\/|https?:\/\/)/i.test(
+        html,
+      )
+    ) {
+      return true;
+    }
+    if (/\[sound:\s*https?:\/\//i.test(html)) {
+      return true;
+    }
+    return false;
+  };
+  return checkHtml(word) || checkHtml(definition);
 }
 
 /**
@@ -620,12 +693,26 @@ export function extractPrimaryFieldKey(
  * Determines whether an incoming AnkiConnect schedule should overwrite the existing PNO schedule.
  */
 export function shouldPullAnkiSchedule(
-  existing: { reps: number; lastReviewedAt: Date | null } | null,
-  incoming: { reps: number; mod: number },
+  existing: {
+    reps: number;
+    lastReviewedAt: Date | null;
+    queue?: string;
+  } | null,
+  incoming: { reps: number; mod: number; queue?: number },
   forceOverwrite = false,
 ): boolean {
   if (forceOverwrite || !existing) return true;
   if (incoming.reps > existing.reps) return true;
+  if (incoming.reps < existing.reps) return false;
+  if (
+    (existing.queue === "Suspended" || existing.queue === "UserBuried") &&
+    existing.lastReviewedAt == null &&
+    incoming.queue !== undefined &&
+    incoming.queue !== -1 &&
+    incoming.queue !== -3
+  ) {
+    return false;
+  }
   const existingModSec = existing.lastReviewedAt
     ? Math.floor(existing.lastReviewedAt.getTime() / 1000)
     : 0;

@@ -1,5 +1,7 @@
 import {
   buildAnkiDeckTree,
+  compareDeckNames,
+  getAncestorDeckNames,
   type AnkiDeckTreeNode,
 } from "@pno/lib/src/anki/deck-tree";
 import { getAnkiDayStart } from "@pno/lib/src/anki/srs";
@@ -83,13 +85,8 @@ export const getDeckTreeHandler = async ({
   const setById = new Map(ankiSets.map((s) => [s.id, s]));
 
   let minDayStart = now;
-  let newCardsIgnoreReviewLimit = false;
-  let applyAllParentLimits = false;
-
   for (const set of ankiSets) {
     const opts = resolveDeckOptionsForStudySet(set);
-    if (opts.newCardsIgnoreReviewLimit) newCardsIgnoreReviewLimit = true;
-    if (opts.applyAllParentLimits) applyAllParentLimits = true;
     const dayStart = getAnkiDayStart(
       now,
       opts.rolloverHour,
@@ -103,6 +100,15 @@ export const getDeckTreeHandler = async ({
   const schedules = allSchedules
     .filter((s) => ankiSetIdSet.has(s.studySetId))
     .map((s) => ({ ...s }));
+  // Include schedules whose home deck is an Anki deck even while temporarily in a filtered deck
+  const homeFilteredSchedules = allSchedules.filter(
+    (s) =>
+      s.filteredStudySetId &&
+      s.homeStudySetId &&
+      ankiSetIdSet.has(s.homeStudySetId) &&
+      s.studySetId !== s.homeStudySetId,
+  );
+  const allRelevantSchedules = [...schedules, ...homeFilteredSchedules];
   const revlogs = recentRevlogs.filter(
     (r) => ankiSetIdSet.has(r.studySetId) && r.reviewedAt >= minDayStart,
   );
@@ -148,7 +154,7 @@ export const getDeckTreeHandler = async ({
         ? (filteredCardCountsByDeckId.get(s.id)?.total ?? 0)
         : s._count.terms,
     })),
-    schedules,
+    schedules: allRelevantSchedules,
     revlogs,
     now,
     timezoneOffsetMinutes: input.timezoneOffsetMinutes,
@@ -162,10 +168,39 @@ export const getDeckTreeHandler = async ({
     metaByDeckId,
   });
 
-  const baseTree = buildAnkiDeckTree(inputs, {
-    newCardsIgnoreReviewLimit,
-    applyAllParentLimits,
-  });
+  // Group inputs by root deck family so limit flags apply per root tree instead of leaking globally
+  const inputsByRoot = new Map<string, typeof inputs>();
+  for (const inp of inputs) {
+    const rootTitle = getAncestorDeckNames(inp.title)[0] ?? inp.title;
+    const list = inputsByRoot.get(rootTitle) ?? [];
+    list.push(inp);
+    inputsByRoot.set(rootTitle, list);
+  }
+
+  const baseTree: AnkiDeckTreeNode[] = [];
+  for (const rootInputs of inputsByRoot.values()) {
+    let rootIgnoreReviewLimit = false;
+    let rootApplyAllParentLimits = false;
+    for (const inp of rootInputs) {
+      const meta = metaByDeckId.get(inp.id);
+      if (meta?.options.newCardsIgnoreReviewLimit) {
+        rootIgnoreReviewLimit = true;
+      }
+      if (meta?.options.applyAllParentLimits) {
+        rootApplyAllParentLimits = true;
+      }
+    }
+    const subRoots = buildAnkiDeckTree(rootInputs, {
+      newCardsIgnoreReviewLimit: rootIgnoreReviewLimit,
+      applyAllParentLimits: rootApplyAllParentLimits,
+    });
+    baseTree.push(...subRoots);
+  }
+  baseTree.sort(
+    (a, b) =>
+      compareDeckNames(a.shortName, b.shortName) ||
+      compareDeckNames(a.title, b.title),
+  );
 
   const enrichNode = (node: AnkiDeckTreeNode): EnrichedAnkiDeckTreeNode => {
     const children = node.children.map(enrichNode);

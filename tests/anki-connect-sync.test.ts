@@ -1,3 +1,4 @@
+import * as syncMod from "../packages/lib/src/anki/anki-connect-sync";
 import {
   computeDueDaysFromNow,
   extractMediaFilenamesFromHtml,
@@ -9,6 +10,7 @@ import {
   shouldPushPnoSchedule,
   stripAnkiPlayPlaceholders,
 } from "../packages/lib/src/anki/anki-connect-sync";
+import { gatherNewCards } from "../packages/lib/src/anki/queue";
 
 const DAY_MS = 86_400_000;
 
@@ -104,7 +106,7 @@ describe("AnkiConnect sync helpers", () => {
       { nowMs, dayStartMs, ankiToday: 105 },
     );
     expect(buriedReview.queue).toBe("SchedBuried");
-    expect(buriedReview.due.getTime()).toBe(dayStartMs);
+    expect(buriedReview.due.getTime()).toBe(dayStartMs - 5 * DAY_MS);
 
     const autoBuriedLearning = mapAnkiConnectCardToSchedule(
       {
@@ -129,7 +131,7 @@ describe("AnkiConnect sync helpers", () => {
     const ankiToday = 500;
     const editedTodayModSec = Math.floor((dayStartMs + 3600_000) / 1000);
 
-    // Overdue review card
+    // Overdue review card preserves negative daysFromToday (not clamped to dayStartMs)
     const overdue = mapAnkiConnectCardToSchedule(
       {
         queue: 2,
@@ -143,7 +145,7 @@ describe("AnkiConnect sync helpers", () => {
       },
       { nowMs, dayStartMs, ankiToday, ratedToday: false },
     );
-    expect(overdue.due.getTime()).toBe(dayStartMs);
+    expect(overdue.due.getTime()).toBe(dayStartMs - 5 * DAY_MS);
     expect(overdue.createdAt.getTime()).toBe(dayStartMs - DAY_MS);
     expect(overdue.lastReviewedAt!.getTime()).toBeLessThan(dayStartMs);
 
@@ -300,13 +302,13 @@ describe("AnkiConnect sync helpers", () => {
       ),
     ).toBe(false);
 
-    // Newer mod on Anki pulls even if PNO has equal/higher reps
+    // Newer mod on Anki must NOT overwrite PNO progress when Anki has fewer reps (prevents ping-pong data loss)
     expect(
       shouldPullAnkiSchedule(
         { reps: 5, lastReviewedAt: new Date(t1Sec * 1000) },
         { reps: 3, mod: t2Sec },
       ),
-    ).toBe(true);
+    ).toBe(false);
     // Older mod and fewer reps on Anki does not pull unless forced
     expect(
       shouldPullAnkiSchedule(
@@ -343,5 +345,158 @@ describe("AnkiConnect sync helpers", () => {
         { reps: 1, mod: t1Sec, queue: 2 },
       ),
     ).toBe(true);
+  });
+
+  test("maps New card due position to newPosition so gatherNewCards preserves Anki New # order", () => {
+    const dayStartMs = Date.UTC(2026, 5, 1, 4, 0, 0);
+    const nowMs = dayStartMs + 6 * 3600_000;
+    const rawNewCards = [
+      { id: "c1", due: 500 },
+      { id: "c2", due: 10 },
+      { id: "c3", due: 250 },
+    ];
+
+    const candidates = rawNewCards.map((c) => {
+      const mapped = mapAnkiConnectCardToSchedule(
+        {
+          queue: 0,
+          type: 0,
+          interval: 0,
+          factor: 0,
+          reps: 0,
+          lapses: 0,
+          due: c.due,
+          mod: 0,
+        },
+        { nowMs, dayStartMs },
+      ) as unknown as { newPosition?: number | null };
+      return {
+        termId: c.id,
+        noteId: c.id,
+        deckId: "d1",
+        deckTreeIdx: 0,
+        rank: mapped.newPosition ?? -1,
+        templateIndex: 0,
+      };
+    });
+
+    expect(candidates.map((c) => c.rank)).toEqual([500, 10, 250]);
+    const gathered = gatherNewCards(candidates, "deck", 0);
+    expect(gathered.map((c) => c.termId)).toEqual(["c2", "c3", "c1"]);
+
+    const reviewMapped = mapAnkiConnectCardToSchedule(
+      {
+        queue: 2,
+        type: 2,
+        interval: 10,
+        factor: 2500,
+        reps: 5,
+        lapses: 0,
+        due: 505,
+        mod: 0,
+      },
+      { nowMs, dayStartMs, ankiToday: 500 },
+    ) as unknown as { newPosition?: number | null };
+    expect(reviewMapped.newPosition).toBeNull();
+  });
+
+  test("computeDueDaysFromNow anchors to dayStartMs so post-4PM syncs do not shift tomorrow due dates to 0", () => {
+    const dayStartMs = Date.UTC(2026, 5, 1, 4, 0, 0);
+    const nowLateMs = dayStartMs + 16 * 3600_000; // 20:00 (only 8h before next rollover)
+    const tomorrowDue = new Date(dayStartMs + DAY_MS);
+    const computeWithOpts = computeDueDaysFromNow as unknown as (
+      d: Date | string,
+      nowMs?: number,
+      opts?: { dayStartMs?: number },
+    ) => number;
+    expect(computeWithOpts(tomorrowDue, nowLateMs, { dayStartMs })).toBe(1);
+  });
+
+  test("buildAnkiConnectDueSpec avoids destroying Review intervals and avoids setDueDate('0') on Learning/DayLearn", () => {
+    const buildDueSpec = (
+      syncMod as unknown as {
+        buildAnkiConnectDueSpec?: (
+          queue: string,
+          days: number,
+          interval: number,
+        ) => string | null;
+      }
+    ).buildAnkiConnectDueSpec;
+    expect(typeof buildDueSpec).toBe("function");
+    // Overdue Review card (days=0, interval=30): MUST NOT emit "0!" (would wipe ivl to 0)
+    expect(buildDueSpec!("Review", 0, 30)).toBe("0");
+    // Mid-interval Review card (days=20, interval=30): MUST NOT emit "20!"
+    expect(buildDueSpec!("Review", 20, 30)).toBe("20");
+    // Freshly reviewed matching interval (days=14, interval=14): safe to emit "14!"
+    expect(buildDueSpec!("Review", 14, 14)).toBe("14!");
+    // Learning / DayLearn cards: MUST NOT call setDueDate("0")
+    expect(buildDueSpec!("Learning", 0, 0)).toBeNull();
+    expect(buildDueSpec!("DayLearn", 0, 1)).toBeNull();
+  });
+
+  test("hasExternalMediaReference ignores plain hyperlinks and only flags actual media URLs", () => {
+    const hasExt = (
+      syncMod as unknown as {
+        hasExternalMediaReference?: (
+          word: string,
+          definition: string,
+          assetUrl: string | null,
+        ) => boolean;
+      }
+    ).hasExternalMediaReference;
+    expect(typeof hasExt).toBe("function");
+    expect(
+      hasExt!(
+        'See <a href="https://example.com/docs">reference</a>',
+        "Plain text https://example.com",
+        null,
+      ),
+    ).toBe(false);
+    expect(
+      hasExt!(
+        '<img src="https://cdn.example.com/pic.png" />',
+        "Meaning",
+        null,
+      ),
+    ).toBe(true);
+    expect(
+      hasExt!(
+        "Word",
+        '<span data-anki-sound="https://cdn.example.com/a.mp3"></span>',
+        null,
+      ),
+    ).toBe(true);
+    expect(hasExt!("Word", "Meaning", "https://cdn.example.com/img.jpg")).toBe(
+      true,
+    );
+  });
+
+  test("shouldPullAnkiSchedule does not clobber PNO Suspended/UserBuried card when Anki reps did not advance", () => {
+    const t1Sec = Math.floor(Date.UTC(2026, 5, 1, 10, 0, 0) / 1000);
+    const t2Sec = t1Sec + 3600;
+    expect(
+      shouldPullAnkiSchedule(
+        {
+          reps: 2,
+          lastReviewedAt: null,
+          queue: "Suspended",
+        } as unknown as Parameters<typeof shouldPullAnkiSchedule>[0],
+        { reps: 2, mod: t2Sec, queue: 2 } as unknown as Parameters<
+          typeof shouldPullAnkiSchedule
+        >[1],
+      ),
+    ).toBe(false);
+    expect(
+      shouldPullAnkiSchedule(
+        {
+          reps: 2,
+          lastReviewedAt: null,
+          queue: "UserBuried",
+        } as unknown as Parameters<typeof shouldPullAnkiSchedule>[0],
+        { reps: 2, mod: t2Sec, queue: 2 } as unknown as Parameters<
+          typeof shouldPullAnkiSchedule
+        >[1],
+      ),
+    ).toBe(false);
   });
 });

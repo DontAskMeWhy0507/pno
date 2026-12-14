@@ -352,7 +352,10 @@ export async function resolveAnkiToday(
   config?: AnkiConnectConfig,
 ): Promise<number | null> {
   try {
-    const dueZeroIds = await findCards("prop:due=0 is:review", config);
+    const dueZeroIds = await findCards(
+      "prop:due=0 is:review -is:suspended -is:buried -is:filtered",
+      config,
+    );
     if (dueZeroIds.length > 0) {
       const info = await cardsInfo([dueZeroIds[0]!], config);
       if (info[0] && Number.isFinite(info[0].due)) {
@@ -362,7 +365,10 @@ export async function resolveAnkiToday(
 
     let sample = sampleReviewCards.find((c) => c.queue === 2) ?? null;
     if (!sample) {
-      const reviewIds = await findCards("is:review", config);
+      const reviewIds = await findCards(
+        "is:review -is:suspended -is:buried -is:filtered",
+        config,
+      );
       if (reviewIds.length === 0) return null;
       const info = await cardsInfo([reviewIds[0]!], config);
       sample = info[0] ?? null;

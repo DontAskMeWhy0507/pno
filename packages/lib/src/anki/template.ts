@@ -29,21 +29,129 @@ export function extractClozeOrdinals(text: string): number[] {
 }
 
 function renderCloze(text: string, targetOrdinal: number, isBack: boolean): string {
-  // Pattern: {{c1::answer}} or {{c1::answer::hint}}
-  const clozeRegex = /\{\{c(\d+)::(.*?)(?:::([^}]*))?\}\}/g;
-  return text.replace(clozeRegex, (_match, ordStr, content, hint) => {
-    const ord = parseInt(ordStr, 10);
+  // Brace-aware parser supporting multiline cloze text and nested `{...}` (e.g. LaTeX `\frac{1}{2}`)
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const openMatch = text.slice(i).match(/^\{\{c(\d+)::/);
+    if (!openMatch) {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+
+    const ord = parseInt(openMatch[1]!, 10);
+    const bodyStart = i + openMatch[0].length;
+    let j = bodyStart;
+    let depth = 2; // inside `{{`
+    let closeEnd = -1;
+    let hintSep = -1;
+
+    while (j < text.length) {
+      if (text[j] === "{" && text[j + 1] === "{") {
+        depth += 2;
+        j += 2;
+        continue;
+      }
+      if (text[j] === "}" && text[j + 1] === "}") {
+        if (depth === 2) {
+          closeEnd = j;
+          break;
+        }
+        depth = Math.max(2, depth - 2);
+        j += 2;
+        continue;
+      }
+      if (text[j] === "{" ) {
+        depth += 1;
+      } else if (text[j] === "}" && depth > 2) {
+        depth -= 1;
+      } else if (
+        depth === 2 &&
+        hintSep === -1 &&
+        text[j] === ":" &&
+        text[j + 1] === ":"
+      ) {
+        hintSep = j;
+      }
+      j += 1;
+    }
+
+    if (closeEnd === -1) {
+      out += text[i];
+      i += 1;
+      continue;
+    }
+
+    const content =
+      hintSep !== -1 ? text.slice(bodyStart, hintSep) : text.slice(bodyStart, closeEnd);
+    const hint =
+      hintSep !== -1 ? text.slice(hintSep + 2, closeEnd) : undefined;
+
     if (ord === targetOrdinal) {
       if (isBack) {
-        return `<span class="anki-cloze">${content}</span>`;
+        out += `<span class="cloze anki-cloze">${content}</span>`;
       } else {
-        return hint ? `[${hint}]` : "[...]";
+        out += `<span class="cloze anki-cloze">${hint ? `[${hint}]` : "[...]"}</span>`;
       }
     } else {
-      // Non-active cloze deletion is revealed as plain content
-      return content;
+      out += content;
     }
-  });
+
+    i = closeEnd + 2;
+  }
+  return out;
+}
+
+function extractActiveClozeAnswers(text: string, targetOrdinal: number): string {
+  const answers: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const openMatch = text.slice(i).match(/^\{\{c(\d+)::/);
+    if (!openMatch) {
+      i += 1;
+      continue;
+    }
+    const ord = parseInt(openMatch[1]!, 10);
+    const bodyStart = i + openMatch[0].length;
+    let j = bodyStart;
+    let depth = 2;
+    let closeEnd = -1;
+    let hintSep = -1;
+    while (j < text.length) {
+      if (text[j] === "{" && text[j + 1] === "{") {
+        depth += 2;
+        j += 2;
+        continue;
+      }
+      if (text[j] === "}" && text[j + 1] === "}") {
+        if (depth === 2) {
+          closeEnd = j;
+          break;
+        }
+        depth = Math.max(2, depth - 2);
+        j += 2;
+        continue;
+      }
+      if (text[j] === "{") depth += 1;
+      else if (text[j] === "}" && depth > 2) depth -= 1;
+      else if (depth === 2 && hintSep === -1 && text[j] === ":" && text[j + 1] === ":") {
+        hintSep = j;
+      }
+      j += 1;
+    }
+    if (closeEnd === -1) {
+      i += 1;
+      continue;
+    }
+    if (ord === targetOrdinal) {
+      const content =
+        hintSep !== -1 ? text.slice(bodyStart, hintSep) : text.slice(bodyStart, closeEnd);
+      answers.push(content);
+    }
+    i = closeEnd + 2;
+  }
+  return answers.join(" ");
 }
 
 function isFieldEmpty(val: string | undefined): boolean {
@@ -110,14 +218,29 @@ function replaceFields(
     return val;
   });
 
-  // Replace {{type:FieldName}}
-  rendered = rendered.replace(/\{\{type:([^{}#/:]+)\}\}/g, (_match, rawField) => {
+  // Replace {{type:cloze:FieldName}} and {{type:FieldName}}
+  rendered = rendered.replace(
+    /\{\{type:(?:(cloze):)?([^{}#/:]+)\}\}/g,
+    (_match, clozePrefix, rawField) => {
+      const fieldName = rawField.trim();
+      const val = fields[fieldName] ?? fields[rawField] ?? "";
+      if (!isBack) {
+        return `<span class="anki-type-ans" data-anki-type-field="${escapeHtmlAttr(fieldName)}"></span>`;
+      }
+      if (clozePrefix && clozeOrdinal !== undefined) {
+        const activeAns = extractActiveClozeAnswers(val, clozeOrdinal);
+        return `<div class="anki-type-result">${activeAns || val}</div>`;
+      }
+      return `<div class="anki-type-result">${val}</div>`;
+    },
+  );
+
+  // Replace {{hint:FieldName}} with sanitizer-safe toggle link + hidden container
+  rendered = rendered.replace(/\{\{hint:([^{}#/:]+)\}\}/g, (_match, rawField) => {
     const fieldName = rawField.trim();
     const val = fields[fieldName] ?? fields[rawField] ?? "";
-    if (!isBack) {
-      return `<input class="anki-type-ans" placeholder="Type answer..." />`;
-    }
-    return `<div class="anki-type-result">${val}</div>`;
+    if (isFieldEmpty(val)) return "";
+    return `<a href="#" class="hint" data-anki-hint-toggle="1">${escapeHtmlAttr(fieldName)}</a><div class="hint anki-hint-content" style="display:none">${val}</div>`;
   });
 
   // Replace standard {{FieldName}}
@@ -325,8 +448,8 @@ export function renderAnkiCard(options: RenderCardOptions): RenderedCard {
 
   // Render answer, replacing {{FrontSide}} safely without $-pattern interpolation
   let afmt = options.afmt;
-  if (afmt.includes("{{FrontSide}}")) {
-    afmt = afmt.replace("{{FrontSide}}", () => rawQuestion);
+  if (/\{\{\s*FrontSide\s*\}\}/.test(afmt)) {
+    afmt = afmt.replace(/\{\{\s*FrontSide\s*\}\}/g, () => rawQuestion);
   }
   const rawAnswer = replaceFields(afmt, options.fields, options.clozeOrdinal, true);
 

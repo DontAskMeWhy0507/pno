@@ -1110,6 +1110,7 @@ export const AnkiDeckHub: React.FC<AnkiDeckHubProps> = ({ data }) => {
           isOpen={isOptionsOpen}
           onClose={() => setIsOptionsOpen(false)}
           studySetId={data.id}
+          initialPresetId={queueQuery.data?.deck?.ankiConfigPresetId ?? null}
           initialOptions={
             queueQuery.data?.deck?.options ?? deckTemplate?.options ?? null
           }

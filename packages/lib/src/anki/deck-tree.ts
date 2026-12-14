@@ -208,7 +208,6 @@ export function buildAnkiDeckTree(
     let reviewLimit = node.effectiveReviewLimit - node.subtreeReviewsStudiedToday;
     let newLimit = node.effectiveNewLimit - node.subtreeNewStudiedToday;
     if (capNewToReview) {
-      reviewLimit -= node.subtreeNewStudiedToday;
       newLimit = Math.min(newLimit, reviewLimit);
     }
     reviewLimit = Math.max(0, reviewLimit);

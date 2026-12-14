@@ -93,7 +93,8 @@ export function fetchUserRecentReviewLogsCoalesced(
   userId: string,
   windowStart: Date,
 ): Promise<CoalescedAnkiRevlogRow[]> {
-  const existing = inFlightRevlogs.get(userId);
+  const cacheKey = `${userId}:${windowStart.getTime()}`;
+  const existing = inFlightRevlogs.get(cacheKey);
   if (existing) return existing;
 
   const promise = prisma.ankiReviewLog
@@ -111,9 +112,9 @@ export function fetchUserRecentReviewLogsCoalesced(
       },
     })
     .finally(() => {
-      inFlightRevlogs.delete(userId);
+      inFlightRevlogs.delete(cacheKey);
     });
 
-  inFlightRevlogs.set(userId, promise);
+  inFlightRevlogs.set(cacheKey, promise);
   return promise;
 }

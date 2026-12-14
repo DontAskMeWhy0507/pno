@@ -10,6 +10,7 @@ export interface AnkiDeckTemplate {
   css: string;
   isCloze?: boolean;
   options?: Partial<AnkiDeckOptions>;
+  ankiCrtDayOffset?: number;
 }
 
 export interface AnkiCardFieldData {
@@ -177,6 +178,10 @@ export function parseAnkiDeckTemplate(raw: unknown): AnkiDeckTemplate | null {
     ...(obj.options && typeof obj.options === "object" && !Array.isArray(obj.options)
       ? { options: obj.options as Partial<AnkiDeckOptions> }
       : {}),
+    ...(typeof obj.ankiCrtDayOffset === "number" &&
+    Number.isFinite(obj.ankiCrtDayOffset)
+      ? { ankiCrtDayOffset: Math.trunc(obj.ankiCrtDayOffset) }
+      : {}),
   };
 }
 
@@ -227,6 +232,13 @@ export function scopeAnkiCss(
         if (!s) return "";
         if (s.startsWith(scopeSelector)) return s;
         if (/^(?:html|body|:root)$/i.test(s)) return scopeSelector;
+        if (/^\.(?:nightMode|night_mode)(?=[ .:#\[]|$)/.test(s)) {
+          const cleanedNight = s.replace(
+            /^(\.(?:nightMode|night_mode))\.card\b/,
+            "$1",
+          );
+          return `${scopeSelector}${cleanedNight}`;
+        }
         if (s === ".card" || s.startsWith(".card ") || s.startsWith(".card:") || s.startsWith(".card.")) {
           return s.replace(/^\.card\b/, scopeSelector);
         }

@@ -112,8 +112,8 @@ describe("Anki v3 Deck Tree Limits (deck-tree.ts)", () => {
     expect(root!.newCount).toBe(1);
   });
 
-  it("subtracts newStudiedToday from remaining review limit when newCardsIgnoreReviewLimit is false", () => {
-    const inputs: V3DeckCountInput[] = [
+  it("does NOT subtract newStudiedToday from remaining review limit when newCardsIgnoreReviewLimit is false (reviews cap new, never reverse)", () => {
+    const inputsWithDueReviews: V3DeckCountInput[] = [
       makeDeckInput({
         id: "deck-1",
         title: "Vocab",
@@ -121,15 +121,25 @@ describe("Anki v3 Deck Tree Limits (deck-tree.ts)", () => {
         effectiveNewLimit: 10,
         ownReviewsStudiedToday: 6,
         ownNewStudiedToday: 2,
-        ownDueReview: 0,
+        ownDueReview: 4,
         ownUnseenNew: 15,
       }),
     ];
 
-    // Per Anki v3 limits.rs: reviewRem = 10 - 6 - 2 = 2; newRem = min(10 - 2, 2) = 2
-    const [root] = buildTreeV3(inputs, { newCardsIgnoreReviewLimit: false });
-    expect(root).toBeDefined();
-    expect(root!.newCount).toBe(2);
+    // Per Anki v3 limits.rs: reviewRem = 10 - 6 = 4 (newStudiedToday=2 does NOT reduce reviewRem)
+    const [rootWithReviews] = buildTreeV3(inputsWithDueReviews, {
+      newCardsIgnoreReviewLimit: false,
+    });
+    expect(rootWithReviews).toBeDefined();
+    expect(rootWithReviews!.reviewCount).toBe(4);
+    expect(rootWithReviews!.newCount).toBe(0);
+
+    // When 0 due reviews remain, newRem = min(10 - 2, 4) = 4
+    const [rootNoReviews] = buildTreeV3(
+      [{ ...inputsWithDueReviews[0]!, ownDueReview: 0 }],
+      { newCardsIgnoreReviewLimit: false },
+    );
+    expect(rootNoReviews!.newCount).toBe(4);
   });
 
   it("leaves new cards independent of review limit when newCardsIgnoreReviewLimit is true", () => {
@@ -484,6 +494,7 @@ describe("Anki v3 AnkiConnect Sync (anki-connect-sync.ts)", () => {
     expect(mapped.newCardSortOrder).toBe("random_note_card_type");
     expect(mapped.newCardGatherOrder).toBe("deck_random_notes");
     expect(mapped.fsrsWeights).toEqual(fsrs6Weights);
+    expect(mapped.schedulerAlgorithm).toBe("fsrs");
     expect(mapped.fsrsDesiredRetention).toBeCloseTo(0.88, 4);
     expect(mapped.capAnswerTimeSecs).toBe(90);
     expect(mapped.disableAutoplay).toBe(true);
@@ -552,6 +563,22 @@ describe("Anki v3 AnkiConnect Sync (anki-connect-sync.ts)", () => {
     expect(typeof schedBuried.buriedDayKey).toBe("string");
     // Must stay on today (dayStartMs), NOT shifted to dayStartMs + DAY_MS!
     expect(schedBuried.due.getTime()).toBe(dayStartMs);
+
+    // Overdue SchedBuried card preserves negative daysFromToday
+    const overdueBuried = mapAnkiConnectCardToSchedule(
+      {
+        queue: -2,
+        type: 2,
+        interval: 10,
+        factor: 2500,
+        reps: 5,
+        lapses: 0,
+        due: 97,
+        mod: Math.floor(nowMs / 1000) - 600,
+      },
+      { nowMs, dayStartMs, ankiToday: 100 },
+    ) as unknown as Record<string, unknown> & { due: Date; queue: string };
+    expect(overdueBuried.due.getTime()).toBe(dayStartMs - 3 * DAY_MS);
 
     const userBuriedFuture = mapAnkiConnectCardToSchedule(
       {

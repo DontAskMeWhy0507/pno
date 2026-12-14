@@ -61,7 +61,10 @@ function ensureMathJaxLoaded(): Promise<void> {
       "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js";
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => resolve();
+    script.onerror = () => {
+      mathJaxLoaderPromise = null;
+      resolve();
+    };
     document.head.appendChild(script);
   });
   return mathJaxLoaderPromise;
@@ -102,17 +105,34 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
     () => sanitizeAnkiHtml(frontHtml).html,
     [frontHtml],
   );
-  const safeBackHtml = useMemo(() => {
+  const { safeBackHtml, didStripFrontSide } = useMemo(() => {
     const cleaned = sanitizeAnkiHtml(backHtml).html;
-    return stripFrontSidePrefix(safeFrontHtml, cleaned);
+    const stripped = stripFrontSidePrefix(safeFrontHtml, cleaned);
+    return {
+      safeBackHtml: stripped,
+      didStripFrontSide: stripped !== cleaned.trim(),
+    };
   }, [backHtml, safeFrontHtml]);
+
+  const hideBlankedClozeFront = useMemo(
+    () =>
+      isAnswerShown &&
+      !didStripFrontSide &&
+      /\banki-cloze\b/.test(safeFrontHtml) &&
+      /\banki-cloze\b/.test(safeBackHtml),
+    [isAnswerShown, didStripFrontSide, safeFrontHtml, safeBackHtml],
+  );
 
   const typePromptInfo = useMemo(() => {
     const hasInput =
-      /<input\b[^>]*anki-type-ans[^>]*\/?>/i.test(safeFrontHtml) ||
-      /\[\[type:[^\]]+\]\]/i.test(safeFrontHtml);
+      /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/i.test(
+        safeFrontHtml,
+      ) || /\[\[type:[^\]]+\]\]/i.test(safeFrontHtml);
     const cleanedFront = safeFrontHtml
-      .replace(/<input\b[^>]*anki-type-ans[^>]*\/?>/gi, "")
+      .replace(
+        /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/gi,
+        "",
+      )
       .replace(/\[\[type:[^\]]+\]\]/gi, "");
     const expectedMatch = safeBackHtml.match(
       /<div\b[^>]*class=["'][^"']*anki-type-result[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
@@ -432,7 +452,7 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
       sx={{
         overflowWrap: "anywhere",
         wordBreak: "break-word",
-        ".anki-cloze": {
+        ".cloze, .anki-cloze": {
           bg: clozeBg,
           color: clozeColor,
           fontWeight: "bold",
@@ -493,78 +513,80 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
         }}
       >
         {/* Question Side */}
-        <Box
-          textAlign="center"
-          fontSize={{ base: "lg", md: "2xl" }}
-          lineHeight="1.6"
-          w="full"
-        >
-          <div
-            dangerouslySetInnerHTML={{ __html: typePromptInfo.displayFrontHtml }}
-          />
-          {typePromptInfo.hasTypeInput && !isAnswerShown && (
-            <Box
-              mt={4}
-              maxW="420px"
-              mx="auto"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Input
-                value={typedAnswer}
-                onChange={(e) => setTypedAnswer(e.target.value)}
-                onKeyDown={(e) => {
-                  e.stopPropagation();
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    onFlip?.();
-                  }
-                }}
-                placeholder="Type your answer..."
-                textAlign="center"
-                size="lg"
-                rounded="xl"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-            </Box>
-          )}
-          {frontAudioSources.length > 0 && (
-            <Wrap justify="center" spacing={2} mt={3}>
-              {frontAudioSources.map((src, i) => (
-                <WrapItem key={`front-audio-${src}-${i}`}>
-                  <AnkiAudioPlayer
-                    src={src}
-                    label={
-                      frontAudioSources.length > 1
-                        ? `Audio ${i + 1}`
-                        : undefined
+        {!hideBlankedClozeFront && (
+          <Box
+            textAlign="center"
+            fontSize={{ base: "lg", md: "2xl" }}
+            lineHeight="1.6"
+            w="full"
+          >
+            <div
+              dangerouslySetInnerHTML={{ __html: typePromptInfo.displayFrontHtml }}
+            />
+            {typePromptInfo.hasTypeInput && !isAnswerShown && (
+              <Box
+                mt={4}
+                maxW="420px"
+                mx="auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Input
+                  value={typedAnswer}
+                  onChange={(e) => setTypedAnswer(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      onFlip?.();
                     }
-                    playTrigger={triggers[`front-${i}`] ?? 0}
-                    onEnded={frontClipEndHandlers[i]}
-                    onManualPlay={handleManualPlay}
-                  />
-                </WrapItem>
-              ))}
-              {frontAudioSources.length > 1 && (
-                <WrapItem>
-                  <Button
-                    size="sm"
-                    minH="38px"
-                    rounded="full"
-                    variant="ghost"
-                    colorScheme="gray"
-                    leftIcon={<IconPlayerPlay size={15} />}
-                    onClick={handlePlayAllFront}
-                  >
-                    Play All
-                  </Button>
-                </WrapItem>
-              )}
-            </Wrap>
-          )}
-        </Box>
+                  }}
+                  placeholder="Type your answer..."
+                  textAlign="center"
+                  size="lg"
+                  rounded="xl"
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                />
+              </Box>
+            )}
+            {frontAudioSources.length > 0 && (
+              <Wrap justify="center" spacing={2} mt={3}>
+                {frontAudioSources.map((src, i) => (
+                  <WrapItem key={`front-audio-${src}-${i}`}>
+                    <AnkiAudioPlayer
+                      src={src}
+                      label={
+                        frontAudioSources.length > 1
+                          ? `Audio ${i + 1}`
+                          : undefined
+                      }
+                      playTrigger={triggers[`front-${i}`] ?? 0}
+                      onEnded={frontClipEndHandlers[i]}
+                      onManualPlay={handleManualPlay}
+                    />
+                  </WrapItem>
+                ))}
+                {frontAudioSources.length > 1 && (
+                  <WrapItem>
+                    <Button
+                      size="sm"
+                      minH="38px"
+                      rounded="full"
+                      variant="ghost"
+                      colorScheme="gray"
+                      leftIcon={<IconPlayerPlay size={15} />}
+                      onClick={handlePlayAllFront}
+                    >
+                      Play All
+                    </Button>
+                  </WrapItem>
+                )}
+              </Wrap>
+            )}
+          </Box>
+        )}
 
         {/* Answer Side */}
         {isAnswerShown && (
@@ -572,10 +594,10 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
             ref={answerRef}
             spacing={4}
             w="full"
-            mt={{ base: 4, md: 6 }}
+            mt={hideBlankedClozeFront ? 0 : { base: 4, md: 6 }}
             align="center"
           >
-            <Divider borderColor={borderColor} />
+            {!hideBlankedClozeFront && <Divider borderColor={borderColor} />}
             <Box
               textAlign="center"
               fontSize={{ base: "md", md: "xl" }}

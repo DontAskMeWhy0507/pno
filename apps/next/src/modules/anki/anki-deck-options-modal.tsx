@@ -442,7 +442,11 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                 size="sm"
                 variant="soft-rounded"
                 colorScheme={isFsrs ? "purple" : "orange"}
-                defaultIndex={1}
+                defaultIndex={
+                  todayNewText.trim() !== "" || todayReviewText.trim() !== ""
+                    ? 1
+                    : 0
+                }
               >
                 <TabList mb={3} flexWrap="wrap" gap={1}>
                   <Tab>
@@ -451,9 +455,8 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                       {selectedPresetName}
                     </Badge>
                   </Tab>
-                  <Tab>This Deck</Tab>
                   <Tab>
-                    Today Only
+                    This Deck (Today)
                     {(todayNewText.trim() !== "" ||
                       todayReviewText.trim() !== "") && (
                       <Badge ml={1.5} colorScheme="green" fontSize="2xs">
@@ -464,7 +467,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                 </TabList>
 
                 <TabPanels>
-                  {/* Preset Limits */}
+                  {/* Preset Base Limits */}
                   <TabPanel p={0}>
                     <Stack spacing={3}>
                       <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4}>
@@ -524,64 +527,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                     </Stack>
                   </TabPanel>
 
-                  {/* This Deck Limits */}
-                  <TabPanel p={0}>
-                    <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4}>
-                      <FormControl>
-                        <FormLabel fontSize="sm" fontWeight={600}>
-                          New cards/day
-                        </FormLabel>
-                        <NumberInput
-                          min={0}
-                          max={9999}
-                          value={form.newCardsPerDay}
-                          onChange={(_, n) =>
-                            setForm((p) => ({
-                              ...p,
-                              newCardsPerDay: Number.isFinite(n) ? n : 0,
-                            }))
-                          }
-                        >
-                          <NumberInputField />
-                          <NumberInputStepper>
-                            <NumberIncrementStepper />
-                            <NumberDecrementStepper />
-                          </NumberInputStepper>
-                        </NumberInput>
-                        <FormHelperText fontSize="xs">
-                          Anki default: {DEFAULT_DECK_OPTIONS.newCardsPerDay}
-                        </FormHelperText>
-                      </FormControl>
-
-                      <FormControl>
-                        <FormLabel fontSize="sm" fontWeight={600}>
-                          Maximum reviews/day
-                        </FormLabel>
-                        <NumberInput
-                          min={0}
-                          max={9999}
-                          value={form.maxReviewsPerDay}
-                          onChange={(_, n) =>
-                            setForm((p) => ({
-                              ...p,
-                              maxReviewsPerDay: Number.isFinite(n) ? n : 0,
-                            }))
-                          }
-                        >
-                          <NumberInputField />
-                          <NumberInputStepper>
-                            <NumberIncrementStepper />
-                            <NumberDecrementStepper />
-                          </NumberInputStepper>
-                        </NumberInput>
-                        <FormHelperText fontSize="xs">
-                          Anki default: {DEFAULT_DECK_OPTIONS.maxReviewsPerDay}
-                        </FormHelperText>
-                      </FormControl>
-                    </SimpleGrid>
-                  </TabPanel>
-
-                  {/* Today Only Limits */}
+                  {/* This Deck Today-Only Limits */}
                   <TabPanel p={0}>
                     <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={4}>
                       <FormControl>
@@ -597,7 +543,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                           onChange={(e) => setTodayNewText(e.target.value)}
                         />
                         <FormHelperText fontSize="xs">
-                          Leave empty to use deck default; resets at{" "}
+                          Leave empty to use preset default; resets at{" "}
                           {form.rolloverHour}:00.
                         </FormHelperText>
                       </FormControl>
@@ -615,7 +561,7 @@ export const AnkiDeckOptionsModal: React.FC<AnkiDeckOptionsModalProps> = ({
                           onChange={(e) => setTodayReviewText(e.target.value)}
                         />
                         <FormHelperText fontSize="xs">
-                          Overrides review limit just for today.
+                          Overrides review limit just for this deck today.
                         </FormHelperText>
                       </FormControl>
                     </SimpleGrid>

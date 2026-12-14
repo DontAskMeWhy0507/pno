@@ -9,6 +9,8 @@ import {
   normalizeDeckName,
   type AnkiDeckTreeNode,
 } from "@pno/lib/src/anki/deck-tree";
+import { MAX_LOAD_BALANCE_INTERVAL } from "@pno/lib/src/anki/load-balancer";
+import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
   cmpLearningByRepsThenDue,
   gatherNewCards,
@@ -79,6 +81,7 @@ export interface HydratedQueueCard {
   reps: number;
   lapses: number;
   due: Date;
+  lastReviewedAt: Date | null;
   ankiNoteId: string | null;
   ankiCardOrd: number | null;
   ankiTags: string[];
@@ -442,6 +445,7 @@ export const getReviewQueueHandler = async ({
           reps: s.reps,
           lapses: s.lapses,
           due: s.due,
+          lastReviewedAt: s.lastReviewedAt,
           ankiNoteId: term?.ankiNoteId ?? s.ankiNoteId ?? null,
           ankiCardOrd: term?.ankiCardOrd ?? null,
           ankiTags: extractTermAnkiTags(term?.ankiTags, term?.wordRichText),
@@ -605,15 +609,27 @@ export const getReviewQueueHandler = async ({
   const limitScopeDeckIds: string[] = [];
 
   if (applyAllParentLimits && validAncestorRows.length > 0) {
-    for (const anc of validAncestorRows) {
-      if (!subtreeDeckIdSet.has(anc.id)) {
-        limitScopeDeckIds.push(anc.id);
+    const topAncestor = validAncestorRows[0]!;
+    const topSubtree = await getAnkiDeckSubtree(
+      ctx.prisma,
+      {
+        id: topAncestor.id,
+        title: topAncestor.title,
+        userId,
+      },
+      { includeCounts: false },
+    );
+    const seenLimitIds = new Set(subtreeDeckIdSet);
+    for (const d of [...validAncestorRows, ...topSubtree]) {
+      if (!seenLimitIds.has(d.id)) {
+        seenLimitIds.add(d.id);
+        limitScopeDeckIds.push(d.id);
         limitScopeDecks.push({
-          id: anc.id,
-          title: anc.title,
-          description: anc.description,
-          ankiTemplate: anc.ankiTemplate,
-          ankiConfigPreset: anc.ankiConfigPreset ?? null,
+          id: d.id,
+          title: d.title,
+          description: d.description,
+          ankiTemplate: d.ankiTemplate,
+          ankiConfigPreset: d.ankiConfigPreset ?? null,
           totalOwnCards: 0,
         });
       }
@@ -632,6 +648,13 @@ export const getReviewQueueHandler = async ({
     }
   }
 
+  const needsCardRandomMetadata =
+    rootOptions.newCardGatherOrder === "random_cards" ||
+    rootOptions.newCardGatherOrder === "random" ||
+    rootOptions.newCardSortOrder === "random" ||
+    rootOptions.newCardSortOrder === "card_type_random" ||
+    rootOptions.reviewSortOrder === "random";
+
   const [terms, termCounts, existingSchedulesRaw, todayReviewLogs] =
     await Promise.all([
       includeCards
@@ -644,6 +667,7 @@ export const getReviewQueueHandler = async ({
               studySetId: true,
               ankiNoteId: true,
               ankiCardOrd: true,
+              ...(needsCardRandomMetadata ? { wordRichText: true } : {}),
             },
           })
         : Promise.resolve(
@@ -653,6 +677,7 @@ export const getReviewQueueHandler = async ({
               studySetId: string;
               ankiNoteId: string | null;
               ankiCardOrd: number | null;
+              wordRichText?: unknown;
             }>,
           ),
       !includeCards && typeof ctx.prisma.term.groupBy === "function"
@@ -710,6 +735,24 @@ export const getReviewQueueHandler = async ({
     termCountByDeckId.set(row.studySetId, row._count._all);
   }
 
+  const parseRichInt = (
+    rich: unknown,
+    key: "ankiCardId" | "ankiMod",
+  ): number | null => {
+    if (!rich || typeof rich !== "object" || Array.isArray(rich)) return null;
+    const raw = (rich as Record<string, unknown>)[key];
+    return typeof raw === "number" && Number.isFinite(raw)
+      ? Math.trunc(raw)
+      : null;
+  };
+  const parseNumericAnkiNoteId = (raw: string | null): number | null => {
+    if (!raw) return null;
+    const m = raw.trim().match(/^(?:ac:)?(\d+)$/);
+    if (!m?.[1]) return null;
+    const n = Number(m[1]);
+    return Number.isSafeInteger(n) ? n : null;
+  };
+
   const termsByDeckId = new Map<
     string,
     Array<{
@@ -717,15 +760,20 @@ export const getReviewQueueHandler = async ({
       rank: number;
       ankiNoteId: string | null;
       ankiCardOrd: number | null;
+      ankiCardId: number | null;
+      ankiMod: number | null;
     }>
   >();
   for (const t of terms) {
+    const rich = (t as { wordRichText?: unknown }).wordRichText;
     const list = termsByDeckId.get(t.studySetId) ?? [];
     list.push({
       id: t.id,
       rank: t.rank,
       ankiNoteId: t.ankiNoteId ?? null,
       ankiCardOrd: t.ankiCardOrd ?? null,
+      ankiCardId: parseRichInt(rich, "ankiCardId"),
+      ankiMod: parseRichInt(rich, "ankiMod"),
     });
     termsByDeckId.set(t.studySetId, list);
   }
@@ -855,6 +903,8 @@ export const getReviewQueueHandler = async ({
     termId: string;
     noteId: string;
     rawNoteId: string | null;
+    ankiNoteId: number | null;
+    ankiCardId: number | null;
     deckId: string;
     studySetId: string;
     deckName: string;
@@ -880,6 +930,15 @@ export const getReviewQueueHandler = async ({
   };
 
   const todayDayIndex = Math.floor(rootMeta.dayStart.getTime() / DAY_MS);
+  const crtOffset =
+    parseAnkiDeckTemplate(studySet.ankiTemplate)?.ankiCrtDayOffset ??
+    subtreeDecks
+      .map((d) => parseAnkiDeckTemplate(d.ankiTemplate)?.ankiCrtDayOffset)
+      .find((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const ankiDaysElapsed =
+    typeof crtOffset === "number" && Number.isFinite(crtOffset)
+      ? Math.max(0, todayDayIndex - crtOffset)
+      : todayDayIndex;
 
   const limitInputs = collectLimitDeckInputs(
     tree,
@@ -926,15 +985,19 @@ export const getReviewQueueHandler = async ({
         tzOffset,
       );
       const dueDay = Math.floor(dueDayStart.getTime() / DAY_MS);
-      const updatedAtSec = Math.floor(
-        (s?.updatedAt ?? s?.lastReviewedAt ?? s?.createdAt ?? now).getTime() /
-          1000,
-      );
+      const updatedAtSec =
+        term.ankiMod ??
+        Math.floor(
+          (s?.updatedAt ?? s?.lastReviewedAt ?? s?.createdAt ?? now).getTime() /
+            1000,
+        );
 
       const candidate: CandidateCard = {
         termId: term.id,
         noteId,
         rawNoteId,
+        ankiNoteId: parseNumericAnkiNoteId(rawNoteId),
+        ankiCardId: term.ankiCardId,
         deckId: deck.id,
         studySetId: deck.id,
         deckName: deckShortName,
@@ -964,10 +1027,10 @@ export const getReviewQueueHandler = async ({
           rawLearning.push(candidate);
         }
       } else if (queue === "DayLearn") {
-        if (due <= now) {
+        if (due < deckMeta.nextDayStart) {
           rawDayLearn.push(candidate);
         }
-      } else if (queue === "Review" && due <= now) {
+      } else if (queue === "Review" && due < deckMeta.nextDayStart) {
         rawReview.push(candidate);
       } else if (queue === "New") {
         rawNew.push(candidate);
@@ -1009,12 +1072,9 @@ export const getReviewQueueHandler = async ({
   for (const c of sortedDayLearn) {
     if (!limitTree.canTake(c.studySetId, "Review")) continue;
     if (c.rawNoteId) {
-      const prev = mergeBuryMode(
-        seenNoteIds,
-        c.rawNoteId,
-        getDeckBuryMode(c.studySetId),
-      );
+      const prev = seenNoteIds.get(c.rawNoteId);
       if (prev && prev.buryInterdayLearning) continue;
+      mergeBuryMode(seenNoteIds, c.rawNoteId, getDeckBuryMode(c.studySetId));
     }
     if (limitTree.decrement(c.studySetId, "Review")) {
       gatheredDayLearn.push(c);
@@ -1023,19 +1083,16 @@ export const getReviewQueueHandler = async ({
 
   // 3. Review (sorted globally BEFORE limit filtering)
   const sortedAllReviews = sortReviewCards(rawReview, options.reviewSortOrder, {
-    daysElapsed: todayDayIndex,
+    daysElapsed: ankiDaysElapsed,
     fsrsEnabled: options.schedulerAlgorithm === "fsrs",
   });
   const gatheredReviews: CandidateCard[] = [];
   for (const c of sortedAllReviews) {
     if (!limitTree.canTake(c.studySetId, "Review")) continue;
     if (c.rawNoteId) {
-      const prev = mergeBuryMode(
-        seenNoteIds,
-        c.rawNoteId,
-        getDeckBuryMode(c.studySetId),
-      );
+      const prev = seenNoteIds.get(c.rawNoteId);
       if (prev && prev.buryReviews) continue;
+      mergeBuryMode(seenNoteIds, c.rawNoteId, getDeckBuryMode(c.studySetId));
     }
     if (limitTree.decrement(c.studySetId, "Review")) {
       gatheredReviews.push(c);
@@ -1046,18 +1103,15 @@ export const getReviewQueueHandler = async ({
   const orderedNewCandidates = gatherNewCards(
     rawNew,
     options.newCardGatherOrder,
-    todayDayIndex,
+    ankiDaysElapsed,
   );
   const gatheredNew: CandidateCard[] = [];
   for (const c of orderedNewCandidates) {
     if (!limitTree.canTake(c.studySetId, "New")) continue;
     if (c.rawNoteId) {
-      const prev = mergeBuryMode(
-        seenNoteIds,
-        c.rawNoteId,
-        getDeckBuryMode(c.studySetId),
-      );
+      const prev = seenNoteIds.get(c.rawNoteId);
       if (prev && prev.buryNew) continue;
+      mergeBuryMode(seenNoteIds, c.rawNoteId, getDeckBuryMode(c.studySetId));
     }
     if (limitTree.decrement(c.studySetId, "New")) {
       gatheredNew.push(c);
@@ -1066,7 +1120,7 @@ export const getReviewQueueHandler = async ({
   const sortedNew = sortNewCards(
     gatheredNew,
     options.newCardSortOrder,
-    todayDayIndex,
+    ankiDaysElapsed,
   );
 
   // 5. Two-stage exact Anki v3 intersperser for `main` queue
@@ -1108,12 +1162,100 @@ export const getReviewQueueHandler = async ({
       : [];
   const termDetailsMap = new Map(fullTerms.map((t) => [t.id, t]));
 
+  // Precompute Load Balancer due counts per deck when enabled so estimates match submitReview
+  const lbContextByDeckId = new Map<
+    string,
+    {
+      todayDayIndex: number;
+      todayWeekday: number;
+      dueToday: number;
+      reviewedToday: number;
+      dueCountsByDay: Map<number, number>;
+      daysByNoteId: Map<string, Map<string, number>>;
+    }
+  >();
+  const MINUTE_MS = 60 * 1000;
+  for (const d of subtreeDecks) {
+    const dMeta = metaByDeckId.get(d.id);
+    if (!dMeta?.options.enableLoadBalancer) continue;
+    const dTodayStart = dMeta.dayStart;
+    const dTodayIdx = Math.floor(dTodayStart.getTime() / DAY_MS);
+    const lookaheadMs =
+      dTodayStart.getTime() + (MAX_LOAD_BALANCE_INTERVAL + 10) * DAY_MS;
+    const dueCountsByDay = new Map<number, number>();
+    const daysByNoteId = new Map<string, Map<string, number>>();
+    let dueToday = 0;
+
+    for (const s of existingSchedules) {
+      if (s.studySetId !== d.id) continue;
+      if (s.queue !== "Review" && s.queue !== "DayLearn") continue;
+      if (s.due.getTime() > lookaheadMs) continue;
+      const dStart = getAnkiDayStart(
+        s.due,
+        dMeta.options.rolloverHour,
+        tzOffset,
+      );
+      const dayIdx = Math.floor(dStart.getTime() / DAY_MS);
+      if (dayIdx <= dTodayIdx) {
+        dueToday += 1;
+        dueCountsByDay.set(dTodayIdx, (dueCountsByDay.get(dTodayIdx) ?? 0) + 1);
+      } else {
+        dueCountsByDay.set(dayIdx, (dueCountsByDay.get(dayIdx) ?? 0) + 1);
+      }
+      if (s.ankiNoteId) {
+        let noteMap = daysByNoteId.get(s.ankiNoteId);
+        if (!noteMap) {
+          noteMap = new Map();
+          daysByNoteId.set(s.ankiNoteId, noteMap);
+        }
+        noteMap.set(s.termId, dayIdx);
+      }
+    }
+
+    const reviewedToday = todayReviewLogs.filter(
+      (r) => r.studySetId === d.id && r.reviewedAt >= dTodayStart,
+    ).length;
+    const localShifted = new Date(dTodayStart.getTime() - tzOffset * MINUTE_MS);
+    const todayWeekday = (localShifted.getUTCDay() + 6) % 7;
+
+    lbContextByDeckId.set(d.id, {
+      todayDayIndex: dTodayIdx,
+      todayWeekday,
+      dueToday,
+      reviewedToday,
+      dueCountsByDay,
+      daysByNoteId,
+    });
+  }
+
   const hydrateCandidate = (c: CandidateCard): HydratedQueueCard => {
     const details = termDetailsMap.get(c.termId);
     const deckOptions = optionsByDeckId[c.studySetId] ?? options;
+    const lbCtx = lbContextByDeckId.get(c.studySetId);
+    let siblingDays: Set<number> | undefined;
+    if (lbCtx && c.rawNoteId) {
+      const noteMap = lbCtx.daysByNoteId.get(c.rawNoteId);
+      if (noteMap) {
+        const sSet = new Set<number>();
+        for (const [tId, dayIdx] of noteMap.entries()) {
+          if (tId !== c.termId) sSet.add(dayIdx);
+        }
+        if (sSet.size > 0) siblingDays = sSet;
+      }
+    }
     const estimateConfig = {
       ...deckOptionsToScheduleConfig(deckOptions, tzOffset, true),
       fuzzSeed: computeCardFuzzSeed(userId, c.termId, c.reps),
+      ...(lbCtx
+        ? {
+            loadBalancerDueCounts: lbCtx.dueCountsByDay,
+            loadBalancerTodayDayIndex: lbCtx.todayDayIndex,
+            loadBalancerTodayWeekday: lbCtx.todayWeekday,
+            loadBalancerDueToday: lbCtx.dueToday,
+            loadBalancerReviewedToday: lbCtx.reviewedToday,
+            ...(siblingDays ? { loadBalancerSiblingDays: siblingDays } : {}),
+          }
+        : {}),
     };
 
     const state: CardScheduleState = {
@@ -1156,6 +1298,7 @@ export const getReviewQueueHandler = async ({
       reps: c.reps,
       lapses: c.lapses,
       due: c.due,
+      lastReviewedAt: c.lastReviewedAt,
       ankiNoteId: details?.ankiNoteId ?? c.rawNoteId ?? null,
       ankiCardOrd: details?.ankiCardOrd ?? c.templateIndex ?? null,
       ankiTags: extractTermAnkiTags(details?.ankiTags, details?.wordRichText),

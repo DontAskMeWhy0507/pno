@@ -973,3 +973,109 @@ describe("Anki v3 Load Balancer Contract (load-balancer.ts — parity with resch
     expect(pickedSun).toBeGreaterThanOrEqual(49);
   });
 });
+
+describe("Anki v3 Parity Fixes (srs.ts — FSRS short-term steps guard, SM-2 Load Balancer, Leech cadence)", () => {
+  const NOW = new Date("2026-06-15T12:00:00.000Z");
+
+  it("graduates Good on final step and Easy on New card to Review even when fsrsEnableShortTermWithSteps is true", () => {
+    const cfg = {
+      schedulerAlgorithm: "fsrs" as const,
+      learningStepsMinutes: [1, 10],
+      relearningStepsMinutes: [10],
+      fsrsEnableShortTermWithSteps: true,
+      fsrsDesiredRetention: 0.99, // forces short chosen.interval (< 0.5d)
+      enableFuzz: false,
+      rolloverHour: 4,
+      timezoneOffsetMinutes: 0,
+    };
+
+    const newCard: CardScheduleState = {
+      queue: "New",
+      cardType: "New",
+      step: 0,
+      interval: 0,
+      easeFactor: 2500,
+      reps: 0,
+      lapses: 0,
+      due: NOW,
+      lastReviewedAt: null,
+    };
+
+    const easyRes = calculateNextSchedule(newCard, 4, NOW, cfg);
+    expect(easyRes.queue).toBe("Review");
+    expect(easyRes.cardType).toBe("Review");
+    expect(easyRes.interval).toBeGreaterThanOrEqual(1);
+
+    const lastStepCard: CardScheduleState = {
+      ...newCard,
+      queue: "Learning",
+      cardType: "Learning",
+      step: 1,
+      reps: 1,
+      lastReviewedAt: new Date(NOW.getTime() - 60_000),
+    };
+    const goodRes = calculateNextSchedule(lastStepCard, 3, NOW, cfg);
+    expect(goodRes.queue).toBe("Review");
+    expect(goodRes.cardType).toBe("Review");
+    expect(goodRes.interval).toBeGreaterThanOrEqual(1);
+  });
+
+  it("SM-2 Review passing intervals respect enableLoadBalancer and easyDaysPercentages", () => {
+    const reviewCard: CardScheduleState = {
+      queue: "Review",
+      cardType: "Review",
+      step: 0,
+      interval: 10,
+      easeFactor: 2500,
+      reps: 5,
+      lapses: 0,
+      due: NOW,
+      lastReviewedAt: new Date(NOW.getTime() - 10 * 86_400_000),
+    };
+
+    // Today 2026-06-15 is Monday (weekday=0). Make all weekdays normal EXCEPT avoid overloaded day.
+    // With interval=10, base good ~ 25 days (fuzz range ~ 22..28). Set massive load on 25 and low on 24,
+    // and set Minimum (0) on every day except day 24.
+    const dueCounts = new Map<number, number>();
+    for (let d = 20; d <= 32; d++) {
+      dueCounts.set(d, d === 24 ? 0 : 500);
+    }
+    const res = calculateNextSchedule(reviewCard, 3, NOW, {
+      schedulerAlgorithm: "sm2",
+      enableFuzz: true,
+      enableLoadBalancer: true,
+      fuzzSeed: "lb-sm2-review-seed",
+      loadBalancerDueCounts: dueCounts,
+      loadBalancerTodayDayIndex: 0,
+      loadBalancerTodayWeekday: 0,
+      loadBalancerDueToday: 0,
+      loadBalancerReviewedToday: 0,
+      rolloverHour: 4,
+      timezoneOffsetMinutes: 0,
+    });
+    expect(res.interval).toBe(24);
+  });
+
+  it("triggers leech at Math.ceil(leechThreshold / 2) cadence for odd threshold 5", () => {
+    const reviewCard: CardScheduleState = {
+      queue: "Review",
+      cardType: "Review",
+      step: 0,
+      interval: 20,
+      easeFactor: 2500,
+      reps: 10,
+      lapses: 7, // next lapse will be 8. For threshold=5: half=ceil(2.5)=3 => 5, 8, 11
+      due: NOW,
+      lastReviewedAt: new Date(NOW.getTime() - 20 * 86_400_000),
+    };
+
+    const res = calculateNextSchedule(reviewCard, 1, NOW, {
+      schedulerAlgorithm: "sm2",
+      leechThreshold: 5,
+      leechAction: "tag_only",
+      relearningStepsMinutes: [10],
+    });
+    expect(res.lapses).toBe(8);
+    expect(res.leeched).toBe(true);
+  });
+});

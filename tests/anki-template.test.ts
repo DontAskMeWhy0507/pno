@@ -5,7 +5,10 @@ import {
   stripFrontSidePrefix,
   extractAnkiAudioSources,
 } from "../packages/lib/src/anki/template";
-import { scopeAnkiCss } from "../packages/lib/src/anki/presets";
+import {
+  parseAnkiDeckTemplate,
+  scopeAnkiCss,
+} from "../packages/lib/src/anki/presets";
 
 describe("Anki Template & Cloze Parsing Engine", () => {
   test("replaces standard fields {{Field}} with field content", () => {
@@ -66,10 +69,14 @@ describe("Anki Template & Cloze Parsing Engine", () => {
       fields,
       clozeOrdinal: 1,
     });
-    // Front: c1 is masked with hint, c2 is unmasked plain text
-    expect(cardC1.questionHtml).toContain("Canberra is the capital of [country] (not Sydney).");
+    // Front: c1 is masked with hint inside .cloze .anki-cloze, c2 is unmasked plain text
+    expect(cardC1.questionHtml).toContain(
+      'Canberra is the capital of <span class="cloze anki-cloze">[country]</span> (not Sydney).',
+    );
     // Back: c1 is highlighted, c2 is plain text
-    expect(cardC1.answerHtml).toContain('Canberra is the capital of <span class="anki-cloze">Australia</span> (not Sydney).');
+    expect(cardC1.answerHtml).toContain(
+      'Canberra is the capital of <span class="cloze anki-cloze">Australia</span> (not Sydney).',
+    );
     expect(cardC1.answerHtml).toContain("Founded in 1913.");
 
     // For cloze 2:
@@ -80,9 +87,13 @@ describe("Anki Template & Cloze Parsing Engine", () => {
       clozeOrdinal: 2,
     });
     // Front: c1 is plain text, c2 is masked default [...]
-    expect(cardC2.questionHtml).toContain("Canberra is the capital of Australia (not [...]).");
+    expect(cardC2.questionHtml).toContain(
+      'Canberra is the capital of Australia (not <span class="cloze anki-cloze">[...]</span>).',
+    );
     // Back: c2 is highlighted
-    expect(cardC2.answerHtml).toContain('Canberra is the capital of Australia (not <span class="anki-cloze">Sydney</span>).');
+    expect(cardC2.answerHtml).toContain(
+      'Canberra is the capital of Australia (not <span class="cloze anki-cloze">Sydney</span>).',
+    );
   });
 
   test("supports field names with parentheses, dots, and Unicode", () => {
@@ -190,6 +201,103 @@ describe("Anki Template & Cloze Parsing Engine", () => {
       "https://cdn.example.com/ex.mp3",
       "https://cdn.example.com/mean.mp3",
     ]);
+  });
+
+  test("preserves sanitizer-safe type-answer markers for {{type:Field}} and {{type:cloze:Field}}", () => {
+    const basicType = renderAnkiCard({
+      qfmt: "<div>{{Word}}</div><div>{{type:Back}}</div>",
+      afmt: "{{FrontSide}}<hr id=answer>{{type:Back}}",
+      fields: { Word: "Apple", Back: "Táo" },
+    });
+    expect(basicType.questionHtml).toContain("anki-type-ans");
+    expect(basicType.questionHtml).toContain('data-anki-type-field="Back"');
+    expect(basicType.questionHtml).not.toContain("<input");
+    expect(basicType.answerHtml).toContain("Táo");
+
+    const clozeType = renderAnkiCard({
+      qfmt: "<div>{{cloze:Text}}</div><div>{{type:cloze:Text}}</div>",
+      afmt: "<div>{{cloze:Text}}</div><div>{{type:cloze:Text}}</div>",
+      fields: { Text: "Water is {{c1::H2O}} and salt is {{c2::NaCl}}." },
+      clozeOrdinal: 1,
+    });
+    expect(clozeType.questionHtml).toContain("anki-type-ans");
+    expect(clozeType.questionHtml).toContain('data-anki-type-field="Text"');
+    expect(clozeType.answerHtml).toContain("H2O");
+    expect(clozeType.answerHtml).not.toContain("NaCl</div>");
+  });
+
+  test("renders {{hint:FieldName}} with sanitizer-safe toggle markup", () => {
+    const card = renderAnkiCard({
+      qfmt: "<div>{{Word}}</div><div>{{hint:HintText}}</div>",
+      afmt: "{{FrontSide}}<hr id=answer><div>{{Back}}</div>",
+      fields: {
+        Word: "Mitochondria",
+        HintText: "Powerhouse of the cell",
+        Back: "Organelle producing ATP",
+      },
+    });
+    expect(card.questionHtml).not.toContain("{{hint:HintText}}");
+    expect(card.questionHtml).toContain('class="hint"');
+    expect(card.questionHtml).toContain("Powerhouse of the cell");
+
+    const emptyHint = renderAnkiCard({
+      qfmt: "<div>{{Word}}</div><div>{{hint:HintText}}</div>",
+      afmt: "<div>{{Back}}</div>",
+      fields: { Word: "Mitochondria", HintText: "", Back: "ATP" },
+    });
+    expect(emptyHint.questionHtml).not.toContain('class="hint"');
+  });
+
+  test("renderCloze handles multiline cloze text and nested braces in LaTeX", () => {
+    const card = renderAnkiCard({
+      qfmt: "{{cloze:Text}}",
+      afmt: "{{cloze:Text}}",
+      fields: {
+        Text: "Half is {{c1::\\(\\frac{1}{2}\\)}} and\nmulti-line is {{c2::line1\nline2::hint}}.",
+      },
+      clozeOrdinal: 1,
+    });
+    expect(card.questionHtml).toContain('<span class="cloze anki-cloze">[...]</span>');
+    expect(card.answerHtml).toContain(
+      '<span class="cloze anki-cloze">\\(\\frac{1}{2}\\)</span>',
+    );
+
+    const card2 = renderAnkiCard({
+      qfmt: "{{cloze:Text}}",
+      afmt: "{{cloze:Text}}",
+      fields: {
+        Text: "Half is {{c1::\\(\\frac{1}{2}\\)}} and\nmulti-line is {{c2::line1\nline2::hint}}.",
+      },
+      clozeOrdinal: 2,
+    });
+    expect(card2.questionHtml).toContain('<span class="cloze anki-cloze">[hint]</span>');
+    expect(card2.answerHtml).toContain(
+      '<span class="cloze anki-cloze">line1\nline2</span>',
+    );
+  });
+
+  test("scopeAnkiCss attaches .nightMode and .night_mode directly onto .anki-card-surface", () => {
+    const css = `.nightMode .word { color: #fff; } .night_mode.card { background: #111; } .nightMode { color: #eee; }`;
+    const scoped = scopeAnkiCss(css);
+    expect(scoped).toContain(".anki-card-surface.nightMode .word { color: #fff; }");
+    expect(scoped).toContain(".anki-card-surface.night_mode { background: #111; }");
+    expect(scoped).toContain(".anki-card-surface.nightMode { color: #eee; }");
+    expect(scoped).not.toContain(".anki-card-surface .nightMode");
+  });
+
+  test("parseAnkiDeckTemplate preserves ankiCrtDayOffset", () => {
+    const parsed = parseAnkiDeckTemplate({
+      presetId: "imported",
+      fields: ["Front", "Back"],
+      qfmt: "{{Front}}",
+      afmt: "{{Back}}",
+      css: "",
+      ankiCrtDayOffset: 19500,
+    });
+    expect(parsed).not.toBeNull();
+    expect((parsed as { ankiCrtDayOffset?: number }).ankiCrtDayOffset).toBe(
+      19500,
+    );
   });
 });
 
