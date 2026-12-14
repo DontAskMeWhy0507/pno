@@ -615,6 +615,7 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
       let introducedTodaySet = new Set<number>();
       let ratedTodaySet = new Set<number>();
       let ankiToday: number | null = null;
+      let warnedMissingAnkiToday = false;
 
       if (syncMode === "pull" || syncMode === "two-way") {
         setProgressLabel("Reading today's Anki study status...");
@@ -704,6 +705,16 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
           } else {
             if (ankiToday === null) {
               ankiToday = await resolveAnkiToday(latestAnkiCards, cfg);
+              if (
+                ankiToday === null &&
+                !warnedMissingAnkiToday &&
+                latestAnkiCards.some((c) => c.queue === 2)
+              ) {
+                warnedMissingAnkiToday = true;
+                resultSummary.warnings.push(
+                  "Could not resolve Anki Desktop collection day counter (ankiToday); review due dates fell back to modified-time estimation and daily due counts may differ slightly from Anki Desktop.",
+                );
+              }
             }
             const firstCard = latestAnkiCards[0]!;
             const modelName = firstCard.modelName;

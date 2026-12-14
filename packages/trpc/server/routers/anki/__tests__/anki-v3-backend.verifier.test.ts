@@ -1,4 +1,4 @@
-import { getAnkiDayKey } from "@pno/lib/src/anki/srs";
+import { getAnkiDayKey, getAnkiDayStart } from "@pno/lib/src/anki/srs";
 
 // Must be set BEFORE dynamically importing tRPC modules so @pno/env/server skips env validation
 process.env.SKIP_ENV_VALIDATION = "true";
@@ -1955,5 +1955,138 @@ describe("AnkiConnect Multi-Card Note Matching (sync-anki-connect.handler.ts)", 
     expect(prisma._state.schedules[0].queue).toBe("Review");
     expect(prisma._state.schedules[0].interval).toBe(12);
     expect((prisma._state.schedules[0] as any).newPosition).toBeUndefined();
+  });
+
+  it("anchors Review due to rollover dayStartMs when ankiToday is non-null, persists ankiCrtDayOffset, and excludes due === ankiToday + 1 from today's queue", async () => {
+    const prisma = createMockPrisma({
+      users: [{ id: "user-1" }],
+      studySets: [],
+      terms: [],
+      schedules: [],
+      reviewLogs: [],
+      presets: [],
+    });
+
+    const ctx = createMockCtx(prisma);
+    const timezoneOffsetMinutes = -420; // Asia/Ho_Chi_Minh (UTC+7)
+    const ankiToday = 1500;
+    // Evening card.mod (e.g. 22:00 UTC+7 = 15:00Z); without ankiToday anchoring,
+    // card.mod + ivl * DAY_MS would spill past rollover (21:00Z)!
+    const eveningModSec = Math.floor(Date.now() / 1000) - 86_400;
+
+    const res = await pullFromAnkiConnectHandler({
+      ctx,
+      input: {
+        deckName: "Rollover Anchor Deck",
+        ankiToday,
+        timezoneOffsetMinutes,
+        syncProgress: true,
+        forceOverwriteProgress: true,
+        deckOptions: {
+          newCardsPerDay: 40,
+          maxReviewsPerDay: 9999,
+        },
+        cards: [
+          {
+            ankiCardId: 4001,
+            ankiNoteId: 8001,
+            ord: 0,
+            front: "Overdue Card",
+            back: "B1",
+            fields: { Front: "Overdue Card", Back: "B1" },
+            queue: 2,
+            type: 2,
+            interval: 10,
+            easeFactor: 2500,
+            reps: 5,
+            lapses: 0,
+            due: ankiToday - 2,
+            mod: eveningModSec,
+          },
+          {
+            ankiCardId: 4002,
+            ankiNoteId: 8002,
+            ord: 0,
+            front: "Due Today Card",
+            back: "B2",
+            fields: { Front: "Due Today Card", Back: "B2" },
+            queue: 2,
+            type: 2,
+            interval: 4,
+            easeFactor: 2500,
+            reps: 4,
+            lapses: 0,
+            due: ankiToday,
+            mod: eveningModSec,
+          },
+          {
+            ankiCardId: 4003,
+            ankiNoteId: 8003,
+            ord: 0,
+            front: "Due Tomorrow Card",
+            back: "B3",
+            fields: { Front: "Due Tomorrow Card", Back: "B3" },
+            queue: 2,
+            type: 2,
+            interval: 4,
+            easeFactor: 2500,
+            reps: 4,
+            lapses: 0,
+            due: ankiToday + 1,
+            mod: eveningModSec,
+          },
+        ],
+      },
+    });
+
+    expect(res.createdCount).toBe(3);
+    expect(res.schedulesUpdated).toBe(3);
+
+    const savedSet = prisma._state.studySets.find(
+      (s: any) => s.title === "Rollover Anchor Deck",
+    );
+    expect(savedSet).toBeDefined();
+    expect(typeof savedSet.ankiTemplate?.ankiCrtDayOffset).toBe("number");
+
+    const dayStartMs = getAnkiDayStart(new Date(), 4, timezoneOffsetMinutes).getTime();
+    const nextDayStartMs = dayStartMs + 86_400_000;
+
+    const schedOverdue = prisma._state.schedules.find(
+      (s: any) => s.ankiNoteId === "ac:8001",
+    );
+    const schedDueToday = prisma._state.schedules.find(
+      (s: any) => s.ankiNoteId === "ac:8002",
+    );
+    const schedTomorrow = prisma._state.schedules.find(
+      (s: any) => s.ankiNoteId === "ac:8003",
+    );
+
+    expect(schedOverdue.due.getTime()).toBe(dayStartMs - 2 * 86_400_000);
+    expect(schedDueToday.due.getTime()).toBe(dayStartMs);
+    expect(schedTomorrow.due.getTime()).toBe(nextDayStartMs);
+
+    expect(schedOverdue.due.getTime() < nextDayStartMs).toBe(true);
+    expect(schedDueToday.due.getTime() < nextDayStartMs).toBe(true);
+    expect(schedTomorrow.due.getTime() < nextDayStartMs).toBe(false);
+
+    const queueRes = await getReviewQueueHandler({
+      ctx,
+      input: {
+        studySetId: savedSet.id,
+        limit: 50,
+        timezoneOffsetMinutes,
+        ignoreDailyLimit: false,
+        includeCards: true,
+      },
+    });
+
+    const returnedIds = [
+      ...(queueRes.intradayLearning ?? []),
+      ...(queueRes.main ?? queueRes.cards ?? []),
+    ].map((c: any) => c.term?.word ?? c.word);
+    expect(returnedIds).toContain("Overdue Card");
+    expect(returnedIds).toContain("Due Today Card");
+    expect(returnedIds).not.toContain("Due Tomorrow Card");
+    expect(queueRes.counts.review).toBe(2);
   });
 });

@@ -343,27 +343,28 @@ export async function getDeckConfig(
 
 /**
  * Resolves Anki's current collection day counter (`today`, days since collection creation)
- * using `prop:due` on a review card.
+ * using `prop:due` when available, falling back to `is:due` / `-is:due` bracketing.
  */
 export async function resolveAnkiToday(
   sampleReviewCards: Array<
-    Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue">
+    Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue"> & { odid?: number }
   > = [],
   config?: AnkiConnectConfig,
 ): Promise<number | null> {
-  try {
-    const isValidHomeReview = (c: {
-      queue?: number;
-      due?: number;
-      odid?: number;
-    }): boolean =>
-      c.queue === 2 &&
-      typeof c.due === "number" &&
-      Number.isFinite(c.due) &&
-      c.due >= 0 &&
-      c.due < 1_000_000 &&
-      !(typeof c.odid === "number" && c.odid > 0);
+  const isValidHomeReview = (c: {
+    queue?: number;
+    due?: number;
+    odid?: number;
+  }): boolean =>
+    c.queue === 2 &&
+    typeof c.due === "number" &&
+    Number.isFinite(c.due) &&
+    c.due >= 0 &&
+    c.due < 1_000_000 &&
+    !(typeof c.odid === "number" && c.odid > 0);
 
+  // Stage 1: Direct lookup for cards due today (`prop:due=0`)
+  try {
     const dueZeroIds = await findCards(
       "prop:due=0 is:review -is:suspended -is:buried",
       config,
@@ -375,9 +376,111 @@ export async function resolveAnkiToday(
         return validZero.due;
       }
     }
+  } catch {
+    // Ignore prop:due errors and fall through to Stage 2
+  }
 
-    let sample: Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue"> | null =
-      sampleReviewCards.find((c) => isValidHomeReview(c)) ?? null;
+  // Stage 2: Bracket using standard `is:due` / `-is:due` search (no `prop:due` needed)
+  let stage2IsDueCards: Array<
+    Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue"> & { odid?: number }
+  > = [];
+  try {
+    const [isDueIds, notDueIds] = await Promise.all([
+      findCards("is:due is:review -is:suspended -is:buried", config),
+      findCards("-is:due is:review -is:suspended -is:buried", config),
+    ]);
+
+    const isDueSet = new Set(isDueIds);
+    const notDueSet = new Set(notDueIds);
+
+    const sampleValid = sampleReviewCards.filter(isValidHomeReview);
+    let isDueCards = sampleValid.filter((c) => isDueSet.has(c.cardId));
+    let notDueCards = sampleValid.filter((c) => notDueSet.has(c.cardId));
+
+    const fetchTasks: Array<Promise<void>> = [];
+    if (isDueCards.length === 0 && isDueIds.length > 0) {
+      fetchTasks.push(
+        cardsInfo(isDueIds.slice(0, 500), config).then((info) => {
+          isDueCards = info.filter(isValidHomeReview);
+        }),
+      );
+    }
+    if (notDueCards.length === 0 && notDueIds.length > 0) {
+      fetchTasks.push(
+        cardsInfo(notDueIds.slice(0, 500), config).then((info) => {
+          notDueCards = info.filter(isValidHomeReview);
+        }),
+      );
+    }
+    if (fetchTasks.length > 0) {
+      await Promise.all(fetchTasks);
+    }
+
+    stage2IsDueCards = isDueCards;
+
+    if (isDueCards.length > 0 && notDueCards.length > 0) {
+      let maxDueInIsDue = -Infinity;
+      for (const c of isDueCards) {
+        if (c.due > maxDueInIsDue) maxDueInIsDue = c.due;
+      }
+      let minDueInNotDue = Infinity;
+      for (const c of notDueCards) {
+        if (c.due < minDueInNotDue) minDueInNotDue = c.due;
+      }
+
+      if (
+        Number.isFinite(maxDueInIsDue) &&
+        Number.isFinite(minDueInNotDue) &&
+        maxDueInIsDue < minDueInNotDue
+      ) {
+        if (maxDueInIsDue + 1 === minDueInNotDue) {
+          return maxDueInIsDue;
+        }
+
+        const anchor = isDueCards[0]!;
+        let narrowed: number | null = null;
+        try {
+          let lo = maxDueInIsDue;
+          let hi = minDueInNotDue - 1;
+          while (lo < hi) {
+            const mid = Math.ceil((lo + hi) / 2);
+            const hits = await findCards(
+              `cid:${anchor.cardId} prop:due<=${anchor.due - mid}`,
+              config,
+            );
+            if (hits.length > 0) {
+              lo = mid;
+            } else {
+              hi = mid - 1;
+            }
+          }
+          narrowed = lo;
+        } catch {
+          narrowed = null;
+        }
+
+        if (narrowed !== null) {
+          return narrowed;
+        }
+
+        if (sampleReviewCards.length > 0) {
+          return maxDueInIsDue;
+        }
+      }
+    }
+  } catch {
+    // Ignore Stage 2 errors and fall through to Stage 3
+  }
+
+  // Stage 3: Binary search via `cid:<id> prop:due<=k`
+  try {
+    let sample:
+      | (Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue"> & { odid?: number })
+      | null =
+      sampleReviewCards.find((c) => isValidHomeReview(c)) ??
+      stage2IsDueCards.find((c) => isValidHomeReview(c)) ??
+      null;
+
     if (!sample) {
       const reviewIds = await findCards(
         "is:review -is:suspended -is:buried",
