@@ -697,7 +697,8 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
               ankiToday,
               timezoneOffsetMinutes,
               syncProgress,
-              forceOverwriteProgress,
+              forceOverwriteProgress:
+                forceOverwriteProgress || syncMode === "pull",
               cards: [],
             });
           } else {
@@ -794,7 +795,8 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                 timezoneOffsetMinutes,
                 mediaBase,
                 syncProgress,
-                forceOverwriteProgress,
+                forceOverwriteProgress:
+                  forceOverwriteProgress || syncMode === "pull",
                 cards: chunk.map((c) => {
                   const { front, back, fields } = buildFieldDisplayFrontBack(c);
                   const fsrs = parseCardFsrsData(c);

@@ -176,6 +176,30 @@ function buildMergedAnkiTemplate(params: {
       }
     : existingParsed?.options;
 
+  const existingRawObj =
+    params.existingRaw &&
+    typeof params.existingRaw === "object" &&
+    !Array.isArray(params.existingRaw)
+      ? (params.existingRaw as Record<string, unknown>)
+      : null;
+  const existingOverrides =
+    existingRawObj?.deckOverrides &&
+    typeof existingRawObj.deckOverrides === "object" &&
+    !Array.isArray(existingRawObj.deckOverrides)
+      ? (existingRawObj.deckOverrides as Record<string, unknown>)
+      : null;
+
+  const incomingOverrides: Record<string, unknown> = {
+    ...(existingOverrides ?? {}),
+  };
+  if (typeof params.incomingOptions?.newCardsPerDay === "number") {
+    incomingOverrides.newCardsPerDay = params.incomingOptions.newCardsPerDay;
+  }
+  if (typeof params.incomingOptions?.maxReviewsPerDay === "number") {
+    incomingOverrides.maxReviewsPerDay =
+      params.incomingOptions.maxReviewsPerDay;
+  }
+
   const resolvedCrtDayOffset = hasCrtOffset
     ? Math.trunc(params.ankiCrtDayOffset!)
     : existingParsed?.ankiCrtDayOffset;
@@ -188,6 +212,9 @@ function buildMergedAnkiTemplate(params: {
     css: baseTpl.css,
     isCloze: baseTpl.isCloze,
     ...(mergedOptions ? { options: mergedOptions } : {}),
+    ...(Object.keys(incomingOverrides).length > 0
+      ? { deckOverrides: incomingOverrides }
+      : {}),
     ...(resolvedCrtDayOffset !== undefined
       ? { ankiCrtDayOffset: resolvedCrtDayOffset }
       : {}),

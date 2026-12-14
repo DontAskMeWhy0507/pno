@@ -352,26 +352,40 @@ export async function resolveAnkiToday(
   config?: AnkiConnectConfig,
 ): Promise<number | null> {
   try {
+    const isValidHomeReview = (c: {
+      queue?: number;
+      due?: number;
+      odid?: number;
+    }): boolean =>
+      c.queue === 2 &&
+      typeof c.due === "number" &&
+      Number.isFinite(c.due) &&
+      c.due >= 0 &&
+      c.due < 1_000_000 &&
+      !(typeof c.odid === "number" && c.odid > 0);
+
     const dueZeroIds = await findCards(
-      "prop:due=0 is:review -is:suspended -is:buried -is:filtered",
+      "prop:due=0 is:review -is:suspended -is:buried",
       config,
     );
     if (dueZeroIds.length > 0) {
-      const info = await cardsInfo([dueZeroIds[0]!], config);
-      if (info[0] && Number.isFinite(info[0].due)) {
-        return info[0].due;
+      const info = await cardsInfo(dueZeroIds.slice(0, 20), config);
+      const validZero = info.find(isValidHomeReview);
+      if (validZero) {
+        return validZero.due;
       }
     }
 
-    let sample = sampleReviewCards.find((c) => c.queue === 2) ?? null;
+    let sample: Pick<AnkiConnectCardInfo, "cardId" | "due" | "queue"> | null =
+      sampleReviewCards.find((c) => isValidHomeReview(c)) ?? null;
     if (!sample) {
       const reviewIds = await findCards(
-        "is:review -is:suspended -is:buried -is:filtered",
+        "is:review -is:suspended -is:buried",
         config,
       );
       if (reviewIds.length === 0) return null;
-      const info = await cardsInfo([reviewIds[0]!], config);
-      sample = info[0] ?? null;
+      const info = await cardsInfo(reviewIds.slice(0, 20), config);
+      sample = info.find(isValidHomeReview) ?? null;
     }
     if (!sample) return null;
 
