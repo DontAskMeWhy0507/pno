@@ -124,22 +124,24 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
   );
 
   const typePromptInfo = useMemo(() => {
-    const hasInput =
-      /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/i.test(
-        safeFrontHtml,
-      ) || /\[\[type:[^\]]+\]\]/i.test(safeFrontHtml);
-    const cleanedFront = safeFrontHtml
-      .replace(
-        /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/gi,
-        "",
-      )
-      .replace(/\[\[type:[^\]]+\]\]/gi, "");
     const expectedMatch = safeBackHtml.match(
       /<div\b[^>]*class=["'][^"']*anki-type-result[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
     );
     const expectedAnswer = expectedMatch?.[1]
       ? stripAnkiHtmlToPlainText(expectedMatch[1])
       : "";
+    const hasInput =
+      expectedAnswer.length > 0 ||
+      /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/i.test(
+        safeFrontHtml,
+      ) ||
+      /\[\[type:[^\]]+\]\]/i.test(safeFrontHtml);
+    const cleanedFront = safeFrontHtml
+      .replace(
+        /<(?:input|span)\b[^>]*anki-type-ans[^>]*>(?:<\/span>)?/gi,
+        "",
+      )
+      .replace(/\[\[type:[^\]]+\]\]/gi, "");
     const cleanedBack = safeBackHtml.replace(
       /<div\b[^>]*class=["'][^"']*anki-type-result[^"']*["'][^>]*>[\s\S]*?<\/div>/gi,
       "",
