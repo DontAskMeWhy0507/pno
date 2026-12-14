@@ -759,7 +759,21 @@ export const pullFromAnkiConnectHandler = async ({
         termId,
         studySetId,
         ankiNoteId: item.ankiNoteKey,
-        ...mapped,
+        queue: mapped.queue,
+        cardType: mapped.cardType,
+        step: mapped.step,
+        interval: mapped.interval,
+        easeFactor: mapped.easeFactor,
+        reps: mapped.reps,
+        lapses: mapped.lapses,
+        due: mapped.due,
+        lastReviewedAt: mapped.lastReviewedAt,
+        buriedDayKey: mapped.buriedDayKey,
+        stability: mapped.stability,
+        difficulty: mapped.difficulty,
+        desiredRetention: mapped.desiredRetention,
+        decay: mapped.decay,
+        createdAt: mapped.createdAt,
       });
     }
 
@@ -788,14 +802,30 @@ export const pullFromAnkiConnectHandler = async ({
           termId,
           studySetId,
           ankiNoteId: item.ankiNoteKey,
-          ...mapped,
+          queue: mapped.queue,
+          cardType: mapped.cardType,
+          step: mapped.step,
+          interval: mapped.interval,
+          easeFactor: mapped.easeFactor,
+          reps: mapped.reps,
+          lapses: mapped.lapses,
+          due: mapped.due,
+          lastReviewedAt: mapped.lastReviewedAt,
+          buriedDayKey: mapped.buriedDayKey,
+          stability: mapped.stability,
+          difficulty: mapped.difficulty,
+          desiredRetention: mapped.desiredRetention,
+          decay: mapped.decay,
+          createdAt: mapped.createdAt,
         });
       } else {
         schedulesToUpdate.push({
           termId,
           ankiNoteId: item.ankiNoteKey,
           mapped,
-          updateCreatedAt: Boolean(item.card.introducedToday),
+          updateCreatedAt:
+            Boolean(item.card.introducedToday) ||
+            Boolean(input.forceOverwriteProgress),
         });
       }
     }

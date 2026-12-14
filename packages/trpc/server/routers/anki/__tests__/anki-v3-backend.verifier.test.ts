@@ -406,8 +406,43 @@ function createMockPrisma(seed: MockDbSeed = {}) {
         return row;
       },
       createMany: async ({ data }: any) => {
+        const VALID_SCHEDULE_KEYS = new Set([
+          "id",
+          "userId",
+          "termId",
+          "studySetId",
+          "queue",
+          "cardType",
+          "step",
+          "interval",
+          "easeFactor",
+          "reps",
+          "lapses",
+          "due",
+          "lastReviewedAt",
+          "ankiNoteId",
+          "buriedDayKey",
+          "stability",
+          "difficulty",
+          "desiredRetention",
+          "decay",
+          "homeStudySetId",
+          "filteredStudySetId",
+          "filteredPosition",
+          "originalDue",
+          "originalQueue",
+          "createdAt",
+          "updatedAt",
+        ]);
         const items = Array.isArray(data) ? data : [data];
         for (const item of items) {
+          for (const key of Object.keys(item)) {
+            if (!VALID_SCHEDULE_KEYS.has(key)) {
+              throw new Error(
+                `PrismaClientValidationError: Unknown argument \`${key}\`. Available options are marked with ?.`,
+              );
+            }
+          }
           state.schedules.push({
             id: item.id ?? nextId("sched"),
             cardType: "New",
@@ -1852,5 +1887,73 @@ describe("AnkiConnect Multi-Card Note Matching (sync-anki-connect.handler.ts)", 
     const t1Updated = prisma._state.terms.find((t: any) => t.id === t1.id);
     expect(t0Updated.word).toBe("Updated Cloze 1");
     expect(t1Updated.word).toBe("Updated Cloze 2");
+  });
+
+  it("pulls schedules with syncProgress: true without passing unknown Prisma fields (e.g. newPosition) and respects forceOverwriteProgress", async () => {
+    const prisma = createMockPrisma({
+      users: [{ id: "user-1" }],
+      studySets: [],
+      terms: [],
+      schedules: [],
+      reviewLogs: [],
+      presets: [],
+    });
+
+    const ctx = createMockCtx(prisma);
+    const res = await pullFromAnkiConnectHandler({
+      ctx,
+      input: {
+        deckName: "4000 Essential English Words",
+        ankiToday: 500,
+        timezoneOffsetMinutes: 0,
+        syncProgress: true,
+        forceOverwriteProgress: true,
+        deckOptions: {
+          newCardsPerDay: 40,
+          maxReviewsPerDay: 9999,
+        },
+        cards: [
+          {
+            ankiCardId: 3001,
+            ankiNoteId: 7001,
+            ord: 0,
+            front: "New Word",
+            back: "Meaning",
+            fields: { Word: "New Word", Meaning: "Meaning" },
+            queue: 0,
+            type: 0,
+            interval: 0,
+            easeFactor: 0,
+            reps: 0,
+            lapses: 0,
+            due: 42,
+            mod: 1700000000,
+          },
+          {
+            ankiCardId: 3002,
+            ankiNoteId: 7002,
+            ord: 0,
+            front: "Due Review Word",
+            back: "Meaning 2",
+            fields: { Word: "Due Review Word", Meaning: "Meaning 2" },
+            queue: 2,
+            type: 2,
+            interval: 12,
+            easeFactor: 2500,
+            reps: 6,
+            lapses: 1,
+            due: 500,
+            mod: 1700000000,
+          },
+        ],
+      },
+    });
+
+    expect(res.createdCount).toBe(2);
+    expect(res.schedulesUpdated).toBe(1);
+    expect(prisma._state.schedules.length).toBe(1);
+    expect(prisma._state.schedules[0].queue).toBe("Review");
+    expect(prisma._state.schedules[0].interval).toBe(12);
+    expect((prisma._state.schedules[0] as any).newPosition).toBeUndefined();
   });
 });
