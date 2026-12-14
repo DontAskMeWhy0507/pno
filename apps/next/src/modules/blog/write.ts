@@ -28,8 +28,18 @@ export interface SanityWriteClient {
     set(data: Record<string, unknown>): {
       commit(): Promise<unknown>;
     };
+    unset(keys: string[]): {
+      commit(): Promise<unknown>;
+    };
   };
   delete(id: string): Promise<unknown>;
+  assets?: {
+    upload(
+      assetType: "image",
+      body: Buffer,
+      options?: { filename?: string; contentType?: string },
+    ): Promise<{ _id: string; url: string }>;
+  };
 }
 
 export class BlogWriteError extends Error {
@@ -276,6 +286,85 @@ export async function createOrGetSanityCategory(
   };
 }
 
+export async function updateSanityCategory(
+  input: { id: string; title: string; color?: string },
+  clientOverride?: SanityWriteClient,
+): Promise<BlogCategoryItem> {
+  const client = requireWriteClient(clientOverride);
+  const id = input.id?.trim() ?? "";
+  const title = input.title?.trim() ?? "";
+  if (!id) {
+    throw new BlogWriteError("Category id is required.", 400);
+  }
+  if (title.length < 2) {
+    throw new BlogWriteError(
+      "Category title must be at least 2 characters.",
+      400,
+    );
+  }
+
+  const existing = await client.fetch<{
+    _id: string;
+    color?: string | null;
+  } | null>('*[_type == "category" && _id == $id][0]{ _id, color }', { id });
+  if (!existing?._id) {
+    throw new BlogWriteError("Category not found.", 404);
+  }
+
+  const slug = deriveSlugFromTitle(title);
+  const color = input.color?.trim() || existing.color || "blue";
+
+  await client
+    .patch(id)
+    .set({
+      title,
+      slug: { _type: "slug", current: slug },
+      color,
+    })
+    .commit();
+
+  return { id, title, slug, color };
+}
+
+export async function deleteSanityCategory(
+  id: string,
+  clientOverride?: SanityWriteClient,
+): Promise<{ id: string }> {
+  const client = requireWriteClient(clientOverride);
+  const cleanId = id?.trim() ?? "";
+  if (!cleanId) {
+    throw new BlogWriteError("Category id is required.", 400);
+  }
+
+  const existing = await client.fetch<{ _id: string } | null>(
+    '*[_type == "category" && _id == $id][0]{ _id }',
+    { id: cleanId },
+  );
+  if (!existing?._id) {
+    throw new BlogWriteError("Category not found.", 404);
+  }
+
+  const usedCount = await client.fetch<number>(
+    'count(*[_type == "post" && category._ref == $id])',
+    { id: cleanId },
+  );
+  if (typeof usedCount === "number" && usedCount > 0) {
+    throw new BlogWriteError(
+      "Cannot delete a category that is still used by posts.",
+      400,
+    );
+  }
+
+  await client.delete(cleanId);
+  try {
+    await client.delete(`drafts.${cleanId}`);
+  } catch {
+    // Ignore missing draft document
+  }
+
+  return { id: cleanId };
+}
+
 async function assertCategoryExists(
   client: SanityWriteClient,
   categoryId: string,
@@ -318,6 +407,7 @@ export interface CreateBlogPostInput {
   slug?: string;
   excerpt?: string;
   categoryId?: string;
+  coverImageAssetId?: string | null;
   tags?: string[];
   featured?: boolean;
 }
@@ -367,12 +457,24 @@ export async function createBlogPost(
     : await resolveDefaultNotesCategoryId(client);
 
   const now = new Date().toISOString();
+  const coverImageAssetId =
+    typeof input.coverImageAssetId === "string"
+      ? input.coverImageAssetId.trim()
+      : "";
   const created = await client.create<{ _id: string }>({
     _type: "post",
     title,
     slug: { _type: "slug", current: slug },
     excerpt: excerpt.slice(0, 600),
     category: { _type: "reference", _ref: categoryId },
+    ...(coverImageAssetId
+      ? {
+          coverImage: {
+            _type: "image",
+            asset: { _type: "reference", _ref: coverImageAssetId },
+          },
+        }
+      : {}),
     tags: normalizeTagsList(input.tags),
     publishedAt: now,
     updatedAt: now,
@@ -392,6 +494,7 @@ export interface UpdateBlogPostInput {
   slug?: string;
   excerpt?: string;
   categoryId?: string;
+  coverImageAssetId?: string | null;
   tags?: string[];
   featured?: boolean;
   allowConvertToMarkdown?: boolean;
@@ -491,6 +594,15 @@ export async function updateBlogPost(
       _ref: resolvedCategoryId,
     };
   }
+  if (
+    typeof input.coverImageAssetId === "string" &&
+    input.coverImageAssetId.trim()
+  ) {
+    setPayload.coverImage = {
+      _type: "image",
+      asset: { _type: "reference", _ref: input.coverImageAssetId.trim() },
+    };
+  }
   if (input.tags !== undefined) {
     setPayload.tags = normalizeTagsList(input.tags);
   }
@@ -499,6 +611,9 @@ export async function updateBlogPost(
   }
 
   await client.patch(id).set(setPayload).commit();
+  if (input.coverImageAssetId === null) {
+    await client.patch(id).unset(["coverImage"]).commit();
+  }
 
   return { id, slug: nextSlug, previousSlug };
 }

@@ -33,7 +33,6 @@ import {
   IconBook2,
   IconCalendar,
   IconClock,
-  IconExternalLink,
   IconPlus,
   IconSearch,
   IconSparkles,
@@ -44,11 +43,7 @@ import { BlogQuickEditorModal } from "./BlogQuickEditorModal";
 import { getSanityImageUrl } from "./image";
 import type { BlogPostSummary } from "./types";
 import { useBlogEditorAccess } from "./useBlogEditorAccess";
-import {
-  formatBlogDate,
-  resolveCategoryColorScheme,
-  sanitizeHref,
-} from "./utils";
+import { formatBlogDate, resolveCategoryColorScheme } from "./utils";
 
 export interface BlogCatalogAppProps {
   posts: BlogPostSummary[];
@@ -62,10 +57,7 @@ interface CategoryFilterOption {
   count: number;
 }
 
-export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
-  posts,
-  studioUrl,
-}) => {
+export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
   const router = useRouter();
   const editorAccess = useBlogEditorAccess();
   const {
@@ -86,11 +78,6 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
   const placeholderBg = useColorModeValue(
     "linear(to-br, blue.50, cyan.50)",
     "linear(to-br, whiteAlpha.100, whiteAlpha.50)",
-  );
-
-  const safeStudioUrl = React.useMemo(
-    () => (studioUrl ? sanitizeHref(studioUrl) : null),
-    [studioUrl],
   );
 
   const categories = React.useMemo<CategoryFilterOption[]>(() => {
@@ -234,23 +221,6 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({
                       </Badge>
                     </Tooltip>
                   )
-                ) : null}
-                {safeStudioUrl ? (
-                  <Button
-                    as="a"
-                    href={safeStudioUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    size="sm"
-                    colorScheme="blue"
-                    variant="outline"
-                    bg={cardBg}
-                    rounded="xl"
-                    fontWeight={700}
-                    rightIcon={<IconExternalLink size={15} />}
-                  >
-                    Open Studio
-                  </Button>
                 ) : null}
               </HStack>
             </Flex>

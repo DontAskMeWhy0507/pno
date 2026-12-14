@@ -14,6 +14,7 @@ import {
   HStack,
   Icon,
   IconButton,
+  Image,
   Input,
   Modal,
   ModalBody,
@@ -53,13 +54,16 @@ import {
   IconItalic,
   IconMathFunction,
   IconPencil,
+  IconPhoto,
   IconPlus,
   IconTable,
+  IconTrash,
   IconUpload,
   IconX,
 } from "@tabler/icons-react";
 
 import { MarkdownGuideRenderer } from "../health/MarkdownGuideRenderer";
+import { getSanityImageUrl } from "./image";
 import type { BlogPostDetail } from "./types";
 
 interface CategoryOption {
@@ -84,6 +88,8 @@ interface StoredDraft {
   tagsText: string;
   featured: boolean;
   categoryId: string;
+  coverImageAssetId?: string | null;
+  coverImageUrl?: string | null;
   updatedAt: number;
 }
 
@@ -119,10 +125,22 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
   const [tagsText, setTagsText] = React.useState("");
   const [featured, setFeatured] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState("");
+  const [coverImageUrl, setCoverImageUrl] = React.useState<string | null>(null);
+  const [coverImageAssetId, setCoverImageAssetId] = React.useState<
+    string | null | undefined
+  >(undefined);
+  const [isUploadingCover, setIsUploadingCover] = React.useState(false);
+  const [isUploadingInlineImage, setIsUploadingInlineImage] =
+    React.useState(false);
 
   const [categories, setCategories] = React.useState<CategoryOption[]>([]);
   const [newCategoryTitle, setNewCategoryTitle] = React.useState("");
   const [isCreatingCategory, setIsCreatingCategory] = React.useState(false);
+  const [editingCategoryId, setEditingCategoryId] = React.useState<
+    string | null
+  >(null);
+  const [editingCategoryTitle, setEditingCategoryTitle] = React.useState("");
+  const [isMutatingCategory, setIsMutatingCategory] = React.useState(false);
 
   const [isSaving, setIsSaving] = React.useState(false);
   const [hasLocalDraft, setHasLocalDraft] = React.useState(false);
@@ -138,6 +156,8 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
   const titleInputRef = React.useRef<HTMLInputElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const inlineImageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const coverImageInputRef = React.useRef<HTMLInputElement | null>(null);
   const hydratedRef = React.useRef(false);
   const categoriesLoadedRef = React.useRef(false);
   const categoryTouchedRef = React.useRef(false);
@@ -168,6 +188,12 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         const nextCatId = matchedCat?.id ?? "";
         baselineCategoryIdRef.current = nextCatId;
         setCategoryId(nextCatId);
+        setCoverImageUrl(
+          initialPost.coverImage
+            ? getSanityImageUrl(initialPost.coverImage, 400)
+            : null,
+        );
+        setCoverImageAssetId(undefined);
       } else {
         setTitle("");
         setMarkdownContent("");
@@ -179,7 +205,11 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         const nextCatId = notesCat?.id ?? cats[0]?.id ?? "";
         baselineCategoryIdRef.current = nextCatId;
         setCategoryId(nextCatId);
+        setCoverImageUrl(null);
+        setCoverImageAssetId(undefined);
       }
+      setEditingCategoryId(null);
+      setEditingCategoryTitle("");
       setHasLocalDraft(false);
     },
     [initialPost],
@@ -216,6 +246,17 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
           if (typeof parsed.categoryId === "string") {
             restoredDraftCategoryIdRef.current = parsed.categoryId;
             setCategoryId(parsed.categoryId);
+          }
+          if (
+            parsed.coverImageAssetId === null ||
+            typeof parsed.coverImageAssetId === "string"
+          ) {
+            setCoverImageAssetId(parsed.coverImageAssetId);
+            setCoverImageUrl(
+              typeof parsed.coverImageUrl === "string"
+                ? parsed.coverImageUrl
+                : null,
+            );
           }
           setHasLocalDraft(true);
         }
@@ -293,6 +334,7 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         excerpt !== (initialPost.excerpt ?? "") ||
         tagsText !== (initialPost.tags ?? []).join(", ") ||
         featured !== Boolean(initialPost.featured) ||
+        coverImageAssetId !== undefined ||
         (categoryTouchedRef.current &&
           categoryId !== baselineCategoryIdRef.current)
       : Boolean(
@@ -301,7 +343,8 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
             slug.trim() ||
             excerpt.trim() ||
             tagsText.trim() ||
-            featured,
+            featured ||
+            coverImageAssetId !== undefined,
         );
 
     if (!isDirty) {
@@ -324,6 +367,8 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
           tagsText,
           featured,
           categoryId,
+          coverImageAssetId,
+          coverImageUrl,
           updatedAt: Date.now(),
         };
         window.localStorage.setItem(draftKey, JSON.stringify(payload));
@@ -347,6 +392,8 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
     tagsText,
     featured,
     categoryId,
+    coverImageAssetId,
+    coverImageUrl,
   ]);
 
   const discardDraft = () => {
@@ -419,6 +466,187 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         status: "error",
         duration: 3000,
       });
+    }
+  };
+
+  const uploadImageFile = async (
+    file: File,
+  ): Promise<{ assetId: string; url: string }> => {
+    const allowed = [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+      "image/avif",
+    ];
+    if (!allowed.includes(file.type)) {
+      throw new Error(
+        "Unsupported image type. Use PNG, JPEG, WEBP, GIF, or AVIF.",
+      );
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      throw new Error("Image must be 6 MB or smaller.");
+    }
+
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          resolve(reader.result);
+        } else {
+          reject(new Error("Could not read image data."));
+        }
+      };
+      reader.onerror = () => reject(new Error("Could not read image data."));
+      reader.readAsDataURL(file);
+    });
+
+    const res = await fetch("/api/blog/upload-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataUrl, filename: file.name || "image.png" }),
+    });
+    const data = (await res.json()) as {
+      assetId?: string;
+      url?: string;
+      error?: string;
+    };
+    if (!res.ok || !data.assetId || !data.url) {
+      throw new Error(data.error || "Image upload failed");
+    }
+    return { assetId: data.assetId, url: data.url };
+  };
+
+  const insertInlineImage = async (file: File) => {
+    if (isUploadingInlineImage) return;
+    setIsUploadingInlineImage(true);
+    try {
+      const { url } = await uploadImageFile(file);
+      const cleanAlt =
+        file.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[\[\]]/g, "")
+          .trim() || "image";
+      insertSnippet(`\n![${cleanAlt}](${url})\n`);
+      toast({
+        title: "Image uploaded & inserted",
+        status: "success",
+        duration: 2000,
+      });
+    } catch (err) {
+      toast({
+        title: "Image upload failed",
+        description: err instanceof Error ? err.message : undefined,
+        status: "error",
+        duration: 3500,
+      });
+    } finally {
+      setIsUploadingInlineImage(false);
+    }
+  };
+
+  const handleCoverImageUpload = async (file: File) => {
+    if (isUploadingCover) return;
+    setIsUploadingCover(true);
+    try {
+      const { assetId, url } = await uploadImageFile(file);
+      setCoverImageAssetId(assetId);
+      setCoverImageUrl(url);
+      toast({
+        title: "Cover image ready",
+        status: "success",
+        duration: 2000,
+      });
+    } catch (err) {
+      toast({
+        title: "Cover upload failed",
+        description: err instanceof Error ? err.message : undefined,
+        status: "error",
+        duration: 3500,
+      });
+    } finally {
+      setIsUploadingCover(false);
+    }
+  };
+
+  const handleRenameCategory = async (catId: string) => {
+    const clean = editingCategoryTitle.trim();
+    if (clean.length < 2 || isMutatingCategory) return;
+    setIsMutatingCategory(true);
+    try {
+      const res = await fetch("/api/blog/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: catId, title: clean }),
+      });
+      const data = (await res.json()) as {
+        category?: CategoryOption;
+        error?: string;
+      };
+      if (!res.ok || !data.category) {
+        throw new Error(data.error || "Failed to rename category");
+      }
+      const updatedCat = data.category;
+      setCategories((prev) =>
+        prev
+          .map((c) => (c.id === catId ? updatedCat : c))
+          .sort((a, b) => a.title.localeCompare(b.title)),
+      );
+      setEditingCategoryId(null);
+      setEditingCategoryTitle("");
+      toast({
+        title: `Renamed to "${updatedCat.title}"`,
+        status: "success",
+        duration: 2000,
+      });
+    } catch (err) {
+      toast({
+        title: "Could not rename category",
+        description: err instanceof Error ? err.message : undefined,
+        status: "error",
+        duration: 3000,
+      });
+    } finally {
+      setIsMutatingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (catId: string) => {
+    if (isMutatingCategory) return;
+    setIsMutatingCategory(true);
+    try {
+      const res = await fetch("/api/blog/categories", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: catId }),
+      });
+      const data = (await res.json()) as { deleted?: boolean; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete category");
+      }
+      setCategories((prev) => prev.filter((c) => c.id !== catId));
+      if (categoryId === catId) {
+        categoryTouchedRef.current = true;
+        setCategoryId("");
+      }
+      if (editingCategoryId === catId) {
+        setEditingCategoryId(null);
+        setEditingCategoryTitle("");
+      }
+      toast({
+        title: "Category deleted",
+        status: "info",
+        duration: 2000,
+      });
+    } catch (err) {
+      toast({
+        title: "Could not delete category",
+        description: err instanceof Error ? err.message : undefined,
+        status: "error",
+        duration: 3500,
+      });
+    } finally {
+      setIsMutatingCategory(false);
     }
   };
 
@@ -514,6 +742,7 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
             : categoryId
               ? { categoryId }
               : {}),
+          ...(coverImageAssetId !== undefined ? { coverImageAssetId } : {}),
           tags,
           featured,
         }),
@@ -564,6 +793,7 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
     excerpt,
     categoryId,
     featured,
+    coverImageAssetId,
     draftKey,
     onSaved,
     onClose,
@@ -615,7 +845,12 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         e.preventDefault();
         setIsDraggingFile(false);
         const file = e.dataTransfer.files?.[0];
-        if (file) void loadMarkdownFile(file);
+        if (!file) return;
+        if (file.type.startsWith("image/")) {
+          void insertInlineImage(file);
+        } else {
+          void loadMarkdownFile(file);
+        }
       }}
     >
       {/* Quick Snippet Toolbar */}
@@ -732,6 +967,30 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
 
         <HStack spacing={2}>
           <input
+            ref={inlineImageInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void insertInlineImage(file);
+              e.target.value = "";
+            }}
+          />
+          <Tooltip label="Upload & Insert Image (or Paste Ctrl+V)">
+            <Button
+              size="xs"
+              variant="outline"
+              rounded="lg"
+              leftIcon={<IconPhoto size={13} />}
+              isLoading={isUploadingInlineImage}
+              loadingText="Uploading..."
+              onClick={() => inlineImageInputRef.current?.click()}
+            >
+              Image
+            </Button>
+          </Tooltip>
+          <input
             ref={fileInputRef}
             type="file"
             accept=".md,.markdown,.txt,text/markdown,text/plain"
@@ -759,7 +1018,22 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         value={markdownContent}
         onChange={(e) => setMarkdownContent(e.target.value)}
         onKeyDown={handleTextareaKeyDown}
-        placeholder="Write Markdown here, or drag & drop a .md file..."
+        onPaste={(e) => {
+          const items = e.clipboardData?.items;
+          if (!items) return;
+          for (let i = 0; i < items.length; i += 1) {
+            const item = items[i];
+            if (item && item.type.startsWith("image/")) {
+              const pastedFile = item.getAsFile();
+              if (pastedFile) {
+                e.preventDefault();
+                void insertInlineImage(pastedFile);
+                break;
+              }
+            }
+          }
+        }}
+        placeholder="Write Markdown here, paste a screenshot (Ctrl+V), or drop a .md / image file..."
         flex="1"
         h="full"
         minH={{ base: "52vh", lg: "auto" }}
@@ -911,10 +1185,10 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                       rounded="xl"
                     />
                   </PopoverTrigger>
-                  <PopoverContent w="260px" rounded="xl">
+                  <PopoverContent w="300px" rounded="xl">
                     <PopoverArrow />
                     <PopoverBody p={3}>
-                      <Stack spacing={2}>
+                      <Stack spacing={3}>
                         <Text fontSize="xs" fontWeight={700}>
                           New Category
                         </Text>
@@ -944,6 +1218,97 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                             Add
                           </Button>
                         </HStack>
+
+                        {categories.length > 0 ? (
+                          <>
+                            <Divider />
+                            <Text fontSize="xs" fontWeight={700}>
+                              Manage Categories
+                            </Text>
+                            <Stack spacing={1.5} maxH="190px" overflowY="auto">
+                              {categories.map((cat) => (
+                                <Flex
+                                  key={cat.id}
+                                  align="center"
+                                  justify="space-between"
+                                  gap={1.5}
+                                >
+                                  {editingCategoryId === cat.id ? (
+                                    <>
+                                      <Input
+                                        size="xs"
+                                        rounded="md"
+                                        value={editingCategoryTitle}
+                                        onChange={(e) =>
+                                          setEditingCategoryTitle(
+                                            e.target.value,
+                                          )
+                                        }
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter") {
+                                            e.preventDefault();
+                                            void handleRenameCategory(cat.id);
+                                          }
+                                        }}
+                                      />
+                                      <IconButton
+                                        aria-label="Save category name"
+                                        icon={<IconCheck size={13} />}
+                                        size="xs"
+                                        colorScheme="blue"
+                                        isLoading={isMutatingCategory}
+                                        onClick={() =>
+                                          void handleRenameCategory(cat.id)
+                                        }
+                                      />
+                                      <IconButton
+                                        aria-label="Cancel rename"
+                                        icon={<IconX size={13} />}
+                                        size="xs"
+                                        variant="ghost"
+                                        onClick={() => {
+                                          setEditingCategoryId(null);
+                                          setEditingCategoryTitle("");
+                                        }}
+                                      />
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Text
+                                        fontSize="xs"
+                                        noOfLines={1}
+                                        flex="1"
+                                      >
+                                        {cat.title}
+                                      </Text>
+                                      <IconButton
+                                        aria-label={`Rename ${cat.title}`}
+                                        icon={<IconPencil size={13} />}
+                                        size="xs"
+                                        variant="ghost"
+                                        onClick={() => {
+                                          setEditingCategoryId(cat.id);
+                                          setEditingCategoryTitle(cat.title);
+                                        }}
+                                      />
+                                      <IconButton
+                                        aria-label={`Delete ${cat.title}`}
+                                        icon={<IconTrash size={13} />}
+                                        size="xs"
+                                        variant="ghost"
+                                        colorScheme="red"
+                                        isLoading={isMutatingCategory}
+                                        onClick={() =>
+                                          void handleDeleteCategory(cat.id)
+                                        }
+                                      />
+                                    </>
+                                  )}
+                                </Flex>
+                              ))}
+                            </Stack>
+                          </>
+                        ) : null}
                       </Stack>
                     </PopoverBody>
                   </PopoverContent>
@@ -1002,6 +1367,75 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
                           value={tagsText}
                           onChange={(e) => setTagsText(e.target.value)}
                         />
+                      </FormControl>
+                      <FormControl>
+                        <FormLabel fontSize="xs" mb={1}>
+                          Cover Image
+                        </FormLabel>
+                        <input
+                          ref={coverImageInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                          style={{ display: "none" }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) void handleCoverImageUpload(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        {coverImageUrl ? (
+                          <Stack spacing={2}>
+                            <Image
+                              src={coverImageUrl}
+                              alt="Post cover preview"
+                              maxH="120px"
+                              w="full"
+                              objectFit="cover"
+                              rounded="lg"
+                              borderWidth="1px"
+                              borderColor={borderColor}
+                            />
+                            <HStack spacing={2}>
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                rounded="lg"
+                                leftIcon={<IconPhoto size={13} />}
+                                isLoading={isUploadingCover}
+                                onClick={() =>
+                                  coverImageInputRef.current?.click()
+                                }
+                              >
+                                Replace
+                              </Button>
+                              <Button
+                                size="xs"
+                                colorScheme="red"
+                                variant="ghost"
+                                rounded="lg"
+                                leftIcon={<IconTrash size={13} />}
+                                onClick={() => {
+                                  setCoverImageUrl(null);
+                                  setCoverImageAssetId(null);
+                                }}
+                              >
+                                Remove
+                              </Button>
+                            </HStack>
+                          </Stack>
+                        ) : (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            rounded="lg"
+                            leftIcon={<IconPhoto size={13} />}
+                            isLoading={isUploadingCover}
+                            loadingText="Uploading..."
+                            onClick={() => coverImageInputRef.current?.click()}
+                          >
+                            Upload Cover
+                          </Button>
+                        )}
                       </FormControl>
                       <Divider />
                       <FormControl

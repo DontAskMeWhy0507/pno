@@ -1,13 +1,16 @@
 import { createBlogPostsHandler } from "../apps/next/src/modules/blog/posts-handler";
+import { createBlogUploadImageHandler } from "../apps/next/src/modules/blog/upload-image-handler";
 import {
   BlogWriteError,
   type SanityWriteClient,
   createBlogPost,
   deleteBlogPost,
+  deleteSanityCategory,
   deriveExcerptFromMarkdown,
   deriveSlugFromTitle,
   ensureUniqueSlug,
   updateBlogPost,
+  updateSanityCategory,
 } from "../apps/next/src/modules/blog/write";
 
 function createMockSanityWriteClient(seed?: {
@@ -22,6 +25,7 @@ function createMockSanityWriteClient(seed?: {
     title: string;
     slug: string;
     excerpt?: string;
+    categoryRef?: string;
     contentFormat?: string;
     body?: unknown[];
     markdownContent?: string;
@@ -34,13 +38,23 @@ function createMockSanityWriteClient(seed?: {
   const createdDocs: unknown[] = [];
   const patchedDocs: Array<{ id: string; setData: Record<string, unknown> }> =
     [];
+  const unsetDocs: Array<{ id: string; keys: string[] }> = [];
   const deletedIds: string[] = [];
+  const uploadedAssets: Array<{
+    filename?: string;
+    contentType?: string;
+    size: number;
+  }> = [];
 
   const client: SanityWriteClient = {
     fetch: async <R>(
       query: string,
       params?: Record<string, unknown>,
     ): Promise<R> => {
+      if (query.includes('count(*[_type == "post" && category._ref == $id])')) {
+        const count = posts.filter((p) => p.categoryRef === params?.id).length;
+        return count as unknown as R;
+      }
       if (
         query.includes('_type == "category"') &&
         query.includes("_id == $id")
@@ -127,6 +141,26 @@ function createMockSanityWriteClient(seed?: {
               slug: nextSlug,
             };
           }
+          const catIdx = categories.findIndex((c) => c._id === id);
+          if (catIdx >= 0) {
+            const target = categories[catIdx]!;
+            const nextSlug =
+              data.slug && typeof data.slug === "object"
+                ? (data.slug as { current: string }).current
+                : target.slug;
+            categories[catIdx] = {
+              ...target,
+              title: typeof data.title === "string" ? data.title : target.title,
+              slug: nextSlug,
+              color: typeof data.color === "string" ? data.color : target.color,
+            };
+          }
+          return { _id: id };
+        },
+      }),
+      unset: (keys: string[]) => ({
+        commit: async () => {
+          unsetDocs.push({ id, keys });
           return { _id: id };
         },
       }),
@@ -135,11 +169,35 @@ function createMockSanityWriteClient(seed?: {
       deletedIds.push(id);
       const idx = posts.findIndex((p) => p._id === id);
       if (idx >= 0) posts.splice(idx, 1);
+      const catIdx = categories.findIndex((c) => c._id === id);
+      if (catIdx >= 0) categories.splice(catIdx, 1);
       return {};
+    },
+    assets: {
+      upload: async (_type, buffer, options) => {
+        uploadedAssets.push({
+          filename: options?.filename,
+          contentType: options?.contentType,
+          size: buffer.length,
+        });
+        return {
+          _id: `image-asset-${uploadedAssets.length}`,
+          url: `https://cdn.sanity.io/images/480e3kzp/production/test-${uploadedAssets.length}.png`,
+        };
+      },
     },
   };
 
-  return { client, categories, posts, createdDocs, patchedDocs, deletedIds };
+  return {
+    client,
+    categories,
+    posts,
+    createdDocs,
+    patchedDocs,
+    unsetDocs,
+    deletedIds,
+    uploadedAssets,
+  };
 }
 
 describe("blog write helpers", () => {
@@ -428,5 +486,187 @@ describe("blog write helpers", () => {
     });
     expect(deleted.statusCode).toBe(200);
     expect(revalidated).toStrictEqual(["/blog", "/blog/new-slug"]);
+  });
+
+  test("createBlogPost & updateBlogPost set and remove coverImageAssetId", async () => {
+    const mock = createMockSanityWriteClient({
+      posts: [
+        {
+          _id: "post-cover",
+          title: "Cover Note",
+          slug: "cover-note",
+          contentFormat: "markdown",
+          markdownContent: "Body",
+        },
+      ],
+    });
+
+    await createBlogPost(
+      {
+        title: "With Cover",
+        markdownContent: "Body",
+        coverImageAssetId: "image-asset-1",
+      },
+      mock.client,
+    );
+    const createdPost = mock.createdDocs.find(
+      (d) => (d as { _type?: string })._type === "post",
+    ) as Record<string, unknown>;
+    expect(createdPost.coverImage).toStrictEqual({
+      _type: "image",
+      asset: { _type: "reference", _ref: "image-asset-1" },
+    });
+
+    await updateBlogPost(
+      {
+        id: "post-cover",
+        title: "Cover Note",
+        markdownContent: "Updated body",
+        coverImageAssetId: "image-asset-2",
+      },
+      mock.client,
+    );
+    expect(mock.patchedDocs.at(-1)?.setData.coverImage).toStrictEqual({
+      _type: "image",
+      asset: { _type: "reference", _ref: "image-asset-2" },
+    });
+
+    await updateBlogPost(
+      {
+        id: "post-cover",
+        title: "Cover Note",
+        markdownContent: "Removed cover",
+        coverImageAssetId: null,
+      },
+      mock.client,
+    );
+    expect(mock.unsetDocs.at(-1)).toStrictEqual({
+      id: "post-cover",
+      keys: ["coverImage"],
+    });
+  });
+
+  test("updateSanityCategory & deleteSanityCategory rename, delete, and block deletion when posts reference category", async () => {
+    const mock = createMockSanityWriteClient({
+      categories: [
+        { _id: "cat-used", title: "In Use", slug: "in-use", color: "blue" },
+        { _id: "cat-free", title: "Temp Cat", slug: "temp-cat", color: "teal" },
+      ],
+      posts: [
+        {
+          _id: "post-using",
+          title: "Assigned Note",
+          slug: "assigned-note",
+          categoryRef: "cat-used",
+          contentFormat: "markdown",
+          markdownContent: "Hello",
+        },
+      ],
+    });
+
+    const renamed = await updateSanityCategory(
+      { id: "cat-free", title: "Đổi Tên Mới" },
+      mock.client,
+    );
+    expect(renamed).toStrictEqual({
+      id: "cat-free",
+      title: "Đổi Tên Mới",
+      slug: "doi-ten-moi",
+      color: "teal",
+    });
+
+    let errInUse: unknown = null;
+    try {
+      await deleteSanityCategory("cat-used", mock.client);
+    } catch (err) {
+      errInUse = err;
+    }
+    expect(errInUse).toBeInstanceOf(BlogWriteError);
+    expect((errInUse as BlogWriteError).statusCode).toBe(400);
+
+    const deleted = await deleteSanityCategory("cat-free", mock.client);
+    expect(deleted).toStrictEqual({ id: "cat-free" });
+    expect(mock.deletedIds).toContain("cat-free");
+  });
+
+  test("createBlogUploadImageHandler enforces auth (401/403), MIME/size validation (400), and uploads (201)", async () => {
+    const mock = createMockSanityWriteClient();
+
+    const runUpload = async (opts: {
+      method?: string;
+      email?: string | null;
+      body?: Record<string, unknown>;
+    }) => {
+      let statusCode = 200;
+      let jsonBody: unknown = null;
+
+      const handler = createBlogUploadImageHandler({
+        getSession: async () =>
+          opts.email ? { user: { email: opts.email } } : null,
+        getClient: () => mock.client,
+        isEditor: (email) => email === "editor@example.com",
+      });
+
+      await handler(
+        {
+          method: opts.method ?? "POST",
+          body: opts.body ?? {},
+        } as never,
+        {
+          setHeader: () => undefined,
+          status: (code: number) => {
+            statusCode = code;
+            return {
+              json: (payload: unknown) => {
+                jsonBody = payload;
+                return undefined;
+              },
+            };
+          },
+        } as never,
+      );
+
+      return { statusCode, jsonBody };
+    };
+
+    expect((await runUpload({ email: null })).statusCode).toBe(401);
+    expect((await runUpload({ email: "user@example.com" })).statusCode).toBe(
+      403,
+    );
+
+    const badMime = await runUpload({
+      email: "editor@example.com",
+      body: {
+        dataUrl: "data:text/plain;base64,SGVsbG8=",
+        filename: "note.txt",
+      },
+    });
+    expect(badMime.statusCode).toBe(400);
+
+    const oversized = Buffer.alloc(6 * 1024 * 1024 + 10, 1).toString("base64");
+    const tooBig = await runUpload({
+      email: "editor@example.com",
+      body: {
+        dataUrl: `data:image/png;base64,${oversized}`,
+        filename: "big.png",
+      },
+    });
+    expect(tooBig.statusCode).toBe(400);
+
+    const validBase64 = Buffer.from("fake-png-bytes").toString("base64");
+    const ok = await runUpload({
+      email: "editor@example.com",
+      body: {
+        dataUrl: `data:image/png;base64,${validBase64}`,
+        filename: "../screenshot.png",
+      },
+    });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.jsonBody).toStrictEqual({
+      assetId: "image-asset-1",
+      url: "https://cdn.sanity.io/images/480e3kzp/production/test-1.png",
+    });
+    expect(mock.uploadedAssets[0]?.contentType).toBe("image/png");
+    expect(mock.uploadedAssets[0]?.filename).toBe("screenshot.png");
   });
 });

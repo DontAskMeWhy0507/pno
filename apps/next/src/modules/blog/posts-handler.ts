@@ -22,6 +22,11 @@ function asOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+function asOptionalCoverAssetId(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" ? value : undefined;
+}
+
 function asOptionalTags(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is string => typeof item === "string");
@@ -85,6 +90,7 @@ export function createBlogPostsHandler(deps: BlogPostsHandlerDeps) {
             slug: asOptionalString(body.slug),
             excerpt: asOptionalString(body.excerpt),
             categoryId: asOptionalString(body.categoryId),
+            coverImageAssetId: asOptionalCoverAssetId(body.coverImageAssetId),
             tags: asOptionalTags(body.tags),
             featured:
               typeof body.featured === "boolean" ? body.featured : undefined,
@@ -108,6 +114,7 @@ export function createBlogPostsHandler(deps: BlogPostsHandlerDeps) {
             slug: asOptionalString(body.slug),
             excerpt: asOptionalString(body.excerpt),
             categoryId: asOptionalString(body.categoryId),
+            coverImageAssetId: asOptionalCoverAssetId(body.coverImageAssetId),
             tags: asOptionalTags(body.tags),
             featured:
               typeof body.featured === "boolean" ? body.featured : undefined,

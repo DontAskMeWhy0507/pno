@@ -6,8 +6,10 @@ import { canEditBlog } from "../../../modules/blog/auth";
 import {
   BlogWriteError,
   createOrGetSanityCategory,
+  deleteSanityCategory,
   getSanityWriteClient,
   listSanityCategories,
+  updateSanityCategory,
 } from "../../../modules/blog/write";
 
 export default async function handler(
@@ -15,8 +17,13 @@ export default async function handler(
   res: NextApiResponse,
 ) {
   const method = req.method?.toUpperCase() ?? "";
-  if (method !== "GET" && method !== "POST") {
-    res.setHeader("Allow", "GET, POST");
+  if (
+    method !== "GET" &&
+    method !== "POST" &&
+    method !== "PATCH" &&
+    method !== "DELETE"
+  ) {
+    res.setHeader("Allow", "GET, POST, PATCH, DELETE");
     return res.status(405).json({ error: "Method not allowed" });
   }
 
@@ -25,7 +32,10 @@ export default async function handler(
     return res.status(401).json({ error: "Unauthorized" });
   }
 
-  if (method === "POST" && !canEditBlog(session.user.email)) {
+  if (
+    (method === "POST" || method === "PATCH" || method === "DELETE") &&
+    !canEditBlog(session.user.email)
+  ) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
@@ -49,13 +59,45 @@ export default async function handler(
       typeof req.body === "object" && req.body !== null
         ? (req.body as Record<string, unknown>)
         : {};
-    const title = typeof body.title === "string" ? body.title : "";
-    const color = typeof body.color === "string" ? body.color : undefined;
 
-    const result = await createOrGetSanityCategory({ title, color }, client);
-    return res
-      .status(result.created ? 201 : 200)
-      .json({ category: result.category });
+    if (method === "POST") {
+      const title = typeof body.title === "string" ? body.title : "";
+      const color = typeof body.color === "string" ? body.color : undefined;
+
+      const result = await createOrGetSanityCategory({ title, color }, client);
+      try {
+        await res.revalidate("/blog");
+      } catch (err) {
+        console.warn("[blog/categories] Failed to revalidate /blog:", err);
+      }
+      return res
+        .status(result.created ? 201 : 200)
+        .json({ category: result.category });
+    }
+
+    if (method === "PATCH") {
+      const id = typeof body.id === "string" ? body.id : "";
+      const title = typeof body.title === "string" ? body.title : "";
+      const color = typeof body.color === "string" ? body.color : undefined;
+
+      const category = await updateSanityCategory({ id, title, color }, client);
+      try {
+        await res.revalidate("/blog");
+      } catch (err) {
+        console.warn("[blog/categories] Failed to revalidate /blog:", err);
+      }
+      return res.status(200).json({ category });
+    }
+
+    const queryId = typeof req.query.id === "string" ? req.query.id : undefined;
+    const id = typeof body.id === "string" ? body.id : queryId ?? "";
+    const deleted = await deleteSanityCategory(id, client);
+    try {
+      await res.revalidate("/blog");
+    } catch (err) {
+      console.warn("[blog/categories] Failed to revalidate /blog:", err);
+    }
+    return res.status(200).json({ deleted: true, ...deleted });
   } catch (error) {
     if (error instanceof BlogWriteError) {
       return res.status(error.statusCode).json({ error: error.message });
