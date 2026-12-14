@@ -1096,6 +1096,111 @@ describe("Anki v3 Queue Handler (getReviewQueueHandler)", () => {
     expect(staleLearnRow.queue).toBe("Learning");
     expect(staleLearnRow.buriedDayKey).toBeNull();
   });
+
+  it("tie-breaks same-day Review cards in 'due_asc' mode by fnvhashI64(ankiCardId, ankiMod), NOT fnv1a64(termId, updatedAt)", async () => {
+    const dueSameDay = new Date(Date.now() - 5 * 86_400_000);
+    // tA / tB are chosen so fnv1a64(term-bizarre, tB) < fnv1a64(term-rival, tA),
+    // while fnvhashI64(1559931011133, 1794042004) < fnvhashI64(1559931012841, 1795360832)
+    const updatedA = new Date(1797200000 * 1000);
+    const updatedB = new Date(1797200100 * 1000);
+
+    const prisma = createMockPrisma({
+      studySets: [
+        {
+          id: "deck-tie",
+          userId: "user-1",
+          title: "Tie Break Deck",
+          tags: ["anki"],
+          ankiTemplate: {
+            presetId: "basic",
+            fields: ["Front", "Back"],
+            qfmt: "{{Front}}",
+            afmt: "{{Back}}",
+            css: "",
+            options: {
+              reviewSortOrder: "due_asc",
+              maxReviewsPerDay: 200,
+            },
+          },
+        },
+      ],
+      terms: [
+        {
+          id: "term-bizarre",
+          studySetId: "deck-tie",
+          word: "bizarre",
+          definition: "D2",
+          rank: 0,
+          wordRichText: { ankiCardId: 1559931012841, ankiMod: 1795360832 },
+        },
+        {
+          id: "term-rival",
+          studySetId: "deck-tie",
+          word: "rival",
+          definition: "D1",
+          rank: 1,
+          wordRichText: { ankiCardId: 1559931011133, ankiMod: 1794042004 },
+        },
+      ],
+      schedules: [
+        {
+          userId: "user-1",
+          termId: "term-bizarre",
+          studySetId: "deck-tie",
+          queue: "Review",
+          cardType: "Review",
+          interval: 11,
+          reps: 14,
+          due: dueSameDay,
+          updatedAt: updatedB,
+          lastReviewedAt: updatedB,
+          createdAt: dueSameDay,
+        },
+        {
+          userId: "user-1",
+          termId: "term-rival",
+          studySetId: "deck-tie",
+          queue: "Review",
+          cardType: "Review",
+          interval: 26,
+          reps: 12,
+          due: dueSameDay,
+          updatedAt: updatedA,
+          lastReviewedAt: updatedA,
+          createdAt: dueSameDay,
+        },
+      ],
+    });
+
+    // Enforce Prisma `select` projection on term.findMany so missing `wordRichText`
+    // in the query actually strips `wordRichText` just like real Prisma.
+    const origFindMany = prisma.term.findMany;
+    prisma.term.findMany = async (args: any = {}) => {
+      const rows = await origFindMany(args);
+      if (!args.select) return rows;
+      return rows.map((row: Record<string, any>) => {
+        const projected: Record<string, any> = {};
+        for (const [key, enabled] of Object.entries(args.select)) {
+          if (enabled) projected[key] = row[key];
+        }
+        return projected;
+      });
+    };
+
+    const res = await getReviewQueueHandler({
+      ctx: createMockCtx(prisma),
+      input: {
+        studySetId: "deck-tie",
+        limit: 50,
+        timezoneOffsetMinutes: 0,
+        ignoreDailyLimit: false,
+        includeCards: true,
+      },
+    });
+
+    const mainIds = (res.main ?? []).map((c: any) => c.termId);
+    expect(mainIds).toEqual(["term-rival", "term-bizarre"]);
+  });
 });
 
 // ============================================================================

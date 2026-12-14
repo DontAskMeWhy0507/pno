@@ -648,13 +648,6 @@ export const getReviewQueueHandler = async ({
     }
   }
 
-  const needsCardRandomMetadata =
-    rootOptions.newCardGatherOrder === "random_cards" ||
-    rootOptions.newCardGatherOrder === "random" ||
-    rootOptions.newCardSortOrder === "random" ||
-    rootOptions.newCardSortOrder === "card_type_random" ||
-    rootOptions.reviewSortOrder === "random";
-
   const [terms, termCounts, existingSchedulesRaw, todayReviewLogs] =
     await Promise.all([
       includeCards
@@ -667,7 +660,7 @@ export const getReviewQueueHandler = async ({
               studySetId: true,
               ankiNoteId: true,
               ankiCardOrd: true,
-              ...(needsCardRandomMetadata ? { wordRichText: true } : {}),
+              wordRichText: true,
             },
           })
         : Promise.resolve(
