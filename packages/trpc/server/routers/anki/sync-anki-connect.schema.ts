@@ -21,6 +21,7 @@ export const ZAnkiConnectCardPayloadSchema = z.object({
   desiredRetention: z.number().nullable().optional(),
   decay: z.number().nullable().optional(),
   data: z.union([z.string(), z.record(z.unknown())]).nullable().optional(),
+  lastReviewedAtMs: z.number().int().nullable().optional(),
   introducedToday: z.boolean().optional(),
   ratedToday: z.boolean().optional(),
 });

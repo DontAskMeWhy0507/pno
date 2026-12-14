@@ -729,6 +729,7 @@ export const pullFromAnkiConnectHandler = async ({
             | { s?: number; d?: number; dr?: number; decay?: number }
             | null
             | undefined,
+          lastReviewedAtMs: card.lastReviewedAtMs,
         },
         {
           nowMs,

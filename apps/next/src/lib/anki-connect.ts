@@ -1,5 +1,6 @@
 import type {
   AnkiConnectCardInfo,
+  AnkiConnectCardReview,
   AnkiConnectDeckConfig,
 } from "@pno/lib/src/anki/anki-connect-sync";
 
@@ -192,6 +193,27 @@ export async function cardsInfo(
       { ...config, timeoutMs: 30_000 },
     );
     out.push(...res);
+  }
+  return out;
+}
+
+export async function getReviewsOfCards(
+  cards: number[],
+  config?: AnkiConnectConfig,
+): Promise<Record<string, AnkiConnectCardReview[]>> {
+  if (cards.length === 0) return {};
+  const out: Record<string, AnkiConnectCardReview[]> = {};
+  const CHUNK_SIZE = 250;
+  for (let i = 0; i < cards.length; i += CHUNK_SIZE) {
+    const chunk = cards.slice(i, i + CHUNK_SIZE);
+    const res = await invokeAnkiConnect<Record<string, AnkiConnectCardReview[]>>(
+      "getReviewsOfCards",
+      { cards: chunk },
+      { ...config, timeoutMs: 30_000 },
+    );
+    if (res && typeof res === "object") {
+      Object.assign(out, res);
+    }
   }
   return out;
 }

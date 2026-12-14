@@ -1,5 +1,5 @@
 import type { AnkiConnectCardInfo } from "@pno/lib/src/anki/anki-connect-sync";
-import { resolveAnkiToday } from "../anki-connect";
+import { getReviewsOfCards, resolveAnkiToday } from "../anki-connect";
 
 const originalFetch = globalThis.fetch;
 
@@ -219,5 +219,42 @@ describe("resolveAnkiToday", () => {
 
     const today = await resolveAnkiToday(cards, { url: "http://127.0.0.1:8765" });
     expect(today).toBe(1505);
+  });
+});
+
+describe("getReviewsOfCards", () => {
+  it("chunks cardIds by 250 and merges per-card review histories", async () => {
+    const cardIds = Array.from({ length: 300 }, (_, i) => 1000 + i);
+    const requestedChunks: number[][] = [];
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        action: string;
+        params?: { cards?: number[] };
+      };
+      expect(body.action).toBe("getReviewsOfCards");
+      const chunk = body.params?.cards ?? [];
+      requestedChunks.push(chunk);
+      const result: Record<string, unknown[]> = {};
+      for (const cid of chunk) {
+        result[String(cid)] =
+          cid === 1000 || cid === 1299
+            ? [{ id: 1700000000000 + cid, usn: 1, ease: 3, ivl: 6, lastIvl: 1, factor: 2500, time: 1200, type: 1 }]
+            : [];
+      }
+      return new Response(JSON.stringify({ result, error: null }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const merged = await getReviewsOfCards(cardIds, { url: "http://127.0.0.1:8765" });
+    expect(requestedChunks.length).toBe(2);
+    expect(requestedChunks[0]!.length).toBe(250);
+    expect(requestedChunks[1]!.length).toBe(50);
+    expect(Object.keys(merged).length).toBe(300);
+    expect(merged["1000"]?.length).toBe(1);
+    expect(merged["1299"]?.length).toBe(1);
+    expect(merged["1100"]).toEqual([]);
   });
 });

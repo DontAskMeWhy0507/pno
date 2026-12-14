@@ -4,11 +4,13 @@ import { useSession } from "next-auth/react";
 import {
   buildAnkiConnectDueSpec,
   computeDueDaysFromNow,
+  computeFsrsStateFromAnkiReviews,
   extractMediaFilenamesFromHtml,
   mapAnkiConnectDeckConfigToOptions,
   normalizeFrontMatchKey,
   shouldPushPnoSchedule,
   type AnkiConnectCardInfo,
+  type ComputedFsrsFromReviews,
 } from "@pno/lib/src/anki/anki-connect-sync";
 import { flattenAnkiDeckTree } from "@pno/lib/src/anki/deck-tree";
 import { DEFAULT_DECK_OPTIONS, getAnkiDayStart } from "@pno/lib/src/anki/srs";
@@ -71,6 +73,7 @@ import {
   getDeckConfig,
   getDeckNames,
   getDeckStats,
+  getReviewsOfCards,
   invokeAnkiConnect,
   modelStyling,
   modelTemplates,
@@ -785,6 +788,74 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
               .sort((a, b) => (a[1]?.order ?? 0) - (b[1]?.order ?? 0))
               .map(([k]) => k);
 
+            const computedFsrsByCardId = new Map<number, ComputedFsrsFromReviews>();
+            if (syncProgress && deckOptions?.schedulerAlgorithm === "fsrs") {
+              const cardIdsNeedingFsrs = latestAnkiCards
+                .filter((c) => {
+                  if (c.reps <= 0 && c.queue === 0) return false;
+                  const direct = parseCardFsrsData(c);
+                  return direct.stability === null || direct.difficulty === null;
+                })
+                .map((c) => c.cardId);
+
+              if (cardIdsNeedingFsrs.length > 0) {
+                setProgressLabel(
+                  `${deckPrefix}: Replaying FSRS history (${cardIdsNeedingFsrs.length} cards)...`,
+                );
+                try {
+                  const reviewsByCard = await getReviewsOfCards(
+                    cardIdsNeedingFsrs,
+                    cfg,
+                  );
+                  const fsrsWeights = Array.isArray(deckOptions.fsrsWeights)
+                    ? (deckOptions.fsrsWeights as number[])
+                    : undefined;
+                  const fsrsDesiredRetention =
+                    typeof deckOptions.fsrsDesiredRetention === "number"
+                      ? deckOptions.fsrsDesiredRetention
+                      : 0.9;
+                  const fsrsHistoricalRetention =
+                    typeof deckOptions.fsrsHistoricalRetention === "number"
+                      ? deckOptions.fsrsHistoricalRetention
+                      : 0.9;
+
+                  for (const c of latestAnkiCards) {
+                    if (c.reps <= 0 && c.queue === 0) continue;
+                    const reviews = reviewsByCard[String(c.cardId)] ?? [];
+                    const cardType =
+                      c.type === 1
+                        ? "Learning"
+                        : c.type === 2
+                          ? "Review"
+                          : c.type === 3
+                            ? "Relearning"
+                            : "New";
+                    const computed = computeFsrsStateFromAnkiReviews(reviews, {
+                      weights: fsrsWeights,
+                      desiredRetention: fsrsDesiredRetention,
+                      historicalRetention: fsrsHistoricalRetention,
+                      rolloverHour: 4,
+                      timezoneOffsetMinutes,
+                      fallbackCard: {
+                        interval: Math.max(0, Math.trunc(c.interval || 0)),
+                        easeFactor: c.factor >= 1300 ? c.factor : 2500,
+                        cardType,
+                      },
+                    });
+                    if (computed) {
+                      computedFsrsByCardId.set(c.cardId, computed);
+                    }
+                  }
+                } catch (err) {
+                  resultSummary.warnings.push(
+                    err instanceof Error
+                      ? `${deckName}: FSRS revlog replay skipped (${err.message}).`
+                      : `${deckName}: FSRS revlog replay failed (getReviewsOfCards).`,
+                  );
+                }
+              }
+            }
+
             const PULL_CHUNK_SIZE = 250;
             for (let i = 0; i < latestAnkiCards.length; i += PULL_CHUNK_SIZE) {
               const chunk = latestAnkiCards.slice(i, i + PULL_CHUNK_SIZE);
@@ -810,7 +881,15 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                   forceOverwriteProgress || syncMode === "pull",
                 cards: chunk.map((c) => {
                   const { front, back, fields } = buildFieldDisplayFrontBack(c);
-                  const fsrs = parseCardFsrsData(c);
+                  const directFsrs = parseCardFsrsData(c);
+                  const replayedFsrs = computedFsrsByCardId.get(c.cardId);
+                  const fsrs = {
+                    stability: directFsrs.stability ?? replayedFsrs?.stability ?? null,
+                    difficulty: directFsrs.difficulty ?? replayedFsrs?.difficulty ?? null,
+                    desiredRetention:
+                      directFsrs.desiredRetention ?? replayedFsrs?.desiredRetention ?? null,
+                    decay: directFsrs.decay ?? replayedFsrs?.decay ?? null,
+                  };
                   const resolvedOrd =
                     typeof c.ord === "number" && Number.isFinite(c.ord)
                       ? Math.max(0, Math.trunc(c.ord))
@@ -836,6 +915,9 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     difficulty: fsrs.difficulty,
                     desiredRetention: fsrs.desiredRetention,
                     decay: fsrs.decay,
+                    ...(replayedFsrs?.lastReviewedAtMs
+                      ? { lastReviewedAtMs: replayedFsrs.lastReviewedAtMs }
+                      : {}),
                     ...(c.data !== undefined ? { data: c.data } : {}),
                     introducedToday: introducedTodaySet.has(c.cardId),
                     ratedToday: ratedTodaySet.has(c.cardId),

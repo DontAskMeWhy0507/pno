@@ -1,4 +1,10 @@
 import {
+  getFsrsDecay,
+  replayRevlogToMemoryState,
+  type FsrsRevlogEntry,
+  type FsrsRevlogKind,
+} from "./fsrs";
+import {
   getAnkiDayKey,
   type AnkiCardType,
   type AnkiDeckOptions,
@@ -35,6 +41,18 @@ export interface AnkiConnectCardInfo {
   desiredRetention?: number | null;
   decay?: number | null;
   data?: string | { s?: number; d?: number; dr?: number; decay?: number } | null;
+  lastReviewedAtMs?: number | null;
+}
+
+export interface AnkiConnectCardReview {
+  id: number;
+  usn: number;
+  ease: number;
+  ivl: number;
+  lastIvl: number;
+  factor: number;
+  time: number;
+  type: number;
 }
 
 export interface AnkiConnectDeckConfig {
@@ -369,7 +387,7 @@ export function mapAnkiConnectCardToSchedule(
     Partial<
       Pick<
         AnkiConnectCardInfo,
-        "stability" | "difficulty" | "desiredRetention" | "decay" | "data"
+        "stability" | "difficulty" | "desiredRetention" | "decay" | "data" | "lastReviewedAtMs"
       >
     >,
   nowOrOptions: number | MapAnkiConnectScheduleOptions = Date.now(),
@@ -467,7 +485,13 @@ export function mapAnkiConnectCardToSchedule(
       : new Date(dayStartMs - DAY_MS);
 
   let lastReviewedAt: Date | null = null;
-  if (opts.ratedToday === true || opts.introducedToday === true) {
+  if (
+    typeof card.lastReviewedAtMs === "number" &&
+    Number.isFinite(card.lastReviewedAtMs) &&
+    card.lastReviewedAtMs > 0
+  ) {
+    lastReviewedAt = new Date(card.lastReviewedAtMs);
+  } else if (opts.ratedToday === true || opts.introducedToday === true) {
     lastReviewedAt = new Date(nowMs);
   } else if (reps > 0 && card.mod > 0) {
     const modMs = card.mod * 1000;
@@ -785,4 +809,119 @@ export function shouldPushPnoSchedule(
     : 0;
   const pnoLastSec = Number.isFinite(pnoLastMs) ? Math.floor(pnoLastMs / 1000) : 0;
   return pnoLastSec > anki.mod;
+}
+
+export interface ComputeFsrsFromReviewsOptions {
+  weights?: readonly number[];
+  desiredRetention?: number;
+  historicalRetention?: number;
+  rolloverHour?: number;
+  timezoneOffsetMinutes?: number;
+  fallbackCard?: {
+    interval: number;
+    easeFactor: number;
+    cardType: AnkiCardType;
+  } | null;
+}
+
+export interface ComputedFsrsFromReviews {
+  stability: number;
+  difficulty: number;
+  desiredRetention: number;
+  decay: number;
+  lastReviewedAtMs: number | null;
+}
+
+function mapAnkiRevlogKind(
+  type: number,
+  ease: number,
+  ivl: number,
+): FsrsRevlogKind {
+  switch (type) {
+    case 0:
+      return "Learning";
+    case 1:
+      return "Review";
+    case 2:
+      return "Relearning";
+    case 3:
+      return "Filtered";
+    case 4:
+      return ease === 0 && ivl === 0 ? "Reset" : "Manual";
+    case 5:
+      return "Rescheduled";
+    default:
+      return "Manual";
+  }
+}
+
+/**
+ * Reconstructs current FSRS-6 memory state (`stability`, `difficulty`, `desiredRetention`, `decay`)
+ * and true `lastReviewedAtMs` from AnkiConnect `getReviewsOfCards` entries.
+ */
+export function computeFsrsStateFromAnkiReviews(
+  reviews: readonly AnkiConnectCardReview[],
+  options?: ComputeFsrsFromReviewsOptions,
+): ComputedFsrsFromReviews | null {
+  const entries: FsrsRevlogEntry[] = [];
+  let maxSchedulingReviewMs: number | null = null;
+
+  for (const r of reviews) {
+    if (
+      !r ||
+      typeof r.id !== "number" ||
+      !Number.isFinite(r.id) ||
+      r.id <= 0
+    ) {
+      continue;
+    }
+    const kind = mapAnkiRevlogKind(r.type, r.ease, r.ivl);
+    const isSchedulingKind =
+      kind === "Learning" || kind === "Review" || kind === "Relearning";
+    if (isSchedulingKind && (maxSchedulingReviewMs === null || r.id > maxSchedulingReviewMs)) {
+      maxSchedulingReviewMs = r.id;
+    }
+
+    // Clamp rating to valid 1..4 for scheduling logs; non-scheduling logs (Reset/Manual/Filtered/Rescheduled)
+    // only use `kind` and `reviewedAt` in replayRevlogToMemoryState.
+    const rawEase = Math.trunc(r.ease);
+    if (isSchedulingKind && (rawEase < 1 || rawEase > 4)) {
+      continue;
+    }
+    const rating = Math.min(4, Math.max(1, rawEase || 3)) as 1 | 2 | 3 | 4;
+
+    entries.push({
+      rating,
+      kind,
+      reviewedAt: new Date(r.id),
+      interval: Math.trunc(r.ivl || 0),
+      easeFactor: Math.trunc(r.factor || 2500),
+    });
+  }
+
+  const mem = replayRevlogToMemoryState(entries, {
+    weights: options?.weights,
+    historicalRetention: options?.historicalRetention ?? 0.9,
+    rolloverHour: options?.rolloverHour ?? 4,
+    timezoneOffsetMinutes: options?.timezoneOffsetMinutes ?? 0,
+    fallbackCard: options?.fallbackCard,
+  });
+
+  if (!mem) return null;
+
+  const desiredRetention =
+    typeof options?.desiredRetention === "number" &&
+    Number.isFinite(options.desiredRetention) &&
+    options.desiredRetention > 0 &&
+    options.desiredRetention < 1
+      ? options.desiredRetention
+      : 0.9;
+
+  return {
+    stability: mem.stability,
+    difficulty: mem.difficulty,
+    desiredRetention,
+    decay: getFsrsDecay(options?.weights),
+    lastReviewedAtMs: maxSchedulingReviewMs,
+  };
 }

@@ -1,9 +1,11 @@
 import {
+  computeFsrsStateFromAnkiReviews,
   mapAnkiConnectCardToSchedule,
   mapAnkiConnectDeckConfigToOptions,
   shouldPushPnoSchedule,
 } from "../anki-connect-sync";
 import { buildAnkiDeckTree, type DeckCountInput } from "../deck-tree";
+import { replayRevlogToMemoryState } from "../fsrs";
 import { mapAnkiCardToSchedule } from "../progress";
 
 const DAY_MS = 86_400_000;
@@ -734,5 +736,100 @@ describe("Anki v3 AnkiConnect Sync (anki-connect-sync.ts)", () => {
         },
       ),
     ).toBe(false);
+  });
+
+  it("reconstructs FSRS-6 state from AnkiConnect getReviewsOfCards revlogs and honors Reset / Filtered / Rescheduled entries", () => {
+    const customWeights = [
+      5.083159, 5.094463, 28.708082, 40.287964, 6.447199, 0.8046655, 3.057856,
+      0.001, 1.83978, 0.1973336, 0.7635688, 1.5567368, 0.017591985, 0.34114152,
+      1.7144446, 0.5617051, 1.9687397, 0.5693353, 0.06368885, 0.09623836,
+      0.28163955,
+    ];
+    const t0 = new Date("2026-11-20T10:00:00.000Z").getTime();
+    const t1 = new Date("2026-11-21T10:00:00.000Z").getTime();
+    const t2 = new Date("2026-11-22T10:00:00.000Z").getTime(); // Reset boundary
+    const t3 = new Date("2026-11-23T10:00:00.000Z").getTime(); // Learn Good
+    const t4 = new Date("2026-11-27T14:27:31.000Z").getTime(); // Review Good
+    const t5 = new Date("2026-11-28T12:00:00.000Z").getTime(); // Filtered (skip)
+    const t6 = new Date("2026-11-29T12:00:00.000Z").getTime(); // Rescheduled (skip)
+
+    const reviews = [
+      { id: t0, usn: 1, ease: 3, ivl: 1, lastIvl: 0, factor: 2500, time: 2000, type: 0 },
+      { id: t1, usn: 1, ease: 3, ivl: 6, lastIvl: 1, factor: 2500, time: 1800, type: 1 },
+      // Manual reset: ease=0, ivl=0, type=4 -> Reset
+      { id: t2, usn: 1, ease: 0, ivl: 0, lastIvl: 6, factor: 0, time: 0, type: 4 },
+      // Post-reset scheduling logs:
+      { id: t3, usn: 1, ease: 3, ivl: 1, lastIvl: 0, factor: 2500, time: 2100, type: 0 },
+      { id: t4, usn: 1, ease: 3, ivl: 6, lastIvl: 1, factor: 2500, time: 2400, type: 1 },
+      // Non-scheduling logs (must not advance memory state or lastReviewedAtMs):
+      { id: t5, usn: 1, ease: 4, ivl: 30, lastIvl: 6, factor: 2500, time: 900, type: 3 },
+      { id: t6, usn: 1, ease: 0, ivl: 20, lastIvl: 30, factor: 0, time: 0, type: 5 },
+    ];
+
+    const computed = computeFsrsStateFromAnkiReviews(reviews, {
+      weights: customWeights,
+      desiredRetention: 0.9,
+      historicalRetention: 0.9,
+      rolloverHour: 4,
+      timezoneOffsetMinutes: -420,
+    });
+
+    const expectedMem = replayRevlogToMemoryState(
+      [
+        {
+          rating: 3,
+          kind: "Learning",
+          reviewedAt: new Date(t3),
+          interval: 1,
+          easeFactor: 2500,
+        },
+        {
+          rating: 3,
+          kind: "Review",
+          reviewedAt: new Date(t4),
+          interval: 6,
+          easeFactor: 2500,
+        },
+      ],
+      {
+        weights: customWeights,
+        historicalRetention: 0.9,
+        rolloverHour: 4,
+        timezoneOffsetMinutes: -420,
+      },
+    )!;
+
+    expect(computed).not.toBeNull();
+    expect(computed!.stability).toBeCloseTo(expectedMem.stability, 6);
+    expect(computed!.difficulty).toBeCloseTo(expectedMem.difficulty, 6);
+    expect(computed!.desiredRetention).toBe(0.9);
+    expect(computed!.decay).toBeCloseTo(0.28163955, 6);
+    expect(computed!.lastReviewedAtMs).toBe(t4);
+  });
+
+  it("prefers explicit lastReviewedAtMs over later card.mod in mapAnkiConnectCardToSchedule", () => {
+    const actualReviewMs = new Date("2026-11-27T14:27:31.000Z").getTime();
+    const laterNoteEditModSec = Math.floor(new Date("2026-12-10T08:00:00.000Z").getTime() / 1000);
+    const mapped = mapAnkiConnectCardToSchedule(
+      {
+        queue: 2,
+        type: 2,
+        interval: 6,
+        factor: 2500,
+        reps: 2,
+        lapses: 0,
+        due: 1500,
+        mod: laterNoteEditModSec,
+        lastReviewedAtMs: actualReviewMs,
+      },
+      {
+        nowMs: new Date("2026-12-14T08:00:00.000Z").getTime(),
+        dayStartMs: new Date("2026-12-13T21:00:00.000Z").getTime(),
+        ankiToday: 1500,
+        todayDayKey: "2026-12-14",
+      },
+    );
+
+    expect(mapped.lastReviewedAt?.getTime()).toBe(actualReviewMs);
   });
 });
