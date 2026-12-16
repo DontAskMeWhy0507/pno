@@ -11,7 +11,7 @@ export const FlashcardArea = () => {
   if (!terms) throw new Error("Terms data is missing in unison!");
 
   const _termOrder = React.useMemo(
-    () => [...terms].sort((a, b) => a.rank - b.rank).map((t) => t.id),
+    () => terms.toSorted((a, b) => a.rank - b.rank).map((t) => t.id),
     [terms],
   );
   const termOrderKey = React.useMemo(
@@ -38,7 +38,7 @@ export const FlashcardArea = () => {
 
   return (
     <RootFlashcardWrapper
-      h={{ base: "min(62dvh, 420px)", md: "max(calc(100vh - 240px), 560px)" }}
+      h={{ base: "min(62dvh, 420px)", md: "max(calc(100dvh - 240px), 560px)" }}
       terms={terms}
       termOrder={termOrder}
     />

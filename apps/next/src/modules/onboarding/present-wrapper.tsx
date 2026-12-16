@@ -94,7 +94,7 @@ export const PresentWrapper: React.FC<React.PropsWithChildren> = ({
 
   return (
     <PresentWrapperContext.Provider value={{ nextStep }}>
-      <Center minH="100vh" position="relative">
+      <Center minH="100dvh" position="relative">
         {me.organization && (
           <VStack position="absolute" left="0" top="6" w="full">
             <Tooltip

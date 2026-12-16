@@ -586,12 +586,17 @@ export const WritingEditorModal: FC<WritingEditorModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 select-text font-sans">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 select-text font-sans"
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="writing-editor-title"
-        className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-gray-200 dark:border-gray-700 relative"
+        className="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden border-2 border-gray-200 dark:border-gray-700 relative"
       >
         {/* Header */}
         <div className="min-h-16 py-3 bg-white dark:bg-gray-800 border-b-2 border-gray-200 dark:border-gray-700 px-6 flex flex-wrap items-center justify-between gap-2 shrink-0">

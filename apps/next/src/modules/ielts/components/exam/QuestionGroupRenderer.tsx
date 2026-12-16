@@ -244,7 +244,7 @@ export const QuestionGroupRenderer: FC<QuestionGroupRendererProps> = ({
                             className={`inline-block font-bold rounded-xl border-2 transition cursor-pointer ${inputControlClass} ${
                               userAns
                                 ? 'bg-blue-50 border-blue-600 text-blue-900'
-                                : 'bg-gray-100 border-gray-200 text-gray-800 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none'
+                                : 'bg-gray-100 border-gray-200 text-gray-800 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70'
                             }`}
                           >
                             <option value="">-- Select --</option>
@@ -264,7 +264,7 @@ export const QuestionGroupRenderer: FC<QuestionGroupRendererProps> = ({
                             className={`inline-block font-bold rounded-xl border-2 transition w-36 md:w-48 ${inputControlClass} ${
                               userAns
                                 ? 'bg-blue-50 border-blue-600 text-blue-900'
-                                : 'bg-gray-100 border-gray-200 text-gray-900 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none placeholder:text-gray-400 placeholder:font-medium'
+                                : 'bg-gray-100 border-gray-200 text-gray-900 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 placeholder:text-gray-400 placeholder:font-medium'
                             }`}
                           />
                         )}

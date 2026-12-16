@@ -213,8 +213,8 @@ const TermsByAlphabetical = () => {
   const { terms } = useSet();
   const sortOrder = React.useMemo(
     () =>
-      [...terms]
-        .sort((a, b) => a.word.localeCompare(b.word))
+      terms
+        .toSorted((a, b) => a.word.localeCompare(b.word))
         .map((x) => x.id),
     [terms]
   );
@@ -314,11 +314,11 @@ const TermsList: React.FC<TermsListProps> = ({
     if (sortOrder && sortOrder.length > 0) {
       const orderMap = new Map<string, number>();
       sortOrder.forEach((id, idx) => orderMap.set(id, idx));
-      return [...internalTerms].sort(
+      return internalTerms.toSorted(
         (a, b) => (orderMap.get(a.id) ?? 0) - (orderMap.get(b.id) ?? 0),
       );
     }
-    return [...internalTerms].sort((a, b) => a.rank - b.rank);
+    return internalTerms.toSorted((a, b) => a.rank - b.rank);
   }, [internalTerms, sortOrder]);
 
   const visibleTerms = React.useMemo(() => {

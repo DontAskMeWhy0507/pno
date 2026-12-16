@@ -15,7 +15,7 @@ export const Folder404 = () => {
           noindex: true,
         }}
       />
-      <Center h="calc(100vh - 160px)">
+      <Center h="calc(100dvh - 160px)">
         <GhostMessage
           message="Please don't get mad but..."
           subheading="The folder you're looking for doesn't exist."

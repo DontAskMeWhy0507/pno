@@ -458,7 +458,7 @@ export const CrosswordContainer: React.FC = () => {
   }, [puzzle.cols]);
 
   return (
-    <Box minH="calc(100vh - 80px)" bg={bg} py={{ base: 3, md: 5 }}>
+    <Box minH="calc(100dvh - 80px)" bg={bg} py={{ base: 3, md: 5 }}>
       <Container maxW="1440px" px={{ base: 3, md: 6, xl: 8 }}>
         {/* Top Bar */}
         <Flex

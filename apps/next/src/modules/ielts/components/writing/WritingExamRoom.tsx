@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, type FC } from 'react';
 import { useColorMode } from '@chakra-ui/react';
 import type { WritingExam } from '../../types/writing';
 import { AiCoachPromptModal } from '../common/AiCoachPromptModal';
+import { IeltsDialog } from '../common/IeltsDialog';
 import {
   loadWritingProgress,
   saveWritingProgress,
@@ -641,7 +642,7 @@ export const WritingExamRoom: FC<WritingExamRoomProps> = ({
               onChange={(e) => setCurrentText(e.target.value)}
               placeholder="Type your essay response here..."
               spellCheck={false}
-              className="w-full h-full p-4 resize-none rounded-2xl border-2 border-gray-200 bg-white focus:border-blue-500 outline-none text-sm text-gray-800 leading-relaxed font-sans placeholder-gray-400 shadow-2xs transition"
+              className="w-full h-full p-4 resize-none rounded-2xl border-2 border-gray-200 bg-white focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 text-sm text-gray-800 leading-relaxed font-sans placeholder-gray-400 shadow-2xs transition"
             />
           </div>
 
@@ -739,19 +740,23 @@ export const WritingExamRoom: FC<WritingExamRoomProps> = ({
       </footer>
 
       {/* 4. RESULT & MODEL ANSWER MODAL AFTER SUBMISSION */}
-      {isSubmitted && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden border-2 border-gray-200">
-            {/* Modal Header */}
-            <div className="p-5 border-b-2 border-gray-100 flex items-center justify-between bg-slate-50/70">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-2xs">
-                  <Award className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-gray-900">
-                    Writing Submission &amp; Band 8.5+ Model Essays
-                  </h3>
+      <IeltsDialog
+        isOpen={isSubmitted}
+        onClose={() => setIsSubmitted(false)}
+        ariaLabelledBy="writing-result-modal-title"
+        className="w-full max-w-4xl"
+      >
+        <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90dvh] flex flex-col overflow-hidden border-2 border-gray-200">
+          {/* Modal Header */}
+          <div className="p-5 border-b-2 border-gray-100 flex items-center justify-between bg-slate-50/70">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-2xs">
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 id="writing-result-modal-title" className="text-base font-extrabold text-gray-900">
+                  Writing Submission &amp; Band 8.5+ Model Essays
+                </h3>
                   <p className="text-xs font-medium text-gray-500">
                     Task 1: {task1Words} words • Task 2: {task2Words} words
                   </p>
@@ -879,91 +884,99 @@ export const WritingExamRoom: FC<WritingExamRoomProps> = ({
               </div>
             </div>
           </div>
-        </div>
-      )}
+      </IeltsDialog>
 
       {/* 5. NOTES MODAL */}
-      {showNotesModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-md w-full p-5 space-y-3">
-            <h4 className="text-sm font-extrabold text-gray-900">Scratchpad Notes</h4>
-            <textarea
-              value={notesText}
-              onChange={(e) => setNotesText(e.target.value)}
-              placeholder="Jot down your essay outline, key vocabulary, or ideas here..."
-              rows={8}
-              className="w-full p-3 border-2 border-gray-200 rounded-xl text-xs focus:border-blue-500 outline-none"
-            />
-            <div className="flex justify-end">
-              <button
-                onClick={() => setShowNotesModal(false)}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
-              >
-                Close
-              </button>
-            </div>
+      <IeltsDialog
+        isOpen={showNotesModal}
+        onClose={() => setShowNotesModal(false)}
+        ariaLabelledBy="writing-notes-modal-title"
+        className="w-full max-w-md"
+      >
+        <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-md w-full p-5 space-y-3">
+          <h4 id="writing-notes-modal-title" className="text-sm font-extrabold text-gray-900">Scratchpad Notes</h4>
+          <textarea
+            value={notesText}
+            onChange={(e) => setNotesText(e.target.value)}
+            placeholder="Jot down your essay outline, key vocabulary, or ideas here..."
+            rows={8}
+            className="w-full p-3 border-2 border-gray-200 rounded-xl text-xs focus:border-blue-500 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70"
+          />
+          <div className="flex justify-end">
+            <button
+              onClick={() => setShowNotesModal(false)}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
+            >
+              Close
+            </button>
           </div>
         </div>
-      )}
+      </IeltsDialog>
 
       {/* 6. REVIEW MODAL */}
-      {showReviewModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
-            <div className="p-4 border-b-2 border-gray-100 flex justify-between items-center">
-              <h4 className="text-sm font-extrabold text-gray-900">Review Full Submission</h4>
-              <button onClick={() => setShowReviewModal(false)} className="text-gray-400 hover:text-gray-700">
-                ✕
-              </button>
-            </div>
-            <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div>
-                <h5 className="font-bold text-blue-700 mb-1.5">TASK 1 ({task1Words} words):</h5>
-                <div className="p-3.5 bg-slate-50 rounded-xl border-2 border-gray-200 whitespace-pre-wrap">
-                  {task1Text || '(No response yet)'}
-                </div>
-              </div>
-              <div>
-                <h5 className="font-bold text-blue-700 mb-1.5">TASK 2 ({task2Words} words):</h5>
-                <div className="p-3.5 bg-slate-50 rounded-xl border-2 border-gray-200 whitespace-pre-wrap">
-                  {task2Text || '(No response yet)'}
-                </div>
+      <IeltsDialog
+        isOpen={showReviewModal}
+        onClose={() => setShowReviewModal(false)}
+        ariaLabelledBy="writing-review-modal-title"
+        className="w-full max-w-2xl"
+      >
+        <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-2xl w-full max-h-[80dvh] flex flex-col overflow-hidden">
+          <div className="p-4 border-b-2 border-gray-100 flex justify-between items-center">
+            <h4 id="writing-review-modal-title" className="text-sm font-extrabold text-gray-900">Review Full Submission</h4>
+            <button onClick={() => setShowReviewModal(false)} aria-label="Close review modal" className="text-gray-400 hover:text-gray-700">
+              ✕
+            </button>
+          </div>
+          <div className="p-5 overflow-y-auto space-y-4 text-xs">
+            <div>
+              <h5 className="font-bold text-blue-700 mb-1.5">TASK 1 ({task1Words} words):</h5>
+              <div className="p-3.5 bg-slate-50 rounded-xl border-2 border-gray-200 whitespace-pre-wrap">
+                {task1Text || '(No response yet)'}
               </div>
             </div>
-            <div className="p-3.5 border-t-2 border-gray-100 flex justify-end">
-              <button
-                onClick={() => setShowReviewModal(false)}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
-              >
-                Keep Writing
-              </button>
+            <div>
+              <h5 className="font-bold text-blue-700 mb-1.5">TASK 2 ({task2Words} words):</h5>
+              <div className="p-3.5 bg-slate-50 rounded-xl border-2 border-gray-200 whitespace-pre-wrap">
+                {task2Text || '(No response yet)'}
+              </div>
             </div>
           </div>
+          <div className="p-3.5 border-t-2 border-gray-100 flex justify-end">
+            <button
+              onClick={() => setShowReviewModal(false)}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
+            >
+              Keep Writing
+            </button>
+          </div>
         </div>
-      )}
+      </IeltsDialog>
 
       {/* 7. GUIDE MODAL */}
-      {showGuideModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-md w-full p-5 space-y-3">
-            <h4 className="text-sm font-extrabold text-gray-900">Computer-Delivered IELTS Writing Guide</h4>
-            <div className="text-xs text-gray-600 space-y-2 leading-relaxed">
-              <p>• <strong>Total Duration:</strong> 60 minutes for both tasks. You can freely switch between Task 1 and Task 2 at any time.</p>
-              <p>• <strong>Recommended Time Split:</strong> Spend about 20 minutes on Task 1 (at least 150 words) and 40 minutes on Task 2 (at least 250 words).</p>
-              <p>• <strong>Editor Toolbar:</strong> Use the Cut, Copy, Undo, and Redo buttons at the top of the editor for quick text editing.</p>
-              <p>• <strong>Auto-Save:</strong> Your essay draft and remaining timer are saved automatically so you can exit and resume anytime.</p>
-            </div>
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setShowGuideModal(false)}
-                className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
-              >
-                Got It
-              </button>
-            </div>
+      <IeltsDialog
+        isOpen={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+        ariaLabelledBy="writing-guide-modal-title"
+        className="w-full max-w-md"
+      >
+        <div className="bg-white rounded-2xl border-2 border-gray-200 shadow-2xl max-w-md w-full p-5 space-y-3">
+          <h4 id="writing-guide-modal-title" className="text-sm font-extrabold text-gray-900">Computer-Delivered IELTS Writing Guide</h4>
+          <div className="text-xs text-gray-600 space-y-2 leading-relaxed">
+            <p>• <strong>Total Duration:</strong> 60 minutes for both tasks. You can freely switch between Task 1 and Task 2 at any time.</p>
+            <p>• <strong>Recommended Time Split:</strong> Spend about 20 minutes on Task 1 (at least 150 words) and 40 minutes on Task 2 (at least 250 words).</p>
+            <p>• <strong>Editor Toolbar:</strong> Use the Cut, Copy, Undo, and Redo buttons at the top of the editor for quick text editing.</p>
+            <p>• <strong>Auto-Save:</strong> Your essay draft and remaining timer are saved automatically so you can exit and resume anytime.</p>
+          </div>
+          <div className="flex justify-end pt-2">
+            <button
+              onClick={() => setShowGuideModal(false)}
+              className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl"
+            >
+              Got It
+            </button>
           </div>
         </div>
-      )}
+      </IeltsDialog>
 
       {/* 8. AI COACH PROMPT MODAL */}
       <AiCoachPromptModal

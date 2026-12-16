@@ -18,7 +18,15 @@ export const ConfettiLayer = () => {
 
   React.useEffect(() => {
     const prepareConfetti = () => setConfetti(false);
-    const handleConfetti = () => setConfetti(true);
+    const handleConfetti = () => {
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        return;
+      }
+      setConfetti(true);
+    };
 
     effectChannel.on("prepareConfetti", prepareConfetti);
     effectChannel.on("confetti", handleConfetti);
@@ -54,9 +62,14 @@ export const ConfettiPlayer = () => {
   React.useEffect(() => {
     const interval = setInterval(nextTickAnimation, 16);
 
-    setTimeout(() => {
+    const timeout = setTimeout(() => {
       clearInterval(interval);
     }, 1500);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

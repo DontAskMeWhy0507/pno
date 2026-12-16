@@ -31,6 +31,7 @@ import {
 } from '../../utils/textParser';
 import { uploadMediaFile } from '../../utils/mediaUploader';
 import { MediaEmbed } from '../exam/MediaEmbed';
+import { IeltsDialog } from '../common/IeltsDialog';
 import {
   Upload,
   FileText,
@@ -480,23 +481,6 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
     [onCloudCreateCollection]
   );
 
-  // Esc key handler
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (showCloseConfirm) {
-          setShowCloseConfirm(false);
-        } else {
-          requestClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, showCloseConfirm, requestClose]);
-
   // Upload media for a specific slot (or all listening audio slots)
   const handleUploadSlotMedia = async (file: File, slot: SmartMediaSlot) => {
     setUploadingKey(slot.key);
@@ -721,7 +705,17 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
   };
 
   return (
-    <div
+    <IeltsDialog
+      isOpen={isOpen}
+      onClose={() => {
+        if (showCloseConfirm) {
+          setShowCloseConfirm(false);
+        } else {
+          requestClose();
+        }
+      }}
+      ariaLabelledBy="smart-import-title"
+      className="font-sans w-full max-w-4xl"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDragOver) setIsDragOver(true);
@@ -741,13 +735,9 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
           void processFiles(e.dataTransfer.files);
         }
       }}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4 font-sans"
     >
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="smart-import-title"
-        className="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 text-slate-900 dark:text-gray-100 relative"
+        className="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl max-w-4xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in-95 text-slate-900 dark:text-gray-100 relative"
       >
         {/* ── Header ─────────────────────────────────────────────────────────── */}
         <div className="px-6 py-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-white dark:bg-gray-800 shrink-0">
@@ -892,7 +882,7 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
                   rows={9}
                   spellCheck={false}
                   placeholder={`Paste 1 test or an entire Full Test here (or drag & drop a .txt / .json file).\nSupports [COLLECTION], [TEST], [SKILL], [IMAGE: ...], [AUDIO: ...] — skill, collection & required media are detected automatically!`}
-                  className="w-full font-mono text-xs p-3.5 bg-white dark:bg-gray-950 text-slate-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:border-blue-600 leading-relaxed resize-y"
+                  className="w-full font-mono text-xs p-3.5 bg-white dark:bg-gray-950 text-slate-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 rounded-xl focus:outline-none focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500/70 leading-relaxed resize-y"
                 />
                 {txtContent.length > 0 && (
                   <div className="absolute bottom-2.5 right-3 text-[10px] font-bold text-slate-500 dark:text-gray-400 bg-white/90 dark:bg-gray-800/90 border border-gray-200 dark:border-gray-700 px-2 py-0.5 rounded-lg pointer-events-none">
@@ -918,7 +908,7 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
                       setSelectedCollection(e.target.value);
                       setHasUserPickedCollection(true);
                     }}
-                    className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg px-2.5 py-1 text-xs text-gray-900 dark:text-gray-100 font-bold outline-none focus:border-blue-600 cursor-pointer"
+                    className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg px-2.5 py-1 text-xs text-gray-900 dark:text-gray-100 font-bold outline-none focus:border-blue-600 focus-visible:ring-2 focus-visible:ring-blue-500/70 cursor-pointer"
                   >
                     {!collectionExistsInList && selectedCollection && (
                       <option value={selectedCollection}>
@@ -946,12 +936,13 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
                         onChange={(e) => setNewColDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') {
+                            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                             e.preventDefault();
                             handleCreateInlineCollection();
                           }
                         }}
                         placeholder="New collection name..."
-                        className="px-2 py-1 text-xs rounded-lg border border-blue-400 bg-white dark:bg-gray-800 outline-none w-36"
+                        className="px-2 py-1 text-xs rounded-lg border border-blue-400 bg-white dark:bg-gray-800 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 w-36"
                         autoFocus
                       />
                       <button
@@ -1255,7 +1246,7 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
                                 }))
                               }
                               placeholder={`Or paste ${slot.kind} URL here...`}
-                              className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-slate-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-blue-500"
+                              className="flex-1 px-2.5 py-1.5 text-[11px] font-mono bg-slate-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/70"
                             />
                             {activeUrl && (
                               <button
@@ -1468,6 +1459,6 @@ export const SmartImportModal: FC<SmartImportModalProps> = ({
           </div>
         )}
       </div>
-    </div>
+    </IeltsDialog>
   );
 };

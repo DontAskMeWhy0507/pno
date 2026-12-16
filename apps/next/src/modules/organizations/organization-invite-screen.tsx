@@ -64,7 +64,7 @@ export const OrganizationInviteScreen = () => {
   if (!invite) return null;
 
   return (
-    <Center w="100vw" minH="calc(100vh - 80px)">
+    <Center w="full" minH="calc(100dvh - 80px)">
       <ScaleFade in>
         <VStack spacing="12">
           <VStack>

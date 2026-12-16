@@ -375,6 +375,7 @@ export const AnkiPresetSelector: React.FC<AnkiPresetSelectorProps> = ({
               onChange={(e) => setNameInput(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   e.preventDefault();
                   handleConfirmInlineAction();
                 } else if (e.key === "Escape") {

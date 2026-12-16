@@ -46,6 +46,9 @@ export const MainLayout: React.FC<React.PropsWithChildren> = ({ children }) => {
         zIndex={0}
       />
       <Box pos="relative" zIndex={1}>
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
         <TopLoadingBar />
         <Box h="20">
           <Navbar />
@@ -54,7 +57,9 @@ export const MainLayout: React.FC<React.PropsWithChildren> = ({ children }) => {
         <SignupModal />
         <CreateClassNotice />
         <ConfettiLayer />
-        <PhotoViewProvider>{children}</PhotoViewProvider>
+        <Box id="main-content" tabIndex={-1} _focus={{ outline: "none" }}>
+          <PhotoViewProvider>{children}</PhotoViewProvider>
+        </Box>
       </Box>
     </Box>
   );

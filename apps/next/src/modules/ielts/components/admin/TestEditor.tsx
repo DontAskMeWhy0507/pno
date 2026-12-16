@@ -7,6 +7,7 @@ import { getAllCollections, getExamCollection, isListeningExam } from '../../uti
 import { uploadMediaFile } from '../../utils/mediaUploader';
 import { useAudioBlob } from '../../hooks/useAudioBlob';
 import { MediaEmbed } from '../exam/MediaEmbed';
+import { IeltsDialog } from '../common/IeltsDialog';
 import {
   Plus,
   Trash2,
@@ -89,7 +90,7 @@ function createInitialExamState(
   defaultSkill: 'reading' | 'listening'
 ): Exam {
   if (initialExam) {
-    const cloned: Exam = JSON.parse(JSON.stringify(initialExam));
+    const cloned: Exam = structuredClone(initialExam);
     if (!Array.isArray(cloned.parts)) cloned.parts = [];
     if (cloned.parts.length === 0) {
       cloned.parts.push({
@@ -765,7 +766,7 @@ export const TestEditor: FC<TestEditorProps> = ({
                 const source = g.questions[qIdx];
                 if (!source) return g;
                 const cloned: Question = {
-                  ...JSON.parse(JSON.stringify(source)),
+                  ...structuredClone(source),
                   id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
                   orderNumber: nextNum,
                 };
@@ -1882,31 +1883,36 @@ export const TestEditor: FC<TestEditorProps> = ({
       </div>
 
       {/* Quick Answer Key Modal */}
-      {showQuickKeyModal && (
-        <div className="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700">
-            <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-slate-50 dark:bg-gray-900">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">
-                    Quick Answer Key &amp; AI Explanations Matcher
-                  </h3>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400">
-                    Paste answers to auto-fill matching question numbers across all parts
-                  </p>
-                </div>
+      <IeltsDialog
+        isOpen={showQuickKeyModal}
+        onClose={() => setShowQuickKeyModal(false)}
+        ariaLabelledBy="quick-key-modal-title"
+        className="w-full max-w-2xl"
+      >
+        <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl max-w-2xl w-full max-h-[88dvh] flex flex-col overflow-hidden border border-gray-200 dark:border-gray-700">
+          <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex items-center justify-between bg-slate-50 dark:bg-gray-900">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                <Sparkles className="w-4 h-4" />
               </div>
-              <button
-                type="button"
-                onClick={() => setShowQuickKeyModal(false)}
-                className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 p-1 rounded transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div>
+                <h3 id="quick-key-modal-title" className="text-sm font-bold text-gray-900 dark:text-gray-100">
+                  Quick Answer Key &amp; AI Explanations Matcher
+                </h3>
+                <p className="text-[11px] text-gray-500 dark:text-gray-400">
+                  Paste answers to auto-fill matching question numbers across all parts
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowQuickKeyModal(false)}
+              aria-label="Close Quick Answer Key modal"
+              className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 p-1 rounded transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
 
             <div className="bg-gray-50 dark:bg-gray-900 px-4 pt-2 border-b border-gray-200 dark:border-gray-700 flex gap-2">
               <button
@@ -1990,50 +1996,50 @@ export const TestEditor: FC<TestEditorProps> = ({
               )}
             </div>
           </div>
-        </div>
-      )}
+      </IeltsDialog>
 
       {/* Unsaved Changes Confirmation */}
-      {showDiscardConfirm && (
-        <div className="fixed inset-0 z-60 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="test-editor-discard-title"
-            className="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"
-          >
-            <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-              <AlertCircle className="w-5 h-5" />
-              <h4 id="test-editor-discard-title" className="text-base font-extrabold text-gray-900 dark:text-gray-100">
-                Discard unsaved changes?
-              </h4>
-            </div>
-            <p className="text-xs text-gray-600 dark:text-gray-300">
-              You have unsaved edits in this test. Closing now will lose those changes.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                onClick={() => setShowDiscardConfirm(false)}
-                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white"
-              >
-                Keep Editing
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDiscardConfirm(false);
-                  onCancel();
-                }}
-                className="px-3.5 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white"
-              >
-                Discard Changes
-              </button>
-            </div>
+      <IeltsDialog
+        isOpen={showDiscardConfirm}
+        onClose={() => setShowDiscardConfirm(false)}
+        role="alertdialog"
+        ariaLabelledBy="test-editor-discard-title"
+        className="w-full max-w-sm"
+      >
+        <div
+          className="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4"
+        >
+          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+            <AlertCircle className="w-5 h-5" />
+            <h4 id="test-editor-discard-title" className="text-base font-extrabold text-gray-900 dark:text-gray-100">
+              Discard unsaved changes?
+            </h4>
+          </div>
+          <p className="text-xs text-gray-600 dark:text-gray-300">
+            You have unsaved edits in this test. Closing now will lose those changes.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setShowDiscardConfirm(false)}
+              className="px-3.5 py-2 text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowDiscardConfirm(false);
+                onCancel();
+              }}
+              className="px-3.5 py-2 text-xs font-bold rounded-xl bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              Discard Changes
+            </button>
           </div>
         </div>
-      )}
+      </IeltsDialog>
     </div>
   );
 };

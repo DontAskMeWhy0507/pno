@@ -15,7 +15,7 @@ export const Generic404 = () => {
           noindex: true,
         }}
       />
-      <Center h="calc(100vh - 160px)">
+      <Center h="calc(100dvh - 160px)">
         <GhostMessage
           message="Aw shucks, we couldn't find that!"
           subheading="We couldn't find what you were looking for. Check the URL and try again."

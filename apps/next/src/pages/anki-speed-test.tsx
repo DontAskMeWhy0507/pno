@@ -109,7 +109,7 @@ interface RunHistoryItem {
 
 function summarizeLatencies(samples: number[]): LatencySummary | null {
   if (samples.length === 0) return null;
-  const sorted = [...samples].sort((a, b) => a - b);
+  const sorted = samples.toSorted((a, b) => a - b);
   return {
     min: sorted[0] ?? 0,
     median: sorted[Math.floor(sorted.length / 2)] ?? 0,

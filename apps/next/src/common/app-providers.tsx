@@ -2,6 +2,7 @@ import type { Session } from "next-auth";
 import type { AppProps as NextAppProps } from "next/app";
 import dynamic from "next/dynamic";
 import Head from "next/head";
+import { MotionConfig } from "framer-motion";
 
 import { env } from "@pno/env/client";
 import { theme } from "@pno/lib/chakra-theme";
@@ -72,7 +73,8 @@ type AppPropsWithChildren = AppProps & { children: React.ReactNode };
 
 export const AppProviders = (props: AppPropsWithChildren) => {
   return (
-    <ChakraProvider theme={theme}>
+    <MotionConfig reducedMotion="user">
+      <ChakraProvider theme={theme}>
       <Head>
         <meta
           name="viewport"
@@ -109,6 +111,7 @@ export const AppProviders = (props: AppPropsWithChildren) => {
           </TelemetryProvider>
         </ErrorBoundary>
       </ToastWrapper>
-    </ChakraProvider>
+      </ChakraProvider>
+    </MotionConfig>
   );
 };

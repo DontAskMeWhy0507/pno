@@ -524,7 +524,7 @@ export const SpeakingExamRoom: FC<SpeakingExamRoomProps> = ({
                   onChange={(e) => setPrepNotes(e.target.value)}
                   placeholder="What, When, Who, Why, Feelings..."
                   rows={3}
-                  className="w-full p-3 bg-slate-50/70 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none resize-none transition"
+                  className="w-full p-3 bg-slate-50/70 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 resize-none transition"
                 />
               </div>
             </div>
@@ -664,7 +664,7 @@ export const SpeakingExamRoom: FC<SpeakingExamRoomProps> = ({
                   ? 'Listening and transcribing your speech in real time...'
                   : 'Your spoken transcript will appear here as you speak into the microphone, or you can type/edit your response directly.'
               }
-              className="flex-1 w-full p-3.5 bg-slate-50/70 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none resize-none leading-relaxed transition"
+              className="flex-1 w-full p-3.5 bg-slate-50/70 border-2 border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-600 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 resize-none leading-relaxed transition"
             />
 
             {/* Bottom bar with word count and copy prompt */}

@@ -59,7 +59,7 @@ export const CompletedView = () => {
         }
         isLoading={resetProgress.isLoading}
       />
-      <Center minH={"calc(100vh - 240px)"}>
+      <Center minH={"calc(100dvh - 240px)"}>
         <Stack spacing={20} pb="20">
           <Center>
             <TermMastery />

@@ -22,7 +22,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   public render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <main className="min-h-screen bg-slate-50 p-6 text-slate-900 sm:grid sm:place-items-center">
+        <main className="min-h-[100dvh] bg-slate-50 p-6 text-slate-900 sm:grid sm:place-items-center">
           <section className="mx-auto max-w-md rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
             <h1 className="text-lg font-bold">Something went wrong</h1>
             <p className="mt-2 text-sm text-slate-600">

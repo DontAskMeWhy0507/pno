@@ -162,6 +162,7 @@ export const LanguageMenuWrapper: React.FC<
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && allFiltered.length == 1) {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       onSelect(allFiltered[0]!.value);
                     }
                   }}

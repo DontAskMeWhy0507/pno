@@ -167,13 +167,52 @@
 .anki-card-progress::-webkit-progress-value {
   background: #805ad5;
   border-radius: 9999px;
-  transition: inline-size 0.3s ease;
 }
 
 .anki-card-progress::-moz-progress-bar {
   background: #805ad5;
   border-radius: 9999px;
-  transition: inline-size 0.3s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .anki-card-progress::-webkit-progress-value,
+  .anki-card-progress::-moz-progress-bar {
+    transition: inline-size 0.3s ease;
+  }
+}
+
+.skip-link {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+.skip-link:focus,
+.skip-link:focus-visible {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 9999;
+  clip-path: none;
+  overflow: visible;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.5rem 0.875rem;
+  border-radius: 0.5rem;
+  background-color: #2563eb;
+  color: #ffffff;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  outline: 3px solid #93c5fd;
+  outline-offset: 2px;
 }
 
 html {
@@ -350,4 +389,63 @@ a,
   background-color: rgba(23, 25, 35, 0.86) !important;
   border-color: #242c3a !important;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+}
+
+/* Native <dialog> top-layer modals matching CommandMenu frosted-glass styling */
+dialog.ielts-dialog {
+  margin: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.ielts-dialog::backdrop {
+  background-color: rgba(247, 250, 252, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ielts-root.ielts-dark dialog.ielts-dialog::backdrop {
+  background-color: rgba(23, 25, 35, 0.58);
+}
+
+.ielts-root dialog.ielts-dialog > div[class*="bg-white"] {
+  background-color: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 2px solid #e2e8f0 !important;
+  border-radius: 1rem;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.18);
+}
+
+.ielts-root.ielts-dark dialog.ielts-dialog > div[class*="bg-white"] {
+  background-color: rgba(23, 25, 35, 0.86) !important;
+  border-color: #242c3a !important;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ielts-dialog[open] {
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      opacity 0.16s ease-out,
+      transform 0.16s ease-out,
+      display 0.16s allow-discrete,
+      overlay 0.16s allow-discrete;
+  }
+
+  @starting-style {
+    dialog.ielts-dialog[open] {
+      opacity: 0;
+      transform: scale(0.97);
+    }
+  }
 }

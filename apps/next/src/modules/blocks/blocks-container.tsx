@@ -843,7 +843,7 @@ export const BlocksContainer: React.FC = () => {
     : 54;
 
   return (
-    <Box minH="calc(100vh - 80px)" bg={bg} py={{ base: 3, md: 5 }} userSelect="none">
+    <Box minH="calc(100dvh - 80px)" bg={bg} py={{ base: 3, md: 5 }} userSelect="none">
       {/* Floating Ghost Piece while Dragging */}
       {dragState && dragState.moved && (
         <Box

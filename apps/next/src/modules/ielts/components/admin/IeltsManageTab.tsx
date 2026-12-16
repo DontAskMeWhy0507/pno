@@ -560,7 +560,7 @@ export const IeltsManageTab: FC<IeltsManageTabProps> = ({
       if (row.rawExam) {
         const full = (await loadFullExam(row.rawExam)) ?? row.rawExam;
         const cloned: Exam = {
-          ...JSON.parse(JSON.stringify(full)),
+          ...structuredClone(full),
           id: 'exam_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
           title: `${full.title} (Copy)`,
           isBuiltin: false,
@@ -578,7 +578,7 @@ export const IeltsManageTab: FC<IeltsManageTabProps> = ({
         });
       } else if (row.rawWriting) {
         const cloned: WritingExam = {
-          ...JSON.parse(JSON.stringify(row.rawWriting)),
+          ...structuredClone(row.rawWriting),
           id: 'writing_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
           title: `${row.rawWriting.title} (Copy)`,
           createdAt: Date.now(),
@@ -594,7 +594,7 @@ export const IeltsManageTab: FC<IeltsManageTabProps> = ({
         });
       } else if (row.rawSpeaking) {
         const cloned: SpeakingExam = {
-          ...JSON.parse(JSON.stringify(row.rawSpeaking)),
+          ...structuredClone(row.rawSpeaking),
           id: 'speaking_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
           title: `${row.rawSpeaking.title} (Copy)`,
           createdAt: Date.now(),

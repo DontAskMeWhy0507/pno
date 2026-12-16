@@ -286,7 +286,7 @@ export const QuestionItem: FC<QuestionItemProps> = ({
               value={typeof userAnswer === 'string' ? userAnswer : ''}
               onChange={(e) => onAnswerChange(question.orderNumber, e.target.value)}
               placeholder="Type your answer..."
-              className={`w-full sm:w-auto flex-1 border-2 rounded-xl focus:outline-none transition font-bold ${inputFieldClass} ${
+              className={`w-full sm:w-auto flex-1 border-2 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 transition font-bold ${inputFieldClass} ${
                 isReviewMode
                   ? isCorrect
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-900'
@@ -308,7 +308,7 @@ export const QuestionItem: FC<QuestionItemProps> = ({
             disabled={isReviewMode}
             value={typeof userAnswer === 'string' ? userAnswer : ''}
             onChange={(e) => onAnswerChange(question.orderNumber, e.target.value)}
-            className={`font-bold border-2 rounded-xl focus:outline-none min-w-[230px] max-w-full shadow-2xs cursor-pointer transition ${inputFieldClass} ${
+            className={`font-bold border-2 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 min-w-[230px] max-w-full shadow-2xs cursor-pointer transition ${inputFieldClass} ${
               userAnswer
                 ? 'border-blue-600 bg-blue-50/60 text-blue-950'
                 : 'border-gray-200 bg-gray-100 hover:border-blue-300 focus:border-blue-500 focus:bg-white text-gray-900'

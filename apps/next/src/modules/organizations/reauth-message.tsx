@@ -30,7 +30,7 @@ export const ReauthMessage: React.FC<ReauthMessage> = ({
 
   return (
     <WithFooter>
-      <Center h="calc(100vh - 240px)">
+      <Center h="calc(100dvh - 240px)">
         <SlideFade in>
           <VStack spacing="10">
             <GhostMessage

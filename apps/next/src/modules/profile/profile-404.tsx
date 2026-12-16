@@ -6,7 +6,7 @@ import { IconHelpHexagon } from "@tabler/icons-react";
 
 export const Profile404 = () => {
   return (
-    <Center h="calc(100vh - 120px)">
+    <Center h="calc(100dvh - 120px)">
       <VStack spacing={12} textAlign="center" px="8">
         <VStack spacing={4}>
           <IconHelpHexagon />

@@ -115,7 +115,7 @@ export function sortUnifiedRows(
   direction: SortDirection
 ): UnifiedTestRow[] {
   const factor = direction === 'asc' ? 1 : -1;
-  return [...rows].sort((a, b) => {
+  return rows.toSorted((a, b) => {
     if (field === 'questions') {
       return factor * (a.questionCount - b.questionCount);
     }

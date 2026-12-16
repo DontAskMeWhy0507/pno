@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, type FC } from 'react';
 import { Play, Pause, Volume2, VolumeX, Link as LinkIcon, Upload, Loader2, Check, AlertCircle } from 'lucide-react';
 import { uploadMediaFile } from '../../utils/mediaUploader';
 import { useAudioBlob } from '../../hooks/useAudioBlob';
+import { IeltsDialog } from '../common/IeltsDialog';
 
 interface ListeningAudioBarProps {
   audioUrl?: string;
@@ -304,25 +305,29 @@ export const ListeningAudioBar: FC<ListeningAudioBarProps> = ({
       </div>
 
       {/* URL Edit & Upload Modal */}
-      {showUrlModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl p-5 max-w-md w-full border border-gray-200 animate-in fade-in zoom-in-95">
-            <h3 className="text-sm font-bold text-gray-900 mb-1">Audio Source Configuration</h3>
-            <p className="text-xs text-gray-500 mb-3">
-              Direct audio URL or upload an audio file to the website folder:
-            </p>
+      <IeltsDialog
+        isOpen={showUrlModal}
+        onClose={() => setShowUrlModal(false)}
+        ariaLabelledBy="listening-audio-url-title"
+      >
+        <div className="bg-white rounded-xl shadow-2xl p-5 max-w-md w-full border border-gray-200 animate-in fade-in zoom-in-95">
+          <h3 id="listening-audio-url-title" className="text-sm font-bold text-gray-900 mb-1">Audio Source Configuration</h3>
+          <p className="text-xs text-gray-500 mb-3">
+            Direct audio URL or upload an audio file to the website folder:
+          </p>
 
-            <form onSubmit={handleSaveCustomUrl} className="space-y-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Audio Path / Web URL:</label>
-                <input
-                  type="text"
-                  value={customUrl}
-                  onChange={(e) => setCustomUrl(e.target.value)}
-                  placeholder="/audio/vol9/test1.mp3 or /tests/listening/.../audio/..."
-                  className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg outline-none focus:border-blue-500 font-mono"
-                />
-              </div>
+          <form onSubmit={handleSaveCustomUrl} className="space-y-3">
+            <div>
+              <label htmlFor="listening-audio-url-input" className="block text-[11px] font-bold text-slate-700 mb-1">Audio Path / Web URL:</label>
+              <input
+                id="listening-audio-url-input"
+                type="text"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="/audio/vol9/test1.mp3 or /tests/listening/.../audio/..."
+                className="w-full px-3 py-2 text-xs border border-gray-300 rounded-lg outline-none focus:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/70 font-mono"
+              />
+            </div>
 
               {/* Upload to web folder button */}
               <div>
@@ -377,8 +382,7 @@ export const ListeningAudioBar: FC<ListeningAudioBarProps> = ({
               </div>
             </form>
           </div>
-        </div>
-      )}
+      </IeltsDialog>
     </div>
   );
 };

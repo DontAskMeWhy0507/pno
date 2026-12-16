@@ -15,7 +15,7 @@ export const Set404 = () => {
           noindex: true,
         }}
       />
-      <Center h="calc(100vh - 160px)">
+      <Center h="calc(100dvh - 160px)">
         <GhostMessage
           message="Looks like you're outta luck"
           subheading="The study set you're looking for doesn't exist."

@@ -121,7 +121,7 @@ export const MatchContainer = () => {
   return (
     <>
       <HeadSeo title={`Match: ${title}`} />
-      <Box ref={wrapper} w="100%" h="calc(100vh - 112px)" position="relative">
+      <Box ref={wrapper} w="100%" h="calc(100dvh - 112px)" position="relative">
         <MatchStartModal isOpen={completed && intro} />
         {!completed ? (
           <AnimatePresence>

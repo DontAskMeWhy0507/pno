@@ -1,5 +1,6 @@
 import type { FC } from 'react';
 import { AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { IeltsDialog } from '../common/IeltsDialog';
 
 interface SubmitConfirmModalProps {
   isOpen: boolean;
@@ -18,19 +19,23 @@ export const SubmitConfirmModal: FC<SubmitConfirmModalProps> = ({
   answeredCount,
   flaggedCount,
 }) => {
-  if (!isOpen) return null;
-
   const unansweredCount = totalQuestions - answeredCount;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 select-none">
+    <IeltsDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      role="alertdialog"
+      ariaLabelledBy="submit-confirm-title"
+      className="select-none"
+    >
       <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border-2 border-gray-200 animate-in fade-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3 mb-4">
           <div className="w-11 h-11 rounded-2xl bg-amber-100 border-2 border-amber-200 flex items-center justify-center text-amber-600">
             <AlertTriangle className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-base font-extrabold text-gray-900">Confirm Submission</h3>
+            <h3 id="submit-confirm-title" className="text-base font-extrabold text-gray-900">Confirm Submission</h3>
             <p className="text-xs font-medium text-gray-500">Please review your progress before submitting</p>
           </div>
         </div>
@@ -81,6 +86,6 @@ export const SubmitConfirmModal: FC<SubmitConfirmModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </IeltsDialog>
   );
 };

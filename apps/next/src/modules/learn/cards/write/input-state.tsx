@@ -115,7 +115,7 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
           {!!specialCharacters.length && (
             <Box>
               <div style={{ margin: -4, maxHeight: 128, overflowY: "auto" }}>
-                {[...specialCharacters].sort().map((c, i) => (
+                {specialCharacters.toSorted().map((c, i) => (
                   <CharacterButtonWrapper
                     key={i}
                     character={c}
@@ -148,6 +148,7 @@ export const InputState: React.FC<InputStateProps> = ({ active, onSubmit }) => {
             onChange={(e) => setAnswer(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.repeat) {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 e.preventDefault();
                 handleSubmit();
               }

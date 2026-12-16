@@ -46,7 +46,7 @@ export const FlashcardPreview = () => {
   ]);
 
   const _termOrder = React.useMemo(
-    () => [...data.terms].sort((a, b) => a.rank - b.rank).map((t) => t.id),
+    () => data.terms.toSorted((a, b) => a.rank - b.rank).map((t) => t.id),
     [data.terms],
   );
   const termOrderKey = React.useMemo(

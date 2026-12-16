@@ -6,7 +6,7 @@ import { ColorModeScript } from "@chakra-ui/react";
 
 const Document = () => {
   return (
-    <Html>
+    <Html lang="en">
       <Head>
         {/* Fonts loaded directly (see packages/lib/chakra-theme.ts note):
             next/font/google breaks this app's Vercel production build. */}

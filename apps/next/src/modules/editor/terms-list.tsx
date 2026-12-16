@@ -112,7 +112,7 @@ export const TermsList = () => {
   };
 
   const items = React.useMemo(
-    () => [...terms].sort((a, b) => a.rank - b.rank),
+    () => terms.toSorted((a, b) => a.rank - b.rank),
     [terms],
   );
   const disableAdd =

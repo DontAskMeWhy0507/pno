@@ -3,6 +3,7 @@ import type { ScoreReport, Exam } from '../../types/exam';
 import { isListeningExam } from '../../utils/storage';
 import { Award, RotateCcw, Eye, BookOpen } from 'lucide-react';
 import confetti from 'canvas-confetti';
+import { IeltsDialog } from '../common/IeltsDialog';
 
 interface ResultModalProps {
   isOpen: boolean;
@@ -27,11 +28,18 @@ export const ResultModal: FC<ResultModalProps> = ({
 }) => {
   useEffect(() => {
     if (isOpen && scoreReport.bandScore >= 6.5) {
+      if (
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ) {
+        return;
+      }
       try {
         confetti({
           particleCount: 80,
           spread: 70,
           origin: { y: 0.6 },
+          disableForReducedMotion: true,
         });
       } catch {
         // Safe fallback
@@ -39,21 +47,19 @@ export const ResultModal: FC<ResultModalProps> = ({
     }
   }, [isOpen, scoreReport.bandScore]);
 
-  if (!isOpen) return null;
-
   const minutesSpent = Math.floor(timeSpentSeconds / 60);
   const secondsSpent = timeSpentSeconds % 60;
   const accuracy = Math.round((scoreReport.totalCorrect / scoreReport.totalQuestions) * 100) || 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full p-6 border-2 border-gray-200 my-8">
+    <IeltsDialog isOpen={isOpen} onClose={onClose} ariaLabelledBy="result-modal-title">
+      <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto p-6 border-2 border-gray-200">
         {/* Header */}
         <div className="text-center mb-6">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-amber-100 border-2 border-amber-200 text-amber-600 mb-3 shadow-xs">
             <Award className="w-8 h-8" />
           </div>
-          <h2 className="text-xl font-extrabold text-gray-900 uppercase">
+          <h2 id="result-modal-title" className="text-xl font-extrabold text-gray-900 uppercase">
             {isListeningExam(exam) ? 'IELTS Listening — Score Report' : 'IELTS Reading — Score Report'}
           </h2>
           <p className="text-xs font-medium text-gray-500 mt-0.5">{exam.title}</p>
@@ -165,6 +171,6 @@ export const ResultModal: FC<ResultModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </IeltsDialog>
   );
 };

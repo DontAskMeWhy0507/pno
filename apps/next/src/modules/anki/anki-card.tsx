@@ -538,6 +538,7 @@ export const AnkiCard: React.FC<AnkiCardProps> = React.memo(
                   onKeyDown={(e) => {
                     e.stopPropagation();
                     if (e.key === "Enter") {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       e.preventDefault();
                       onFlip?.();
                     }

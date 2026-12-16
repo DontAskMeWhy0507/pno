@@ -14,15 +14,15 @@ export const FlashcardsLoading: React.FC<FlashcardsLoadingProps> = ({
   return (
     <Container
       maxW="full"
-      h="calc(100vh - 80px)"
+      h="calc(100dvh - 80px)"
       minHeight="720px"
       px="0"
       overflow="hidden"
     >
-      <Container maxW="7xl" h="calc(100vh - 180px)" minHeight="620px">
+      <Container maxW="7xl" h="calc(100dvh - 180px)" minHeight="620px">
         <Stack spacing={6}>
           <TitleBar.Skeleton titlePlaceholder={titlePlaceholder} />
-          <LoadingFlashcard h="max(calc(100vh - 240px), 560px)" />
+          <LoadingFlashcard h="max(calc(100dvh - 240px), 560px)" />
           <ControlsBar.Skeleton />
         </Stack>
       </Container>

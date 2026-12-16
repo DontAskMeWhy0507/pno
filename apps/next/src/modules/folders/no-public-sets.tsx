@@ -15,7 +15,7 @@ export const NoPublicSets = () => {
           noindex: true,
         }}
       />
-      <Center h="calc(100vh - 160px)">
+      <Center h="calc(100dvh - 160px)">
         <GhostMessage
           message="Welp, this is awkward"
           subheading="This folder doesn't have any public sets you can view."

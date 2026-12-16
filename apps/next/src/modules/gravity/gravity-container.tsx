@@ -640,7 +640,7 @@ export const GravityContainer: React.FC = () => {
     if (phase !== "playing" || isPaused) return;
 
     // Prefer lowest asteroid (highest y) if multiple share the same answer
-    const sorted = [...simRef.current.asteroids].sort((a, b) => b.y - a.y);
+    const sorted = simRef.current.asteroids.toSorted((a, b) => b.y - a.y);
     const match = sorted.find((a) => doesInputMatchAnswer(val, a.answer));
     if (match) {
       destroyAsteroid(match);
@@ -651,7 +651,7 @@ export const GravityContainer: React.FC = () => {
     e.preventDefault();
     if (phase !== "playing" || isPaused || !typedInput.trim()) return;
 
-    const sorted = [...simRef.current.asteroids].sort((a, b) => b.y - a.y);
+    const sorted = simRef.current.asteroids.toSorted((a, b) => b.y - a.y);
     const match = sorted.find((a) =>
       doesInputMatchAnswer(typedInput, a.answer),
     );
@@ -666,7 +666,7 @@ export const GravityContainer: React.FC = () => {
 
   const handleHint = () => {
     if (phase !== "playing" || simRef.current.asteroids.length === 0) return;
-    const lowest = [...simRef.current.asteroids].sort((a, b) => b.y - a.y)[0]!;
+    const lowest = simRef.current.asteroids.toSorted((a, b) => b.y - a.y)[0]!;
     const cleanTarget = lowest.answer.trim();
     const revealLen = Math.min(cleanTarget.length, Math.max(2, Math.ceil(cleanTarget.length / 2)));
     setHintPreview(`${cleanTarget.slice(0, revealLen)}${revealLen < cleanTarget.length ? "..." : ""}`);
@@ -683,7 +683,7 @@ export const GravityContainer: React.FC = () => {
   const missedListBg = useColorModeValue("gray.50", "gray.750");
 
   return (
-    <Box minH="calc(100vh - 80px)" bg={bg} py={{ base: 3, md: 5 }}>
+    <Box minH="calc(100dvh - 80px)" bg={bg} py={{ base: 3, md: 5 }}>
       <Container maxW="1440px" px={{ base: 3, md: 6, xl: 8 }}>
         {/* Top HUD Bar */}
         <Flex
@@ -984,7 +984,7 @@ export const GravityContainer: React.FC = () => {
             <Box
               position="relative"
               minH="460px"
-              h="calc(100vh - 300px)"
+              h="calc(100dvh - 300px)"
               maxH="660px"
               rounded="2xl"
               overflow="hidden"

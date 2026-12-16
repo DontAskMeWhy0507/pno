@@ -15,7 +15,7 @@ export const SetPrivate = () => {
           noindex: true,
         }}
       />
-      <Center h="calc(100vh - 160px)">
+      <Center h="calc(100dvh - 160px)">
         <GhostMessage
           message="Sorry, this is super secret sauce"
           subheading="The study set you're trying to view is private."

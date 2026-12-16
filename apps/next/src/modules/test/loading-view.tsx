@@ -71,7 +71,7 @@ const LoadingViewRaw = () => {
   const [remark] = React.useState(getRandom(GRADING_MESSAGES));
 
   return (
-    <Center position="fixed" top="20" w="100vw" height="calc(100vh - 160px)">
+    <Center position="fixed" top="20" w="full" height="calc(100dvh - 160px)">
       <Center position="relative" h="300px">
         <ScaleFade
           in

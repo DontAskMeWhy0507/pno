@@ -24,7 +24,7 @@ export const ErrorFallback: React.FC<{
       <Head>
         <title>Error | PNO</title>
       </Head>
-      <Center height="calc(100vh - 120px)" px="4">
+      <Center height="calc(100dvh - 120px)" px="4">
         <VStack textAlign="center" spacing={6}>
           <Heading
             fontSize={{ base: "5xl", md: "7xl" }}

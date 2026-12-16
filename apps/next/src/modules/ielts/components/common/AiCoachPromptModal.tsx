@@ -8,6 +8,7 @@ import {
   HelpCircle,
   ExternalLink,
 } from 'lucide-react';
+import { IeltsDialog } from './IeltsDialog';
 
 export interface AiCoachPromptModalProps {
   isOpen: boolean;
@@ -43,8 +44,6 @@ export const AiCoachPromptModal: FC<AiCoachPromptModalProps> = ({
   const [focusTaskDepth, setFocusTaskDepth] = useState(true);
 
   const [copied, setCopied] = useState(false);
-
-  if (!isOpen) return null;
 
   // Focus areas text
   const selectedFocusList: string[] = [];
@@ -131,8 +130,8 @@ ${sampleContent}
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white border-2 border-slate-200 rounded-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in-95">
+    <IeltsDialog isOpen={isOpen} onClose={onClose} ariaLabelledBy="ai-coach-modal-title">
+      <div className="bg-white border-2 border-slate-200 rounded-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl animate-in fade-in zoom-in-95">
         {/* Header */}
         <div className="p-4 border-b-2 border-slate-100 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-2.5">
@@ -140,8 +139,8 @@ ${sampleContent}
               <Sparkles className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
-                AI Examiner & Band Upgrade Prompt Generator
+              <h3 id="ai-coach-modal-title" className="text-sm font-extrabold text-slate-900">
+                AI Examiner &amp; Band Upgrade Prompt Generator
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Personalized coaching prompt ready to paste into ChatGPT, Claude, Gemini, or DeepSeek
@@ -151,6 +150,7 @@ ${sampleContent}
 
           <button
             onClick={onClose}
+            aria-label="Close AI coach modal"
             className="text-slate-400 hover:text-slate-700 p-1.5 rounded-xl hover:bg-slate-100 transition"
           >
             <X className="w-5 h-5" />
@@ -334,6 +334,6 @@ ${sampleContent}
           </button>
         </div>
       </div>
-    </div>
+    </IeltsDialog>
   );
 };

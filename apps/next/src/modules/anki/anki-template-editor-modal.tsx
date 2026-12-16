@@ -278,6 +278,7 @@ export const AnkiTemplateEditorModal: React.FC<AnkiTemplateEditorModalProps> = (
                   placeholder="New field name (e.g. Synonyms)"
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       e.preventDefault();
                       handleAddField();
                     }

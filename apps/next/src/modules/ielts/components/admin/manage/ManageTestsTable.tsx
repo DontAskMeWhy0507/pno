@@ -392,6 +392,7 @@ export const ManageTestsTable: FC<ManageTestsTableProps> = ({
                               onChange={(e) => setEditingTitle(e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
+                                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                                   e.preventDefault();
                                   commitInlineRename(row);
                                 } else if (e.key === 'Escape') {

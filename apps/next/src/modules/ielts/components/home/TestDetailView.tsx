@@ -193,7 +193,7 @@ export const TestDetailView: FC<TestDetailViewProps> = ({
 
   const sortedAttempts = useMemo(
     () =>
-      [...attempts].sort(
+      attempts.toSorted(
         (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
       ),
     [attempts]

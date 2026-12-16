@@ -1,5 +1,6 @@
 import type { FC } from 'react';
 import { BookmarkCheck, Clock, CheckCircle2, RotateCcw, ArrowLeft } from 'lucide-react';
+import { IeltsDialog } from '../common/IeltsDialog';
 
 interface LeaveExamModalProps {
   isOpen: boolean;
@@ -22,21 +23,24 @@ export const LeaveExamModal: FC<LeaveExamModalProps> = ({
   answeredCount,
   timeRemaining,
 }) => {
-  if (!isOpen) return null;
-
   const minutes = Math.floor(timeRemaining / 60);
   const seconds = timeRemaining % 60;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 select-none animate-in fade-in duration-150">
+    <IeltsDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabelledBy="leave-exam-title"
+      className="select-none"
+    >
       <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200 animate-in zoom-in-95 duration-150">
         <div className="flex items-center gap-3.5 mb-4">
           <div className="w-11 h-11 rounded-full bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 shrink-0">
             <BookmarkCheck className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900 leading-tight">
-              Leave & Resume Later?
+            <h3 id="leave-exam-title" className="text-base font-bold text-slate-900 leading-tight">
+              Leave &amp; Resume Later?
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Your test progress is automatically saved to your browser.
@@ -101,6 +105,6 @@ export const LeaveExamModal: FC<LeaveExamModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </IeltsDialog>
   );
 };

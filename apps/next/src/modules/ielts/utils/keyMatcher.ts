@@ -137,7 +137,7 @@ export function mergeKeysIntoExam(
   exam: Exam,
   keyItems: ParsedKeyItem[]
 ): { exam: Exam; updatedCount: number } {
-  const cloned: Exam = JSON.parse(JSON.stringify(exam));
+  const cloned: Exam = structuredClone(exam);
   const keyMap = new Map<number, ParsedKeyItem>();
   for (const item of keyItems) {
     keyMap.set(item.orderNumber, item);
