@@ -23,7 +23,7 @@ export const AuthGradient = () => {
         top="0"
         left="0"
         w="full"
-        h="50vh"
+        h="50dvh"
         opacity={gradientOpacity}
         bgGradient={gradient}
       />

@@ -135,6 +135,11 @@ export const CommandDropdownList: React.FC<CommandDropdownListProps> = ({
           bg={pill.isDanger ? dangerCursorBg : cursorBg}
           opacity={pill.visible ? 1 : 0}
           transition="transform cubic-bezier(.4,0,.2,1) 200ms, height cubic-bezier(.4,0,.2,1) 200ms, opacity 150ms ease, background-color 150ms ease"
+          sx={{
+            "@media (prefers-reduced-motion: reduce)": {
+              transition: "none",
+            },
+          }}
           style={{
             height: pill.height,
             transform: `translateY(${pill.top}px)`,
@@ -234,7 +239,13 @@ export const CommandDropdownItem = forwardRef<
             alignItems="center"
             justifyContent="center"
             color={resolvedIconColor}
-            transition="all cubic-bezier(.4,0,.2,1) 300ms"
+            transition="color 150ms ease, transform 200ms cubic-bezier(.4,0,.2,1)"
+            sx={{
+              "@media (prefers-reduced-motion: reduce)": {
+                transition: "none",
+                transform: "none",
+              },
+            }}
             transform={
               isActive ? "rotate(-10deg) scale(1.1)" : "rotate(0deg) scale(1)"
             }

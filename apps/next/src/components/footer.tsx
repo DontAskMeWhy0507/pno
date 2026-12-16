@@ -175,7 +175,7 @@ const FooterLink: React.FC<FooterLinkProps> = ({ href, text }) => {
     <Link href={href} w="max">
       <Text
         color="gray.500"
-        transition="all ease-in-out 150ms"
+        transition="color 150ms ease, opacity 150ms ease"
         fontSize="sm"
         fontWeight={500}
         _hover={{

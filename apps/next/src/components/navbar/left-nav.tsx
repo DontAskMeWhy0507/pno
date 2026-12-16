@@ -115,13 +115,24 @@ export const LeftNav: React.FC<LeftNavProps> = () => {
   }, []);
 
   return (
-    <HStack as="nav" spacing="4" height="12">
+    <HStack as="nav" aria-label="Primary" spacing="4" height="12">
       <Flex
         align="center"
         justify="space-between"
         className="nav-content__mobile"
       >
-        <HStack as={Link} href="/" rel="home" ml="2">
+        <HStack
+          as={Link}
+          href="/"
+          rel="home"
+          aria-label="PNO Home"
+          ml="2"
+          rounded="lg"
+          px={1.5}
+          py={1}
+          transition="opacity 150ms ease"
+          _hover={{ opacity: 0.85, textDecoration: "none" }}
+        >
           <Logo boxSize="24px" />
           <Heading
             as="p"

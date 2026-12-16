@@ -129,7 +129,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
             top="0"
             left="0"
             w="full"
-            h="50vh"
+            h="50dvh"
             opacity={gradientOpacity}
             bgGradient={gradient}
             pointerEvents="none"
@@ -238,7 +238,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                           px="1"
                           w="calc(100% + 8px)"
                           ml="-1"
-                          transition="all 0.15s ease-in-out"
+                          transition="max-height 150ms ease-in-out, min-height 150ms ease-in-out, margin 150ms ease-in-out"
                         >
                           <Box
                             top="0"
@@ -316,7 +316,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                                 ? "translateY(0px)"
                                 : "translateY(-48px)"
                             }
-                            transition="all 0.5s cubic-bezier(0.25, 1, 0.5, 1)"
+                            transition="transform 0.5s cubic-bezier(0.25, 1, 0.5, 1)"
                             spacing="0"
                           >
                             <Center minH="48px">

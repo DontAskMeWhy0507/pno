@@ -263,6 +263,7 @@ const PnoPortalPage = () => {
                   fontWeight={800}
                   lineHeight={1.15}
                   letterSpacing="-0.02em"
+                  style={{ textWrap: "balance" }}
                 >
                   Choose your study workspace on{" "}
                   <Text
@@ -306,11 +307,20 @@ const PnoPortalPage = () => {
                       transform: "translateY(-4px)",
                       shadow: "xl",
                     }}
+                    _active={{
+                      transform: "translateY(-1px)",
+                    }}
                     _focusWithin={{
                       borderColor: ws.hoverBorderColor,
                       shadow: "xl",
                     }}
-                    transition="all 0.2s cubic-bezier(0.16, 1, 0.3, 1)"
+                    transition="transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease, border-color 180ms ease"
+                    sx={{
+                      "@media (prefers-reduced-motion: reduce)": {
+                        transition: "border-color 150ms ease, box-shadow 150ms ease",
+                        "&:hover, &:active": { transform: "none" },
+                      },
+                    }}
                     rounded={{ base: "2xl", sm: "3xl" }}
                     p={{ base: 5, sm: 7, xl: 8 }}
                     shadow="md"

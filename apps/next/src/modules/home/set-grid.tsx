@@ -89,7 +89,7 @@ const DashedQuickActionCard: React.FC<DashedQuickActionCardProps> = ({
       borderStyle="dashed"
       borderColor={borderColor}
       bg={bg}
-      transition="all 150ms ease-in-out"
+      transition="transform 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease"
       cursor="pointer"
       role="group"
       _hover={{
@@ -97,6 +97,9 @@ const DashedQuickActionCard: React.FC<DashedQuickActionCardProps> = ({
         borderColor: accentColor,
         transform: "translateY(-2px)",
         shadow: "md",
+      }}
+      _active={{
+        transform: "translateY(0)",
       }}
     >
       <Stack spacing={2} align="center" textAlign="center">
@@ -123,14 +126,35 @@ const DashedQuickActionCard: React.FC<DashedQuickActionCardProps> = ({
 
   if (href) {
     return (
-      <Link href={href} display="block" h="full">
+      <Link
+        href={href}
+        display="block"
+        h="full"
+        rounded="lg"
+        _focusVisible={{
+          outline: "none",
+          boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+        }}
+      >
         {content}
       </Link>
     );
   }
 
   return (
-    <Box as="button" type="button" w="full" h="full" textAlign="center" onClick={onClick}>
+    <Box
+      as="button"
+      type="button"
+      w="full"
+      h="full"
+      rounded="lg"
+      textAlign="center"
+      onClick={onClick}
+      _focusVisible={{
+        outline: "none",
+        boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+      }}
+    >
       {content}
     </Box>
   );

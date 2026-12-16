@@ -81,7 +81,12 @@ const MobileActionRow: React.FC<MobileActionRowProps> = ({
       rounded="xl"
       px={3.5}
       py={3}
-      transition="all 150ms ease"
+      transition="transform 150ms ease, background-color 150ms ease, border-color 150ms ease"
+      _hover={{ borderColor: "blue.300" }}
+      _focusVisible={{
+        outline: "none",
+        boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+      }}
       _active={{ transform: "scale(0.99)" }}
     >
       <HStack spacing={3} align="center">
@@ -162,8 +167,23 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
     };
   }, [isOpen]);
 
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   return (
     <Box
+      role="dialog"
+      aria-modal="true"
+      aria-label="Navigation menu"
+      aria-hidden={!isOpen}
       position="fixed"
       top="80px"
       insetX={0}
@@ -172,6 +192,11 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
       pointerEvents={isOpen ? "auto" : "none"}
       opacity={isOpen ? 1 : 0}
       transition="opacity ease-in-out 200ms"
+      sx={{
+        "@media (prefers-reduced-motion: reduce)": {
+          transition: "none",
+        },
+      }}
       bg={drawerBg}
       backdropFilter="blur(20px)"
       overflowY="auto"
@@ -216,6 +241,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isTracker ? "solid" : "outline"}
               colorScheme={isTracker ? "green" : "gray"}
+              aria-current={isTracker ? "page" : undefined}
               leftIcon={<IconChecklist size={16} />}
               onClick={async () => {
                 onClose();
@@ -230,6 +256,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isPortal ? "solid" : "outline"}
               colorScheme={isPortal ? "blue" : "gray"}
+              aria-current={isPortal ? "page" : undefined}
               leftIcon={<IconHome size={16} />}
               onClick={async () => {
                 onClose();
@@ -244,6 +271,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isQuiz ? "solid" : "outline"}
               colorScheme={isQuiz ? "blue" : "gray"}
+              aria-current={isQuiz ? "page" : undefined}
               leftIcon={<IconBooks size={16} />}
               onClick={async () => {
                 onClose();
@@ -258,6 +286,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isIelts ? "solid" : "outline"}
               colorScheme={isIelts ? "blue" : "gray"}
+              aria-current={isIelts ? "page" : undefined}
               leftIcon={<IconSchool size={16} />}
               onClick={async () => {
                 onClose();
@@ -272,6 +301,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isCourses ? "solid" : "outline"}
               colorScheme={isCourses ? "teal" : "gray"}
+              aria-current={isCourses ? "page" : undefined}
               leftIcon={<IconDatabase size={16} />}
               onClick={async () => {
                 onClose();
@@ -286,6 +316,7 @@ export const MobileMenu: React.FC<MobileMenuProps> = ({
               rounded="xl"
               variant={isBlog ? "solid" : "outline"}
               colorScheme={isBlog ? "orange" : "gray"}
+              aria-current={isBlog ? "page" : undefined}
               leftIcon={<IconArticle size={16} />}
               onClick={async () => {
                 onClose();

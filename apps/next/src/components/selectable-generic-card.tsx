@@ -61,9 +61,12 @@ export const SelectableGenericCard: React.FC<SelectableGenericCard> = ({
       borderColor={selected ? "green.300" : linkBorder}
       borderWidth="2px"
       shadow="lg"
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
       _hover={{
         transform: "translateY(-2px)",
+      }}
+      _active={{
+        transform: "translateY(0)",
       }}
       outline="solid 2px transparent"
       outlineOffset={2}

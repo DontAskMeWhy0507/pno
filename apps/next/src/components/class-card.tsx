@@ -78,11 +78,14 @@ export const ClassCard: React.FC<ClassCardProps> = ({
       borderWidth="2px"
       shadow="lg"
       position="relative"
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, opacity 150ms ease"
       cursor={variant == "selectable" ? "pointer" : undefined}
       _hover={{
         transform: "translateY(-2px)",
         ...(variant == "normal" ? { borderBottomColor: "blue.300" } : {}),
+      }}
+      _active={{
+        transform: "translateY(0)",
       }}
       sx={{
         "&:has(:focus-visible)": {

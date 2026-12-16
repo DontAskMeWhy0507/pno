@@ -90,13 +90,16 @@ export const GenericCard = ({
       borderColor={linkBorder}
       borderWidth="2px"
       shadow="lg"
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
       zIndex={menuOpen ? 30 : 25}
       onMouseEnter={onPrefetch}
       onFocus={onPrefetch}
       _hover={{
         transform: "translateY(-2px)",
         borderBottomColor: "blue.300",
+      }}
+      _active={{
+        transform: "translateY(0)",
       }}
       sx={{
         "&:has(:focus-visible)": {

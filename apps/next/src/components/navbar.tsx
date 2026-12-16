@@ -117,6 +117,7 @@ export const Navbar: React.FC = () => {
         </Box>
         <HStack
           as="nav"
+          aria-label="Account"
           display={["none", "none", "flex"]}
           height="12"
           spacing={4}
@@ -137,7 +138,7 @@ export const Navbar: React.FC = () => {
                 bg: cmdHoverBg,
                 borderColor: "yellow.400",
               }}
-              transition="all 150ms ease"
+              transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease"
               onClick={() => menuEventChannel.emit("openFavorites")}
               leftIcon={<IconStarFilled size={15} color="#ECC94B" />}
             >
