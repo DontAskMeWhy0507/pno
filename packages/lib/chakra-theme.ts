@@ -16,7 +16,7 @@ import { type StyleFunctionProps, cssVar, mode } from "@chakra-ui/theme-tools";
 // (_document body class) are consumed anywhere in the app, and the
 // --font-* CSS variables are never referenced.
 export const outfit = {
-  style: { fontFamily: "'Outfit', sans-serif" },
+  style: { fontFamily: "'Plus Jakarta Sans', 'Open Sans', system-ui, sans-serif" },
   variable: "font-outfit",
 };
 export const openSans = {
@@ -29,6 +29,7 @@ export const config = { initialColorMode: "light", useSystemColorMode: false };
 export const fonts = {
   heading: outfit.style.fontFamily,
   body: openSans.style.fontFamily,
+  mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
 };
 
 export const colors = {
@@ -103,6 +104,16 @@ const skeletonTheme = defineStyleConfig({
 
 export const components = {
   Button: {
+    baseStyle: {
+      transitionProperty: "common",
+      transitionDuration: "150ms",
+      _focusVisible: {
+        boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+      },
+      _active: {
+        transform: "scale(0.98)",
+      },
+    },
     defaultProps: {
       colorScheme: "blue",
     },

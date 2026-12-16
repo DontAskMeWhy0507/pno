@@ -1036,14 +1036,14 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
         placeholder="Write Markdown here, paste a screenshot (Ctrl+V), or drop a .md / image file..."
         flex="1"
         h="full"
-        minH={{ base: "52vh", lg: "auto" }}
+        minH={{ base: "52dvh", lg: "auto" }}
         resize="none"
         border="none"
         rounded="none"
         p={{ base: 4, md: 5 }}
         fontFamily="mono"
         fontSize="sm"
-        lineHeight={1.7}
+        lineHeight={1.75}
         _focus={{ boxShadow: "none" }}
       />
     </Flex>
@@ -1051,6 +1051,7 @@ export const BlogQuickEditorModal: React.FC<BlogQuickEditorModalProps> = ({
 
   const previewPane = (
     <Box
+      className="blog-prose"
       h="full"
       minH={0}
       overflowY="auto"

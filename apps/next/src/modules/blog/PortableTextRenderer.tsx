@@ -309,7 +309,7 @@ export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
     () => ({
       block: {
         normal: ({ children }) => (
-          <Text my={3} lineHeight={1.75}>
+          <Text my={3.5} lineHeight={1.8} maxW="72ch">
             {children}
           </Text>
         ),
@@ -440,10 +440,10 @@ export const PortableTextRenderer: React.FC<PortableTextRendererProps> = ({
       },
       listItem: {
         bullet: ({ children }) => (
-          <ListItem lineHeight={1.75}>{children}</ListItem>
+          <ListItem lineHeight={1.8} maxW="72ch">{children}</ListItem>
         ),
         number: ({ children }) => (
-          <ListItem lineHeight={1.75}>{children}</ListItem>
+          <ListItem lineHeight={1.8} maxW="72ch">{children}</ListItem>
         ),
       },
       marks: {

@@ -33,7 +33,8 @@ module.exports = {
       fontFamily: {
         sans: ["'Open Sans'", "system-ui", "sans-serif"],
         body: ["'Open Sans'", "system-ui", "sans-serif"],
-        display: ["'Outfit'", "'Open Sans'", "system-ui", "sans-serif"],
+        display: ["'Plus Jakarta Sans'", "'Open Sans'", "system-ui", "sans-serif"],
+        mono: ["'JetBrains Mono'", "ui-monospace", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "monospace"],
       },
     },
   },

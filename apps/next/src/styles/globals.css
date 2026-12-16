@@ -252,7 +252,24 @@ a,
 .ielts-root h2,
 .ielts-root h3,
 .ielts-root h4 {
-  font-family: "Outfit", "Open Sans", sans-serif;
+  font-family: "Plus Jakarta Sans", "Open Sans", sans-serif;
+}
+
+.blog-prose h1,
+.blog-prose h2,
+.blog-prose h3 {
+  text-wrap: balance;
+}
+
+.blog-prose p,
+.blog-prose li {
+  text-wrap: pretty;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:active {
+    transform: none !important;
+  }
 }
 
 .ielts-root.ielts-dark {

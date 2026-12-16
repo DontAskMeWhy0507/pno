@@ -370,12 +370,15 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
                 rounded="2xl"
                 overflow="hidden"
                 shadow="sm"
-                transition="all 160ms ease"
+                transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
                 _hover={{
                   transform: "translateY(-2px)",
                   shadow: "md",
-                  borderColor: "blue.400",
+                  borderColor: "blue.300",
                   textDecoration: "none",
+                }}
+                _active={{
+                  transform: "translateY(0)",
                 }}
               >
                 <Grid
@@ -563,12 +566,15 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
                       rounded="2xl"
                       overflow="hidden"
                       shadow="sm"
-                      transition="all 160ms ease"
+                      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
                       _hover={{
                         transform: "translateY(-2px)",
                         shadow: "md",
-                        borderColor: "blue.400",
+                        borderColor: "blue.300",
                         textDecoration: "none",
+                      }}
+                      _active={{
+                        transform: "translateY(0)",
                       }}
                     >
                       <Box>

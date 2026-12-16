@@ -6,10 +6,13 @@ import {
   Alert,
   AlertIcon,
   Box,
+  Button,
   Link as ChakraLink,
   Code,
   Divider,
   Heading,
+  HStack,
+  Icon,
   ListItem,
   OrderedList,
   Table,
@@ -23,6 +26,7 @@ import {
   UnorderedList,
   useColorModeValue,
 } from "@chakra-ui/react";
+import { IconCheck, IconCode, IconCopy } from "@tabler/icons-react";
 
 export interface TocItem {
   id: string;
@@ -32,6 +36,9 @@ export interface TocItem {
 
 export function slugifyHeading(text: string): string {
   return text
+    .replace(/[đĐ]/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[`*_~]/g, "")
     .replace(/[^\w\s-]/g, "")
@@ -58,6 +65,90 @@ export function extractToc(markdown: string): TocItem[] {
 }
 
 import { outfit } from "@pno/lib/chakra-theme";
+
+const MarkdownCodeBlock: React.FC<{ code: string; language?: string }> = ({
+  code,
+  language,
+}) => {
+  const [copied, setCopied] = React.useState(false);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bg = useColorModeValue("gray.900", "gray.950");
+  const headerBg = useColorModeValue("gray.800", "gray.900");
+  const borderColor = useColorModeValue("gray.700", "gray.800");
+
+  React.useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      if (timerRef.current) clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts.
+    }
+  };
+
+  return (
+    <Box
+      my={5}
+      bg={bg}
+      color="gray.100"
+      borderWidth="1px"
+      borderColor={borderColor}
+      rounded="xl"
+      overflow="hidden"
+      shadow="sm"
+    >
+      <HStack
+        justify="space-between"
+        px={4}
+        py={2}
+        bg={headerBg}
+        borderBottomWidth="1px"
+        borderColor={borderColor}
+      >
+        <HStack spacing={2} minW={0}>
+          <Icon as={IconCode} boxSize={4} color="blue.300" flexShrink={0} />
+          <Text
+            fontSize="xs"
+            fontFamily="mono"
+            fontWeight={600}
+            color="gray.300"
+            noOfLines={1}
+          >
+            {language || "code"}
+          </Text>
+        </HStack>
+        <Button
+          size="xs"
+          variant="ghost"
+          color="gray.200"
+          _hover={{ bg: "whiteAlpha.200" }}
+          leftIcon={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+          onClick={handleCopy}
+        >
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </HStack>
+      <Box
+        as="pre"
+        overflowX="auto"
+        p={4}
+        m={0}
+        fontSize="xs"
+        fontFamily="mono"
+        lineHeight={1.65}
+      >
+        <Box as="code">{code}</Box>
+      </Box>
+    </Box>
+  );
+};
 
 function renderMathExpression(expr: string, key: string): React.ReactNode {
   const normalized = expr
@@ -324,7 +415,7 @@ function renderListNode(node: ListNode, key: string): React.ReactNode {
   return (
     <ListComp key={key} spacing={2} pl={5} my={2.5}>
       {node.items.map((item, idx) => (
-        <ListItem key={`${key}-li-${idx}`} lineHeight={1.75}>
+        <ListItem key={`${key}-li-${idx}`} lineHeight={1.8} maxW="72ch">
           <Text as="span">
             {renderInline(item.content, `${key}-li-${idx}`)}
           </Text>
@@ -383,40 +474,11 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
       }
       if (i < lines.length) i++; // Skip closing fence
       elements.push(
-        <Box
+        <MarkdownCodeBlock
           key={`code-${codeStart}`}
-          my={5}
-          rounded="xl"
-          overflow="hidden"
-          borderWidth="1px"
-          borderColor={borderColor}
-          bg={tableHeaderBg}
-        >
-          {lang ? (
-            <Box
-              px={4}
-              py={1.5}
-              borderBottomWidth="1px"
-              borderColor={borderColor}
-              fontSize="xs"
-              fontWeight={700}
-              color={mutedColor}
-            >
-              {lang}
-            </Box>
-          ) : null}
-          <Box
-            as="pre"
-            m={0}
-            p={4}
-            overflowX="auto"
-            fontFamily="mono"
-            fontSize="sm"
-            lineHeight={1.6}
-          >
-            <code>{codeLines.join("\n")}</code>
-          </Box>
-        </Box>,
+          code={codeLines.join("\n")}
+          language={lang}
+        />,
       );
       continue;
     }
@@ -720,7 +782,7 @@ export const MarkdownGuideRenderer: React.FC<MarkdownGuideRendererProps> = ({
 
     if (paraLines.length > 0) {
       elements.push(
-        <Text key={`p-${paraStart}`} my={3} lineHeight={1.75}>
+        <Text key={`p-${paraStart}`} my={3.5} lineHeight={1.8} maxW="72ch">
           {renderInline(paraLines.join(" "), `p-${paraStart}`)}
         </Text>,
       );

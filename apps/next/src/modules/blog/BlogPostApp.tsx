@@ -641,6 +641,7 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({
                                 ? undefined
                                 : mutedColor
                           }
+                          transition="background-color 150ms ease, color 150ms ease"
                           _hover={{
                             bg: isActive ? tocActiveBg : tocHoverBg,
                             textDecoration: "none",
@@ -670,6 +671,7 @@ export const BlogPostApp: React.FC<BlogPostAppProps> = ({
 
             {/* Article Body */}
             <Box
+              className="blog-prose"
               bg={cardBg}
               borderWidth="1.5px"
               borderColor={borderColor}

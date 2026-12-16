@@ -36,6 +36,9 @@ export function formatBlogDate(dateStr?: string | null): string {
 
 export function slugifyHeading(text: string): string {
   return text
+    .replace(/[đĐ]/g, "d")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[`*_~]/g, "")
     .replace(/[^\w\s-]/g, "")
