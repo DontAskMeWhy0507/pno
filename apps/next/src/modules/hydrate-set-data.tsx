@@ -177,7 +177,7 @@ export const HydrateSetData: React.FC<
   if ([401, 403].includes(error?.data?.httpStatus || 0)) return <SetPrivate />;
   if (error && error.data?.httpStatus !== 412) {
     return (
-      <Center h="60vh" px="4">
+      <Center h="60dvh" px="4">
         <VStack spacing="4" textAlign="center">
           <Heading size="md">Unable to load study set</Heading>
           <Text color="gray.500" maxW="md">

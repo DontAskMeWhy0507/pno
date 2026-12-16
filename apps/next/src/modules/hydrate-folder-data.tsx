@@ -98,7 +98,7 @@ export const HydrateFolderData: React.FC<
   if (folder.error?.data?.httpStatus === 403) return <NoPublicSets />;
   if (folder.error) {
     return (
-      <Center h="60vh" px="4">
+      <Center h="60dvh" px="4">
         <VStack spacing="4" textAlign="center">
           <Heading size="md">Unable to load folder</Heading>
           <Text color="gray.500" maxW="md">

@@ -83,7 +83,7 @@ const Segment: React.FC<SegmentProps> = ({
       h="20px"
       w={width}
       alignItems="center"
-      transition="all 0.2s ease"
+      transition="opacity 200ms ease"
       role="group"
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
@@ -97,7 +97,7 @@ const Segment: React.FC<SegmentProps> = ({
         rounded="full"
         position="relative"
         overflow="hidden"
-        transition="all 0.2s ease"
+        transition="background-color 200ms ease"
         _groupHover={clickable ? { bg: hoverBg } : {}}
       >
         <motion.div
@@ -106,7 +106,7 @@ const Segment: React.FC<SegmentProps> = ({
           transition={{ easings: ["easeOut"], duration: 0.1 }}
           style={{
             position: "absolute",
-            transition: "all 0.2s ease",
+            transition: "width 200ms ease, background-color 200ms ease",
             top: 0,
             left: 0,
             height,

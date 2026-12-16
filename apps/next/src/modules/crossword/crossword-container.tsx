@@ -821,8 +821,9 @@ export const CrosswordContainer: React.FC = () => {
                             bg={isActive ? clueItemActiveBg : clueItemBg}
                             textAlign="left"
                             onClick={() => handleSelectClue(w)}
-                            transition="all 0.12s"
+                            transition="background-color 120ms ease, border-color 120ms ease, transform 120ms ease"
                             _hover={{ borderColor: clueItemActiveBorder }}
+                            _active={{ transform: "scale(0.99)" }}
                           >
                             <Flex justify="space-between" align="flex-start" gap={3}>
                               <HStack align="flex-start" spacing={2.5} flex="1">
@@ -888,8 +889,9 @@ export const CrosswordContainer: React.FC = () => {
                             bg={isActive ? clueItemActiveBg : clueItemBg}
                             textAlign="left"
                             onClick={() => handleSelectClue(w)}
-                            transition="all 0.12s"
+                            transition="background-color 120ms ease, border-color 120ms ease, transform 120ms ease"
                             _hover={{ borderColor: clueItemActiveBorder }}
+                            _active={{ transform: "scale(0.99)" }}
                           >
                             <Flex justify="space-between" align="flex-start" gap={3}>
                               <HStack align="flex-start" spacing={2.5} flex="1">

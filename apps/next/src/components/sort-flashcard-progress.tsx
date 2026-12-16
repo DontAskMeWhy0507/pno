@@ -211,10 +211,13 @@ const Actionable: React.FC<ActionableProps> = ({
       h="full"
       borderColor={borderColor}
       shadow="md"
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease"
       _hover={{
         transform: "translateY(-2px)",
         borderBottomColor: "blue.200",
+      }}
+      _active={{
+        transform: "translateY(0)",
       }}
       cursor="pointer"
       onClick={onClick}

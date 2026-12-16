@@ -190,7 +190,8 @@ export const AnkiCreateDeckModal: React.FC<AnkiCreateDeckModalProps> = ({
                         borderWidth="2px"
                         borderColor={active ? "blue.400" : borderColor}
                         bg={active ? selectedBg : cardBg}
-                        transition="all 150ms ease"
+                        transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease"
+                        _active={{ transform: "scale(0.98)" }}
                         onClick={() => setSelectedPreset(preset.id)}
                       >
                         <HStack justify="space-between" align="start" mb={1}>

@@ -65,7 +65,7 @@ export const DuplicateAssignmentModal: React.FC<
                   aria-selected={sectionIds.includes(section.id)}
                   display="inline-flex"
                   bg="gray.100"
-                  transition="all 0.15s ease-in-out"
+                  transition="background-color 150ms ease, color 150ms ease, border-color 150ms ease"
                   fontWeight={500}
                   whiteSpace="nowrap"
                   cursor="pointer"

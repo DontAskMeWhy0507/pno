@@ -45,7 +45,8 @@ export const TypeSection = () => {
               }}
               outline="2px solid"
               outlineColor="rgba(75, 131, 255, 0.75)"
-              transition="all ease-in-out 150ms"
+              transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease"
+              _active={{ transform: "scale(0.99)" }}
               cursor="pointer"
             >
               <Stack>

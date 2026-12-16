@@ -251,7 +251,8 @@ export const FavoritesModal: React.FC<FavoritesModalProps> = ({
                       borderWidth="1.5px"
                       borderColor={borderColor}
                       _hover={{ bg: rowHoverBg, borderColor: "blue.400" }}
-                      transition="all 0.15s ease"
+                      _active={{ transform: "scale(0.99)" }}
+                      transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease"
                       cursor="pointer"
                       onClick={() => openFavorite(item)}
                     >

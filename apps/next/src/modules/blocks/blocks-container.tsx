@@ -1322,7 +1322,7 @@ export const BlocksContainer: React.FC = () => {
                         overflow="visible"
                         cursor={answered ? "default" : "pointer"}
                         opacity={answered && !isCorrect && !isSelected ? 0.65 : 1}
-                        transition="all 0.15s ease"
+                        transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease, opacity 150ms ease"
                         _hover={
                           !answered
                             ? {

@@ -916,7 +916,8 @@ export const GravityContainer: React.FC = () => {
                         bg={active ? cardSelectedBg : cardOptionBg}
                         textAlign="left"
                         onClick={() => setAnswerWith(opt.value)}
-                        transition="all 0.12s"
+                        transition="background-color 120ms ease, border-color 120ms ease, transform 120ms ease"
+                        _active={{ transform: "scale(0.98)" }}
                       >
                         <Text fontSize="md" fontWeight={700}>
                           {opt.title}
@@ -951,7 +952,8 @@ export const GravityContainer: React.FC = () => {
                         bg={active ? cardSelectedBg : cardOptionBg}
                         textAlign="left"
                         onClick={() => setDifficulty(lvl)}
-                        transition="all 0.12s"
+                        transition="background-color 120ms ease, border-color 120ms ease, transform 120ms ease"
+                        _active={{ transform: "scale(0.98)" }}
                       >
                         <Text fontSize="md" fontWeight={700}>
                           {cfg.label}

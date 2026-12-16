@@ -1087,7 +1087,7 @@ export const ImportFromAnkiModal: React.FC<ImportFromAnkiModalProps> = ({
                 if (!loading) acceptApkgFile(e.dataTransfer.files?.[0]);
               }}
               _hover={{ borderColor: "orange.400" }}
-              transition="all 0.2s"
+              transition="border-color 200ms ease, background-color 200ms ease"
             >
               <input
                 ref={fileInputRef}

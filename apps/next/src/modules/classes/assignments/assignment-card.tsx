@@ -79,7 +79,8 @@ export const AssignmentCard = (props: AssignmentCardProps) => {
           },
         },
       }}
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease"
+      _active={{ transform: "translateY(0)" }}
       role="group"
     >
       <HStack
