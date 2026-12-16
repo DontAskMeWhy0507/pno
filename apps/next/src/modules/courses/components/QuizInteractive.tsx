@@ -317,12 +317,19 @@ export const QuizInteractive: React.FC<QuizInteractiveProps> = ({
                       borderWidth="2px"
                       borderColor={borderColor}
                       cursor={checked[q.id] ? "default" : "pointer"}
-                      transition="all 0.15s ease"
+                      transition="background-color 150ms ease, border-color 150ms ease, transform 150ms ease"
                       _hover={
                         checked[q.id]
                           ? undefined
                           : { bg: isSelected ? selectedBg : optionHoverBg }
                       }
+                      _active={
+                        checked[q.id] ? undefined : { transform: "scale(0.99)" }
+                      }
+                      _focusVisible={{
+                        outline: "none",
+                        boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+                      }}
                       onClick={() => handleSelect(q.id, idx)}
                       aria-pressed={isSelected}
                     >

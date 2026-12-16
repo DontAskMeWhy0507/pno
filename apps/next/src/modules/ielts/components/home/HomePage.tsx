@@ -198,13 +198,16 @@ const UnifiedIeltsCard: FC<UnifiedIeltsCardProps> = ({
       borderWidth="2px"
       shadow="lg"
       cursor="pointer"
-      transition="all ease-in-out 150ms"
+      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
       zIndex={menuOpen ? 30 : 25}
       position="relative"
       onClick={onOpenDetail}
       _hover={{
         transform: 'translateY(-2px)',
         borderBottomColor: statusType === 'in_progress' ? 'emerald.400' : 'blue.400',
+      }}
+      _active={{
+        transform: 'translateY(0)',
       }}
     >
       <Flex justifyContent="space-between" flexDir="column" h="full" gap={4}>
@@ -1632,11 +1635,14 @@ export const HomePage: FC<HomePageProps> = ({
                           borderWidth="2px"
                           shadow="lg"
                           cursor="pointer"
-                          transition="all ease-in-out 150ms"
+                          transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
                           onClick={() => handleOpenCollection(col.name)}
                           _hover={{
                             transform: 'translateY(-2px)',
                             borderBottomColor: 'blue.400',
+                          }}
+                          _active={{
+                            transform: 'translateY(0)',
                           }}
                         >
                           <Flex

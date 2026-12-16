@@ -267,7 +267,9 @@ a,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  button:active {
+  button:active,
+  .workspace-card-subgrid:hover,
+  .workspace-card-subgrid:active {
     transform: none !important;
   }
 }

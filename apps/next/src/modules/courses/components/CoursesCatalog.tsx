@@ -898,11 +898,14 @@ export const CoursesCatalog: React.FC<CoursesCatalogProps> = ({
                       rounded="2xl"
                       p={4}
                       shadow="sm"
-                      transition="all 0.15s ease"
+                      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
                       _hover={{
                         borderColor: "blue.400",
                         transform: "translateY(-3px)",
                         shadow: "lg",
+                      }}
+                      _active={{
+                        transform: "translateY(0)",
                       }}
                       display="flex"
                       flexDirection="column"

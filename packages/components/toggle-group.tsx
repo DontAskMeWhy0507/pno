@@ -90,6 +90,10 @@ ToggleGroup.Tab = forwardRef(function ToggleGroupTab(
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
+    transition: "background-color 150ms ease",
+    _focusVisible: {
+      boxShadow: "0 0 0 3px rgba(66, 153, 225, 0.55)",
+    },
     ...styles.tab,
   };
 

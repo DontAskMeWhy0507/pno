@@ -206,7 +206,12 @@ const OrganizationTabList = () => {
           height={height}
           rounded="md"
           transform={transform}
-          transition="all 0.15s ease-in-out"
+          transition="transform 150ms ease-in-out, width 150ms ease-in-out, height 150ms ease-in-out, opacity 150ms ease-in-out"
+          sx={{
+            "@media (prefers-reduced-motion: reduce)": {
+              transition: "opacity 150ms ease-in-out",
+            },
+          }}
           opacity={hasHover ? 1 : 0}
         />
         {tabContent.map(
@@ -278,7 +283,7 @@ export const SkeletonTab = forwardRef(function SkeletonTab(
         fontWeight={600}
         pb="4"
         pt="6px"
-        transition="all 0.15s ease-in-out"
+        transition="color 150ms ease-in-out"
         color={hover ? "gray.900" : "gray.500"}
         borderBottomWidth={0}
         position="relative"
