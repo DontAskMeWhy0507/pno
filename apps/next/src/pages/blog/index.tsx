@@ -1,30 +1,35 @@
-import type { GetStaticProps } from "next";
+import type { GetServerSideProps } from "next";
 import React from "react";
 
+import { getServerAuthSession } from "@pno/auth";
 import { HeadSeo } from "@pno/components/head-seo";
 
 import { PageWrapper } from "../../common/page-wrapper";
-import { WithFooter } from "../../components/with-footer";
 import { getLayout } from "../../layouts/main-layout";
-import { BlogCatalogApp } from "../../modules/blog/BlogCatalogApp";
-import { fetchAllBlogPosts } from "../../modules/blog/sanity";
-import type { BlogPostSummary } from "../../modules/blog/types";
+import { JournalWorkspaceApp } from "../../modules/blog/JournalWorkspaceApp";
+import {
+  type JournalCategoryDto,
+  type JournalNoteDetail,
+  type JournalNoteSummary,
+  getJournalNoteById,
+  listJournalWorkspace,
+} from "../../modules/blog/journal";
 
 interface BlogIndexPageProps {
-  posts: BlogPostSummary[];
-  studioUrl: string | null;
+  authenticated: boolean;
+  initialNotes: JournalNoteSummary[];
+  initialCategories: JournalCategoryDto[];
+  initialActiveNote: JournalNoteDetail | null;
 }
 
-const BlogIndexPage = ({ posts, studioUrl }: BlogIndexPageProps) => {
+const BlogIndexPage = (props: BlogIndexPageProps) => {
   return (
     <>
       <HeadSeo
-        title="Blog"
-        description="Long-form protocols, research notes, and evidence-based guides."
+        title="Journal & Notes"
+        description="Private Notion-style journal with instant auto-save and Markdown live preview."
       />
-      <WithFooter>
-        <BlogCatalogApp posts={posts} studioUrl={studioUrl} />
-      </WithFooter>
+      <JournalWorkspaceApp {...props} />
     </>
   );
 };
@@ -34,15 +39,36 @@ BlogIndexPage.PageWrapper = PageWrapper;
 
 export default BlogIndexPage;
 
-export const getStaticProps: GetStaticProps<BlogIndexPageProps> = async () => {
-  const posts = await fetchAllBlogPosts();
-  const studioUrl = process.env.NEXT_PUBLIC_SANITY_STUDIO_URL?.trim() || null;
+export const getServerSideProps: GetServerSideProps<BlogIndexPageProps> = async (
+  context,
+) => {
+  const session = await getServerAuthSession({
+    req: context.req,
+    res: context.res,
+  });
+  const userId = session?.user?.id;
+  if (!userId) {
+    return {
+      props: {
+        authenticated: false,
+        initialNotes: [],
+        initialCategories: [],
+        initialActiveNote: null,
+      },
+    };
+  }
+
+  const { notes, categories } = await listJournalWorkspace(userId);
+  const initialActiveNote = notes[0]
+    ? await getJournalNoteById(userId, notes[0].id)
+    : null;
 
   return {
     props: {
-      posts,
-      studioUrl,
+      authenticated: true,
+      initialNotes: notes,
+      initialCategories: categories,
+      initialActiveNote,
     },
-    revalidate: 300,
   };
 };

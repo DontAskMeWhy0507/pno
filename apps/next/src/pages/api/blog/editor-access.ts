@@ -2,11 +2,6 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 import { getServerAuthSession } from "@pno/auth";
 
-import {
-  canEditBlog,
-  isSanityWriteConfigured,
-} from "../../../modules/blog/auth";
-
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -17,15 +12,9 @@ export default async function handler(
   }
 
   const session = await getServerAuthSession({ req, res });
-  if (!session?.user) {
-    return res.status(200).json({
-      canEdit: false,
-      writeConfigured: false,
-    });
-  }
-
+  const canEdit = Boolean(session?.user?.id);
   return res.status(200).json({
-    canEdit: canEditBlog(session.user.email),
-    writeConfigured: isSanityWriteConfigured(),
+    canEdit,
+    writeConfigured: canEdit,
   });
 }

@@ -109,6 +109,9 @@ model User {
   personalTracker PersonalTracker?
   userFavorites   UserFavorites?
 
+  journalCategories JournalCategory[]
+  journalNotes      JournalNote[]
+
   @@index([organizationId])
   @@index([type])
 }
@@ -1005,4 +1008,44 @@ model UserFavorites {
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model JournalCategory {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String   @db.VarChar(120)
+  slug      String   @db.VarChar(191)
+  color     String   @default("blue") @db.VarChar(32)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notes JournalNote[]
+
+  @@unique([userId, slug])
+  @@index([userId])
+}
+
+model JournalNote {
+  id                String   @id @default(cuid())
+  userId            String
+  categoryId        String?
+  title             String   @db.VarChar(255)
+  slug              String   @db.VarChar(191)
+  markdownContent   String   @db.LongText
+  excerpt           String?  @db.VarChar(600)
+  coverImageUrl     String?  @db.VarChar(1024)
+  tags              Json?
+  pinned            Boolean  @default(false)
+  showHealthVisuals Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category JournalCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, slug])
+  @@index([userId, updatedAt])
+  @@index([userId, pinned])
+  @@index([categoryId])
 }
