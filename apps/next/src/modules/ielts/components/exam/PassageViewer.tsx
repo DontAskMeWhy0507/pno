@@ -18,6 +18,11 @@ interface FloatingMenuPosition {
   visible: boolean;
 }
 
+const MENU_HEIGHT = 38;
+const MENU_WIDTH = 176;
+const MENU_GAP = 8;
+const MENU_EDGE_PADDING = 10;
+
 function renderMarkdownText(text: string) {
   if (!text) return null;
   let cleaned = text;
@@ -68,18 +73,46 @@ export const PassageViewer: FC<PassageViewerProps> = ({
       return;
     }
 
-    // Check if selection is within this passage container
-    if (containerRef.current && containerRef.current.contains(selection.anchorNode)) {
+    const container = containerRef.current;
+    // Check that the entire selection stays inside this passage container
+    if (
+      container &&
+      container.contains(selection.anchorNode) &&
+      container.contains(selection.focusNode)
+    ) {
       const range = selection.getRangeAt(0);
       const rect = range.getBoundingClientRect();
-      const containerRect = containerRef.current.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      const scrollTop = container.scrollTop;
+
+      // Flip below the selection if there isn't enough room above (prevents top clipping)
+      const spaceAbove = rect.top - containerRect.top;
+      const rawTop =
+        spaceAbove < MENU_HEIGHT + MENU_GAP + MENU_EDGE_PADDING
+          ? rect.bottom - containerRect.top + scrollTop + MENU_GAP
+          : rect.top - containerRect.top + scrollTop - MENU_HEIGHT - MENU_GAP;
+
+      const minTop = scrollTop + MENU_EDGE_PADDING;
+      const maxTop = Math.max(minTop, scrollTop + container.clientHeight - MENU_HEIGHT - MENU_EDGE_PADDING);
+      const top = Math.min(Math.max(rawTop, minTop), maxTop);
+
+      // Clamp horizontally against clientWidth so neither left/right edges nor the scrollbar clip it
+      const desiredLeft = rect.left - containerRect.left + rect.width / 2 - MENU_WIDTH / 2;
+      const maxLeft = Math.max(MENU_EDGE_PADDING, container.clientWidth - MENU_WIDTH - MENU_EDGE_PADDING);
+      const left = Math.min(Math.max(desiredLeft, MENU_EDGE_PADDING), maxLeft);
 
       setFloatingMenu({
-        top: rect.top - containerRect.top + containerRef.current.scrollTop - 42,
-        left: Math.max(10, rect.left - containerRect.left + rect.width / 2 - 80),
+        top,
+        left,
         visible: true,
       });
     } else {
+      setFloatingMenu((prev) => ({ ...prev, visible: false }));
+    }
+  };
+
+  const handleScroll = () => {
+    if (floatingMenu.visible) {
       setFloatingMenu((prev) => ({ ...prev, visible: false }));
     }
   };
@@ -163,6 +196,7 @@ export const PassageViewer: FC<PassageViewerProps> = ({
     <div
       ref={containerRef}
       onMouseUp={handleMouseUp}
+      onScroll={handleScroll}
       className="relative h-full overflow-y-auto px-6 md:px-8 py-6 bg-white text-gray-900 select-text font-sans"
     >
       {/* Floating Highlight Toolbar */}
