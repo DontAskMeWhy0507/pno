@@ -10,7 +10,6 @@ import {
   Button,
   Container,
   Flex,
-  Grid,
   HStack,
   Heading,
   Icon,
@@ -31,7 +30,6 @@ import {
   IconArrowRight,
   IconArticle,
   IconBook2,
-  IconCalendar,
   IconClock,
   IconPlus,
   IconSearch,
@@ -124,19 +122,6 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
     });
   }, [posts, selectedCategory, normalizedQuery]);
 
-  const featuredPost = React.useMemo(
-    () => filteredPosts.find((post) => post.featured) ?? null,
-    [filteredPosts],
-  );
-
-  const gridPosts = React.useMemo(
-    () =>
-      featuredPost
-        ? filteredPosts.filter((post) => post.id !== featuredPost.id)
-        : filteredPosts,
-    [filteredPosts, featuredPost],
-  );
-
   const hasActiveFilters =
     selectedCategory !== "all" || normalizedQuery.length > 0;
 
@@ -144,10 +129,6 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
     setSelectedCategory("all");
     setSearchQuery("");
   };
-
-  const featuredCoverUrl = featuredPost
-    ? getSanityImageUrl(featuredPost.coverImage, 1200)
-    : null;
 
   return (
     <Container maxW="full" px={{ base: 4, md: 8 }} py={{ base: 6, md: 8 }}>
@@ -357,370 +338,197 @@ export const BlogCatalogApp: React.FC<BlogCatalogAppProps> = ({ posts }) => {
             ) : null}
           </Box>
         ) : (
-          <>
-            {/* Featured Post Banner */}
-            {featuredPost ? (
-              <Box
-                as={NextLink}
-                href={`/blog/${encodeURIComponent(featuredPost.slug)}`}
-                display="block"
-                bg={cardBg}
-                borderWidth="1.5px"
-                borderColor={borderColor}
-                rounded="2xl"
-                overflow="hidden"
-                shadow="sm"
-                transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
-                _hover={{
-                  transform: "translateY(-2px)",
-                  shadow: "md",
-                  borderColor: "blue.300",
-                  textDecoration: "none",
-                }}
-                _active={{
-                  transform: "translateY(0)",
-                }}
-              >
-                <Grid
-                  templateColumns={{ base: "1fr", lg: "1.15fr 1fr" }}
-                  alignItems="stretch"
+          <SimpleGrid
+            columns={{ base: 1, md: 2, lg: 3, xl: 4 }}
+            spacing={5}
+          >
+            {filteredPosts.map((post) => {
+              const coverUrl = getSanityImageUrl(post.coverImage, 800);
+              const categoryColor = resolveCategoryColorScheme(
+                post.category?.color,
+              );
+
+              return (
+                <Flex
+                  key={post.id}
+                  as={NextLink}
+                  href={`/blog/${encodeURIComponent(post.slug)}`}
+                  direction="column"
+                  justify="space-between"
+                  bg={cardBg}
+                  borderWidth="1.5px"
+                  borderColor={borderColor}
+                  rounded="2xl"
+                  overflow="hidden"
+                  shadow="sm"
+                  transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
+                  _hover={{
+                    transform: "translateY(-2px)",
+                    shadow: "md",
+                    borderColor: "blue.300",
+                    textDecoration: "none",
+                  }}
+                  _active={{
+                    transform: "translateY(0)",
+                  }}
                 >
-                  <Box
-                    minH={{ base: "200px", md: "260px" }}
-                    bgGradient={placeholderBg}
-                    position="relative"
-                    overflow="hidden"
-                  >
-                    {featuredCoverUrl ? (
-                      <Image
-                        src={featuredCoverUrl}
-                        alt={featuredPost.coverImage?.alt || featuredPost.title}
-                        w="full"
-                        h="full"
-                        objectFit="cover"
-                      />
-                    ) : (
-                      <Flex
-                        h="full"
-                        minH={{ base: "200px", md: "260px" }}
-                        align="center"
-                        justify="center"
-                        direction="column"
-                        p={6}
-                        gap={3}
-                      >
+                  <Box>
+                    <Box
+                      h="160px"
+                      bgGradient={placeholderBg}
+                      overflow="hidden"
+                      borderBottomWidth="1px"
+                      borderColor={borderColor}
+                    >
+                      {coverUrl ? (
+                        <Image
+                          src={coverUrl}
+                          alt={post.coverImage?.alt || post.title}
+                          w="full"
+                          h="full"
+                          objectFit="cover"
+                          loading="lazy"
+                        />
+                      ) : (
                         <Flex
-                          w={14}
-                          h={14}
-                          rounded="2xl"
-                          bg={cardBg}
-                          borderWidth="1px"
-                          borderColor={borderColor}
+                          h="full"
                           align="center"
                           justify="center"
-                          shadow="sm"
+                          direction="column"
+                          gap={2}
+                          p={4}
                         >
                           <Icon
-                            as={IconSparkles}
-                            boxSize={7}
-                            color={`${resolveCategoryColorScheme(
-                              featuredPost.category?.color,
-                            )}.500`}
+                            as={post.featured ? IconSparkles : IconBook2}
+                            boxSize={8}
+                            color={`${categoryColor}.500`}
                           />
+                          <Badge
+                            colorScheme={categoryColor}
+                            variant="subtle"
+                            rounded="full"
+                            fontSize="2xs"
+                            px={2.5}
+                          >
+                            {post.category?.title || "General"}
+                          </Badge>
                         </Flex>
-                        <Badge
-                          colorScheme={resolveCategoryColorScheme(
-                            featuredPost.category?.color,
-                          )}
-                          px={3}
-                          py={1}
-                          rounded="full"
-                          fontSize="xs"
-                        >
-                          {featuredPost.category?.title || "General"}
-                        </Badge>
-                      </Flex>
-                    )}
-                  </Box>
+                      )}
+                    </Box>
 
-                  <Flex
-                    direction="column"
-                    justify="space-between"
-                    p={{ base: 5, md: 7 }}
-                    gap={4}
-                  >
-                    <Stack spacing={3}>
-                      <HStack spacing={2} flexWrap="wrap">
-                        <Badge
-                          colorScheme="yellow"
-                          variant="solid"
-                          px={2.5}
-                          py={0.5}
-                          rounded="full"
-                          fontSize="2xs"
-                          fontWeight={700}
+                    <Stack spacing={2.5} p={4}>
+                      <HStack
+                        justify="space-between"
+                        align="center"
+                        spacing={2}
+                        flexWrap="wrap"
+                      >
+                        <HStack spacing={1.5} flexWrap="wrap">
+                          {post.featured ? (
+                            <Badge
+                              colorScheme="yellow"
+                              variant="solid"
+                              rounded="full"
+                              fontSize="2xs"
+                              fontWeight={700}
+                              px={2}
+                              py={0.5}
+                            >
+                              Featured
+                            </Badge>
+                          ) : null}
+                          <Badge
+                            colorScheme={categoryColor}
+                            variant="subtle"
+                            rounded="full"
+                            fontSize="2xs"
+                            fontWeight={700}
+                            px={2.5}
+                            py={0.5}
+                          >
+                            {post.category?.title || "General"}
+                          </Badge>
+                        </HStack>
+                        <HStack
+                          spacing={1}
+                          fontSize="xs"
+                          color={mutedColor}
                         >
-                          Featured
-                        </Badge>
-                        <Badge
-                          colorScheme={resolveCategoryColorScheme(
-                            featuredPost.category?.color,
-                          )}
-                          variant="subtle"
-                          px={2.5}
-                          py={0.5}
-                          rounded="full"
-                          fontSize="2xs"
-                          fontWeight={700}
-                        >
-                          {featuredPost.category?.title || "General"}
-                        </Badge>
-                        {featuredPost.publishedAt ? (
-                          <HStack spacing={1} fontSize="xs" color={mutedColor}>
-                            <Icon as={IconCalendar} boxSize={3.5} />
-                            <span>
-                              {formatBlogDate(featuredPost.publishedAt)}
-                            </span>
-                          </HStack>
-                        ) : null}
-                        <HStack spacing={1} fontSize="xs" color={mutedColor}>
                           <Icon as={IconClock} boxSize={3.5} />
-                          <span>
-                            {featuredPost.readingTimeMinutes} min read
-                          </span>
+                          <span>{post.readingTimeMinutes} min read</span>
                         </HStack>
                       </HStack>
 
                       <Heading
-                        as="h2"
+                        as="h3"
                         fontFamily={outfit.style.fontFamily}
-                        fontSize={{ base: "xl", md: "2xl" }}
+                        fontSize="md"
                         fontWeight={800}
-                        lineHeight={1.25}
+                        lineHeight={1.3}
+                        noOfLines={2}
                       >
-                        {featuredPost.title}
+                        {post.title}
                       </Heading>
 
-                      {featuredPost.excerpt ? (
-                        <Text fontSize="sm" color={mutedColor} noOfLines={3}>
-                          {featuredPost.excerpt}
+                      {post.excerpt ? (
+                        <Text
+                          fontSize="xs"
+                          color={mutedColor}
+                          lineHeight={1.6}
+                          noOfLines={3}
+                        >
+                          {post.excerpt}
                         </Text>
                       ) : null}
-
-                      {featuredPost.tags.length > 0 ? (
-                        <HStack spacing={1.5} flexWrap="wrap">
-                          {featuredPost.tags.slice(0, 4).map((tag) => (
-                            <Badge
-                              key={tag}
-                              colorScheme="gray"
-                              variant="outline"
-                              rounded="md"
-                              fontSize="2xs"
-                              px={2}
-                              py={0.5}
-                            >
-                              {tag}
-                            </Badge>
-                          ))}
-                        </HStack>
-                      ) : null}
                     </Stack>
+                  </Box>
 
-                    <HStack
-                      color="blue.500"
-                      _dark={{ color: "blue.300" }}
-                      fontWeight={700}
-                      fontSize="sm"
-                      spacing={1.5}
-                    >
-                      <span>Read full article</span>
-                      <Icon as={IconArrowRight} boxSize={4} />
-                    </HStack>
-                  </Flex>
-                </Grid>
-              </Box>
-            ) : null}
+                  <Box px={4} pb={4} pt={1}>
+                    {post.tags.length > 0 ? (
+                      <HStack spacing={1} flexWrap="wrap" mb={3}>
+                        {post.tags.slice(0, 3).map((tag) => (
+                          <Badge
+                            key={tag}
+                            colorScheme="gray"
+                            variant="outline"
+                            rounded="md"
+                            fontSize="2xs"
+                            px={1.5}
+                          >
+                            {tag}
+                          </Badge>
+                        ))}
+                      </HStack>
+                    ) : null}
 
-            {/* Article Cards Grid */}
-            {gridPosts.length > 0 ? (
-              <SimpleGrid
-                columns={{ base: 1, md: 2, lg: 3, xl: 4 }}
-                spacing={5}
-              >
-                {gridPosts.map((post) => {
-                  const coverUrl = getSanityImageUrl(post.coverImage, 800);
-                  const categoryColor = resolveCategoryColorScheme(
-                    post.category?.color,
-                  );
-
-                  return (
                     <Flex
-                      key={post.id}
-                      as={NextLink}
-                      href={`/blog/${encodeURIComponent(post.slug)}`}
-                      direction="column"
                       justify="space-between"
-                      bg={cardBg}
-                      borderWidth="1.5px"
+                      align="center"
+                      pt={2.5}
+                      borderTopWidth="1px"
                       borderColor={borderColor}
-                      rounded="2xl"
-                      overflow="hidden"
-                      shadow="sm"
-                      transition="transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease"
-                      _hover={{
-                        transform: "translateY(-2px)",
-                        shadow: "md",
-                        borderColor: "blue.300",
-                        textDecoration: "none",
-                      }}
-                      _active={{
-                        transform: "translateY(0)",
-                      }}
+                      fontSize="xs"
                     >
-                      <Box>
-                        <Box
-                          h="160px"
-                          bgGradient={placeholderBg}
-                          overflow="hidden"
-                          borderBottomWidth="1px"
-                          borderColor={borderColor}
-                        >
-                          {coverUrl ? (
-                            <Image
-                              src={coverUrl}
-                              alt={post.coverImage?.alt || post.title}
-                              w="full"
-                              h="full"
-                              objectFit="cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <Flex
-                              h="full"
-                              align="center"
-                              justify="center"
-                              direction="column"
-                              gap={2}
-                              p={4}
-                            >
-                              <Icon
-                                as={IconBook2}
-                                boxSize={8}
-                                color={`${categoryColor}.500`}
-                              />
-                              <Badge
-                                colorScheme={categoryColor}
-                                variant="subtle"
-                                rounded="full"
-                                fontSize="2xs"
-                                px={2.5}
-                              >
-                                {post.category?.title || "General"}
-                              </Badge>
-                            </Flex>
-                          )}
-                        </Box>
-
-                        <Stack spacing={2.5} p={4}>
-                          <HStack
-                            justify="space-between"
-                            align="center"
-                            spacing={2}
-                            flexWrap="wrap"
-                          >
-                            <Badge
-                              colorScheme={categoryColor}
-                              variant="subtle"
-                              rounded="full"
-                              fontSize="2xs"
-                              fontWeight={700}
-                              px={2.5}
-                              py={0.5}
-                            >
-                              {post.category?.title || "General"}
-                            </Badge>
-                            <HStack
-                              spacing={1}
-                              fontSize="xs"
-                              color={mutedColor}
-                            >
-                              <Icon as={IconClock} boxSize={3.5} />
-                              <span>{post.readingTimeMinutes} min read</span>
-                            </HStack>
-                          </HStack>
-
-                          <Heading
-                            as="h3"
-                            fontFamily={outfit.style.fontFamily}
-                            fontSize="md"
-                            fontWeight={800}
-                            lineHeight={1.3}
-                            noOfLines={2}
-                          >
-                            {post.title}
-                          </Heading>
-
-                          {post.excerpt ? (
-                            <Text
-                              fontSize="xs"
-                              color={mutedColor}
-                              lineHeight={1.6}
-                              noOfLines={3}
-                            >
-                              {post.excerpt}
-                            </Text>
-                          ) : null}
-                        </Stack>
-                      </Box>
-
-                      <Box px={4} pb={4} pt={1}>
-                        {post.tags.length > 0 ? (
-                          <HStack spacing={1} flexWrap="wrap" mb={3}>
-                            {post.tags.slice(0, 3).map((tag) => (
-                              <Badge
-                                key={tag}
-                                colorScheme="gray"
-                                variant="outline"
-                                rounded="md"
-                                fontSize="2xs"
-                                px={1.5}
-                              >
-                                {tag}
-                              </Badge>
-                            ))}
-                          </HStack>
-                        ) : null}
-
-                        <Flex
-                          justify="space-between"
-                          align="center"
-                          pt={2.5}
-                          borderTopWidth="1px"
-                          borderColor={borderColor}
-                          fontSize="xs"
-                        >
-                          <Text color={mutedColor}>
-                            {post.publishedAt
-                              ? formatBlogDate(post.publishedAt)
-                              : "Article"}
-                          </Text>
-                          <HStack
-                            spacing={1}
-                            color="blue.500"
-                            _dark={{ color: "blue.300" }}
-                            fontWeight={700}
-                          >
-                            <span>Read</span>
-                            <Icon as={IconArrowRight} boxSize={3.5} />
-                          </HStack>
-                        </Flex>
-                      </Box>
+                      <Text color={mutedColor}>
+                        {post.publishedAt
+                          ? formatBlogDate(post.publishedAt)
+                          : "Article"}
+                      </Text>
+                      <HStack
+                        spacing={1}
+                        color="blue.500"
+                        _dark={{ color: "blue.300" }}
+                        fontWeight={700}
+                      >
+                        <span>Read</span>
+                        <Icon as={IconArrowRight} boxSize={3.5} />
+                      </HStack>
                     </Flex>
-                  );
-                })}
-              </SimpleGrid>
-            ) : null}
-          </>
+                  </Box>
+                </Flex>
+              );
+            })}
+          </SimpleGrid>
         )}
       </VStack>
 
