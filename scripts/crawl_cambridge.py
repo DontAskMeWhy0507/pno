@@ -265,8 +265,116 @@ def extract_audioscript_transcripts(soup, ed, test_num, page_url):
             result[p] = f"Cambridge {ed} Listening Test {test_num} - Part {p} Audio Recording"
     return result
 
+def is_content_image_url(src):
+    """Returns True if an image URL belongs to exam content (map/diagram/chart)."""
+    if not src:
+        return False
+    low = src.lower().strip()
+    if low.startswith("data:") or not low.startswith(("http://", "https://")):
+        return False
+    skip_tokens = ("cropped-", "logo", "gravatar", "emoji", "favicon", "artboard-194", "avatar")
+    return not any(tok in low for tok in skip_tokens)
+
+def extract_img_src(el):
+    """Extracts the real image URL from an <img> element (handling lazy-loading attributes)."""
+    for attr in ("data-src", "data-lazy-src", "data-original", "src"):
+        val = (el.get(attr) or "").strip()
+        if is_content_image_url(val):
+            return val
+    return ""
+
+def serialize_data_table(tbl):
+    """
+    If `tbl` is a multi-column data/completion table containing numbered blanks,
+    returns a list of ("table_title", str) / ("table_row", "| c1 | c2 | ...") tuples.
+    Otherwise returns None so caller falls back to normal element traversal.
+    """
+    if tbl.find("table"):
+        return None
+    trs = tbl.find_all("tr", recursive=False)
+    if not trs:
+        tbody = tbl.find("tbody", recursive=False)
+        thead = tbl.find("thead", recursive=False)
+        trs = []
+        if thead:
+            trs.extend(thead.find_all("tr", recursive=False))
+        if tbody:
+            trs.extend(tbody.find_all("tr", recursive=False))
+    if len(trs) < 2:
+        return None
+
+    txt = clean_text(tbl.get_text(" "))
+    if not re.search(r"\b\d{1,2}\s*[£$€]?\s*[.…_—–-]{2,}", txt):
+        return None
+
+    rows = []
+    for tr in trs:
+        cells = []
+        for cell in tr.find_all(["td", "th"], recursive=False):
+            # Preserve inner paragraph / line breaks as <br>
+            p_tags = cell.find_all(["p", "li"], recursive=False)
+            if p_tags:
+                parts = [clean_text(pt.get_text(" ")) for pt in p_tags]
+                parts = [p for p in parts if p]
+                cell_txt = " <br> ".join(parts)
+            else:
+                # Handle <br> tags inside cell
+                raw = str(cell)
+                raw = re.sub(r"<br\s*/?>", " [[BR]] ", raw, flags=re.I)
+                cell_txt = clean_text(BeautifulSoup(raw, "html.parser").get_text(" "))
+                cell_txt = re.sub(r"\s*\[\[BR\]\]\s*", " <br> ", cell_txt).strip(" ")
+                cell_txt = re.sub(r"^(?:<br>\s*)+|(?:\s*<br>)+$", "", cell_txt).strip()
+            cell_txt = cell_txt.replace("|", "/")
+            cells.append(cell_txt)
+        if cells:
+            rows.append(cells)
+
+    if len(rows) < 2:
+        return None
+
+    max_cols = max(len(r) for r in rows)
+    if max_cols < 2:
+        return None
+
+    result = []
+    start_idx = 0
+    # Treat leading single-cell title row as heading text rather than a 1-column table row
+    if len(rows[0]) == 1 and rows[0][0]:
+        result.append(("table_title", rows[0][0].replace(" <br> ", " ")))
+        start_idx = 1
+
+    data_rows = rows[start_idx:]
+    if not data_rows:
+        return None
+    col_count = max(len(r) for r in data_rows)
+    if col_count < 2:
+        return None
+
+    # Pad rows to equal width, then drop columns that are completely empty across all rows
+    padded = [r + [""] * (col_count - len(r)) for r in data_rows]
+    keep_cols = [c for c in range(col_count) if any(r[c].strip() for r in padded)]
+    if len(keep_cols) < 2:
+        return None
+
+    for r in padded:
+        trimmed = [r[c].strip() for c in keep_cols]
+        result.append(("table_row", "| " + " | ".join(trimmed) + " |"))
+
+    return result
+
 def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_reading):
-    """Parses instructions, questions, options, prompts, and sharedContent for a question group."""
+    """Parses instructions, questions, options, prompts, images, and sharedContent for a question group."""
+    group_images = []
+    for stag, stxt in sub_elems:
+        if stag == "img" and stxt not in group_images:
+            group_images.append(stxt)
+    # Remove image markers before parsing text instructions/questions/sharedContent
+    sub_elems = [(stag, stxt) for stag, stxt in sub_elems if stag != "img"]
+
+    # Cambridge 16 Reading Test 4 Q1–6 embeds diagram 01 (Q4–6) before diagram 02 (Q1–3)
+    if is_reading and ed == 16 and test_num == 4 and p_num == 1 and len(group_images) > 1:
+        group_images.sort(key=lambda u: ("-02-" not in u, u))
+
     instr_lines = []
     q_elems = []
     in_questions = False
@@ -278,14 +386,15 @@ def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_readi
     for j, (stag, stxt) in enumerate(sub_elems):
         starts_with_q = any(re.match(rf"^(?:●\s*)?{q}\b", stxt) for q in qs) or any(len(str(q)) == 2 and re.match(rf"^(?:●\s*)?{str(q)[0]}\s+{str(q)[1]}\b", stxt) for q in qs)
         has_blank_q = any(re.search(rf"\b{q}\s*[£$€]?\s*[.…_—–-]{{2,}}", stxt) for q in qs)
-        is_option = (is_heading_group and bool(re.match(r"^(?:[ivxIVX]+)\b[\s.:)]+", stxt))) or bool(re.match(r"^[A-L]\b[\s.:)]+", stxt))
-        is_prompt_line = bool(stxt.strip().endswith("?") or re.match(r"^(?:Which|What|Why|How|Where|Who|The writer|According to|In which|To what)\b", stxt, re.I))
+        is_table_el = stag in ("table_title", "table_row")
+        is_option = (not is_table_el) and ((is_heading_group and bool(re.match(r"^(?:[ivxIVX]+)\b[\s.:)]+", stxt))) or bool(re.match(r"^[A-L]\b[\s.:)]+", stxt)))
+        is_prompt_line = (not is_table_el) and bool(stxt.strip().endswith("?") or re.match(r"^(?:Which|What|Why|How|Where|Who|The writer|According to|In which|To what)\b", stxt, re.I))
 
         if in_questions:
             q_elems.append((stag, stxt))
             if is_prompt_line:
                 shared_prompts.append(stxt)
-        elif starts_with_q or has_blank_q or is_option:
+        elif starts_with_q or has_blank_q or is_option or is_table_el:
             in_questions = True
             q_elems.append((stag, stxt))
         elif stag in ["h2", "h3", "h4"] and j > 0 and not any(kw in stxt.lower() for kw in ["questions", "question", "part", "section", "passage"]):
@@ -318,7 +427,7 @@ def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_readi
         q_type = "MULTIPLE_CHOICE_MULTI"
         std_options = []
     elif any(kw in instr_upper for kw in ["CHOOSE THE CORRECT LETTER", "CHOOSE THE CORRECT OPTION", "A, B, C OR D", "A , B , C", "A, B OR C", "A , B OR C"]):
-        if any(kw in instr_upper for kw in ["BOX", "LIST", "MATCH"]) and not is_word_completion:
+        if re.search(r"\b(?:FROM THE BOX|IN THE BOX|FROM A BOX|LIST|MATCH)\b", instr_upper) and not is_word_completion:
             q_type = "MATCHING"
             std_options = []
         else:
@@ -331,11 +440,37 @@ def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_readi
         q_type = "FILL_IN_BLANK"
         std_options = []
 
+    # Normalize source-site typos where YNNG instructions say TRUE/FALSE (or vice versa)
+    if q_type == "YES_NO_NOT_GIVEN":
+        instructions = re.sub(r"(?im)^TRUE(\s+if\b)", r"YES\1", instructions)
+        instructions = re.sub(r"(?im)^FALSE(\s+if\b)", r"NO\1", instructions)
+    elif q_type == "TRUE_FALSE_NOT_GIVEN":
+        instructions = re.sub(r"(?im)^YES(\s+if\b)", r"TRUE\1", instructions)
+        instructions = re.sub(r"(?im)^NO(\s+if\b)", r"FALSE\1", instructions)
+
     q_map = {q: {"prompt": "", "options": []} for q in qs}
     current_q = None
     shared_options = []
 
     for stag, stxt in q_elems:
+        if stag == "table_row":
+            for q in qs:
+                if re.search(rf"\b{q}\s*[£$€]?\s*[.…_—–-]{{2,}}", stxt) and not q_map[q]["prompt"]:
+                    # Pick the specific cell containing this blank as the prompt
+                    for cell in [c.strip() for c in stxt.strip("|").split("|")]:
+                        if re.search(rf"\b{q}\s*[£$€]?\s*[.…_—–-]{{2,}}", cell):
+                            prompt_clean = clean_text(re.sub(rf"\b{q}\s*[£$€]?\s*[.…_—–-]{{2,}}", "______", cell))
+                            prompt_clean = clean_text(re.sub(r"\s*<br>\s*", " / ", prompt_clean))
+                            prompt_clean = clean_text(re.sub(r"^[●•-]\s*", "", prompt_clean))
+                            q_map[q]["prompt"] = prompt_clean
+                            break
+            continue
+
+        if stag == "table_title":
+            if not summary_title:
+                summary_title = stxt
+            continue
+
         m_q = re.match(r"^(?:●\s*)?(\d+)\b[\s.:)]*(.*)$", stxt)
         m_sp = re.match(r"^(?:●\s*)?([1-4])\s+([0-9])\b[\s.:)]*(.*)$", stxt)
         if m_sp and int(m_sp.group(1) + m_sp.group(2)) in q_map:
@@ -440,9 +575,17 @@ def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_readi
                 roman_list = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
                 options = [{"id": r, "text": f"Heading {r}"} for r in roman_list]
             else:
-                letters = [str(answers.get(x, "")).strip().upper() for x in qs if re.match(r"^[A-Z]$", str(answers.get(x, "")).strip().upper())]
-                max_char = max(letters) if letters else "H"
-                options = [{"id": chr(c), "text": f"Option {chr(c)}"} for c in range(ord("A"), ord(max_char) + 1)]
+                m_range = re.search(r"\bA\s*[-–—]\s*([A-Za-z])\b", instructions)
+                if m_range:
+                    end_raw = m_range.group(1)
+                    # Fix site typo like Cam 18 L T2 "A-l" (lowercase L meaning uppercase I)
+                    end_c = "I" if end_raw == "l" else end_raw.upper()
+                    if ord("B") <= ord(end_c) <= ord("L"):
+                        options = [{"id": chr(c), "text": f"Option {chr(c)}"} for c in range(ord("A"), ord(end_c) + 1)]
+                if not options:
+                    letters = [str(answers.get(x, "")).strip().upper() for x in qs if re.match(r"^[A-Z]$", str(answers.get(x, "")).strip().upper())]
+                    max_char = max(letters) if letters else "H"
+                    options = [{"id": chr(c), "text": f"Option {chr(c)}"} for c in range(ord("A"), ord(max_char) + 1)]
 
         section_name = f"Passage {p_num}" if is_reading else f"Part {p_num}"
         test_type = "Reading" if is_reading else "Listening"
@@ -470,6 +613,10 @@ def process_question_group(sub_elems, qs, answers, ed, test_num, p_num, is_readi
         qg_obj["summaryTitle"] = summary_title
     if shared_options and q_type == "MATCHING":
         qg_obj["wordBank"] = shared_options
+    if group_images:
+        qg_obj["imageUrl"] = group_images[0]
+        if len(group_images) > 1:
+            qg_obj["imageUrls"] = group_images
 
     has_blanks = any(re.search(rf"\b{q_num}\s*[£$€]?\s*[.…_—–-]{{2,}}", stxt) for stag, stxt in q_elems for q_num in qs)
     if q_type == "FILL_IN_BLANK" or has_blanks:
@@ -534,8 +681,13 @@ def crawl_reading_exam(ed, test_num, url):
 
     raw_elements = []
     option_table_children = set()
-    for el in entry.find_all(["h1", "h2", "h3", "h4", "p", "table", "li"]):
-        if el.find_parent(class_="et_pb_toggle"):
+    for el in entry.find_all(["h1", "h2", "h3", "h4", "p", "table", "li", "img"]):
+        if el.find_parent(class_="et_pb_toggle") or el.find_parent("noscript"):
+            continue
+        if el.name == "img":
+            img_src = extract_img_src(el)
+            if img_src:
+                raw_elements.append(("img", img_src))
             continue
         if el in option_table_children:
             continue
@@ -549,6 +701,12 @@ def crawl_reading_exam(ed, test_num, url):
                     if txt:
                         raw_elements.append(("td", txt))
                 for child in el.find_all(["p", "li"]):
+                    option_table_children.add(child)
+                continue
+            table_rows = serialize_data_table(el)
+            if table_rows:
+                raw_elements.extend(table_rows)
+                for child in el.find_all(["h1", "h2", "h3", "h4", "p", "li", "table"]):
                     option_table_children.add(child)
                 continue
             elif el.find_all(["p", "li"]):
@@ -590,6 +748,8 @@ def crawl_reading_exam(ed, test_num, url):
 
         for idx in range(first_qg_idx):
             tag, txt = elems[idx]
+            if tag == "img":
+                continue
             if "you should spend" in txt.lower():
                 continue
             if tag in ["h1", "h2", "h3"] and p_title == f"Reading Passage {p_num}" and len(txt) < 80:
@@ -660,12 +820,27 @@ def crawl_listening_exam(ed, test_num, url):
     transcripts = extract_audioscript_transcripts(soup, ed, test_num, url)
 
     raw_elements = []
-    for el in entry.find_all(["h1", "h2", "h3", "h4", "p", "table", "li"]):
-        if el.find_parent(class_="et_pb_toggle"):
+    handled_table_children = set()
+    for el in entry.find_all(["h1", "h2", "h3", "h4", "p", "table", "li", "img"]):
+        if el.find_parent(class_="et_pb_toggle") or el.find_parent("noscript"):
             continue
-        # Deduplicate tables: if table contains p or li children, skip table tag itself because p/li children provide the clean paragraphs
-        if el.name == "table" and el.find_all(["p", "li"]):
+        if el.name == "img":
+            img_src = extract_img_src(el)
+            if img_src:
+                raw_elements.append(("img", img_src))
             continue
+        if el in handled_table_children:
+            continue
+        if el.name == "table":
+            table_rows = serialize_data_table(el)
+            if table_rows:
+                raw_elements.extend(table_rows)
+                for child in el.find_all(["h1", "h2", "h3", "h4", "p", "li", "table"]):
+                    handled_table_children.add(child)
+                continue
+            # Deduplicate non-data tables: if table contains p or li children, skip table tag itself
+            if el.find_all(["p", "li"]):
+                continue
         txt = clean_text(el.get_text(" "))
         if not txt:
             continue
@@ -801,6 +976,30 @@ def main():
                 raise
 
     sorted_listening = [listening_results[(ed, t)] for ed, t, _ in LISTENING_TESTS]
+
+    # Preserve existing R2-hosted audioUrl values so re-crawls never revert CDN audio links
+    if os.path.exists(listening_output_path):
+        try:
+            with open(listening_output_path, "r", encoding="utf-8") as f:
+                existing_listening = json.load(f)
+            existing_audio = {
+                (ex.get("id"), p.get("partNumber")): p.get("audioUrl", "")
+                for ex in existing_listening
+                for p in ex.get("parts", [])
+                if "r2.dev/" in (p.get("audioUrl") or "")
+            }
+            preserved_count = 0
+            for ex in sorted_listening:
+                for p in ex.get("parts", []):
+                    r2_url = existing_audio.get((ex.get("id"), p.get("partNumber")))
+                    if r2_url:
+                        p["audioUrl"] = r2_url
+                        preserved_count += 1
+            if preserved_count:
+                print(f"✓ Preserved {preserved_count} existing R2 audioUrl values.")
+        except Exception as e:
+            print(f"  Warning: Could not preserve existing R2 audioUrls: {e}")
+
     print(f"\nWriting {len(sorted_listening)} Listening exams to {listening_output_path}...")
     with open(listening_output_path, "w", encoding="utf-8") as f:
         json.dump(sorted_listening, f, ensure_ascii=False, indent=2)

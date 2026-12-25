@@ -210,13 +210,13 @@
           {
             "id": "qg_15_20",
             "title": "Questions 15–20",
-            "instructions": "Questions 15-20\nComplete the table below.\nWrite ONE WORD AND/OR A NUMBER for each answer.\nTimetable for Isle of Man holiday\nActivity\nNotes\nDay 1\nArrive\nIntroduction by manager",
+            "instructions": "Questions 15-20\nComplete the table below.\nWrite ONE WORD AND/OR A NUMBER for each answer.",
             "questions": [
               {
                 "id": "q_15",
                 "orderNumber": 15,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Hotel dining room has view of the ______",
+                "prompt": "Introduction by manager / Hotel dining room has view of the ______",
                 "correctAnswer": "river",
                 "explanation": "Cambridge 15 Listening Test 1, Part 2 (Questions 15–20). Correct answer: 'river'. Verified from official Cambridge answer key."
               },
@@ -261,7 +261,8 @@
                 "explanation": "Cambridge 15 Listening Test 1, Part 2 (Questions 15–20). Correct answer: 'capital'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "Hotel dining room has view of the {{15}}\n\nDay 2\n\nTynwald Exhibition and Peel\n\nTynwald may have been founded in {{16}} not 979.\n\nDay 3\n\nTrip to Snaefell\n\nTravel along promenade in a tram; train to Laxey; train to the {{17}} of Snaefell\n\nDay 4\n\nFree day\n\nCompany provides a {{18}} for local transport and heritage sites.\n\nDay 5\n\nTake the {{19}} railway train from Douglas to Port Erin\n\nFree time, then coach to Castletown – former {{20}} has old castle.\n\nDay 6\n\nLeave\n\nLeave the island by ferry or plane"
+            "summaryTitle": "Timetable for Isle of Man holiday",
+            "sharedContent": "Timetable for Isle of Man holiday\n\n|  | Activity | Notes |\n\n| Day 1 | Arrive | Introduction by manager <br> Hotel dining room has view of the {{15}} |\n\n| Day 2 | Tynwald Exhibition and Peel | Tynwald may have been founded in {{16}} not 979. |\n\n| Day 3 | Trip to Snaefell | Travel along promenade in a tram; train to Laxey; train to the {{17}} of Snaefell |\n\n| Day 4 | Free day | Company provides a {{18}} for local transport and heritage sites. |\n\n| Day 5 | Take the {{19}} railway train from Douglas to Port Erin | Free time, then coach to Castletown – former {{20}} has old castle. |\n\n| Day 6 | Leave | Leave the island by ferry or plane |"
           }
         ]
       },
@@ -843,7 +844,7 @@
               }
             ],
             "summaryTitle": "Festival information",
-            "sharedContent": "Festival information\n\nDate\n\nType of event\n\nDetails\n\n17th\n\na concert\n\nperformers from Canada\n\n18th\n\na ballet\n\ncompany called {{1}}\n\n19th-20th (afternoon)\n\na play\n\ntype of play: a comedy called Jemima has had a good {{2}}\n\n20th (evening)\n\na {{3}} show\n\nshow is called {{4}}"
+            "sharedContent": "Festival information\n\n| Date | Type of event | Details |\n\n| 17th | a concert | performers from Canada |\n\n| 18th | a ballet | company called {{1}} |\n\n| 19th-20th (afternoon) | a play | type of play: a comedy called Jemima has had a good {{2}} |\n\n| 20th (evening) | a {{3}} show | show is called {{4}} |"
           },
           {
             "id": "qg_5_10",
@@ -1046,6 +1047,14 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -1084,6 +1093,14 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -1122,6 +1139,14 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -1160,6 +1185,14 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -1198,6 +1231,14 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -1236,10 +1277,19 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               }
-            ]
+            ],
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-15/listening-test-2-qg_15_20-1.jpg"
           }
         ]
       },
@@ -2810,7 +2860,8 @@
                   }
                 ]
               }
-            ]
+            ],
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-15/listening-test-4-qg_11_16-1.jpg"
           },
           {
             "id": "qg_17_18",
@@ -3574,6 +3625,10 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               },
@@ -3620,6 +3675,10 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               },
@@ -3666,6 +3725,10 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               },
@@ -3712,6 +3775,10 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               },
@@ -3758,6 +3825,10 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               },
@@ -3804,11 +3875,16 @@
                   {
                     "id": "I",
                     "text": "Option I"
+                  },
+                  {
+                    "id": "J",
+                    "text": "Option J"
                   }
                 ]
               }
             ],
-            "summaryTitle": "Plan of Stevenson’s site"
+            "summaryTitle": "Plan of Stevenson’s site",
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-16/listening-test-1-qg_15_20-1.jpg"
           }
         ]
       },
@@ -6434,7 +6510,8 @@
                 ]
               }
             ],
-            "summaryTitle": "Recreation ground after proposed changes"
+            "summaryTitle": "Recreation ground after proposed changes",
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-16/listening-test-4-qg_15_20-1.jpg"
           }
         ]
       },
@@ -7880,7 +7957,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 8",
+                "prompt": "______",
                 "correctAnswer": "quiz",
                 "explanation": "Cambridge 17 Listening Test 2, Part 1 (Questions 8–10). Correct answer: 'quiz'. Verified from official Cambridge answer key."
               },
@@ -7902,7 +7979,7 @@
               }
             ],
             "summaryTitle": "Village social events",
-            "sharedContent": "Village social events\n\nDate\n\nEvent\n\nLocation\n\nHelp needed\n\n19 Oct\n\n{{8}}\n\nVillage hall\n\nproviding refreshments\n\n18 Nov\n\ndance\n\nVillage hall\n\nchecking {{9}}\n\n31 Dec\n\nNew Year’s Eve party\n\nMountfort Hotel\n\ndesigning the {{10}}"
+            "sharedContent": "Village social events\n\n| Date | Event | Location | Help needed |\n\n| 19 Oct | {{8}} | Village hall | providing refreshments |\n\n| 18 Nov | dance | Village hall | checking {{9}} |\n\n| 31 Dec | New Year’s Eve party | Mountfort Hotel | designing the {{10}} |"
           }
         ]
       },
@@ -11593,13 +11670,13 @@
           {
             "id": "qg_6_10",
             "title": "Questions 6–10",
-            "instructions": "Questions 6-10\nComplete the table below.\nWrite ONE WORD AND/OR A NUMBER for each answer.\nLocation\nJob title\nResponsibilities include\nPay and conditions",
+            "instructions": "Questions 6-10\nComplete the table below.\nWrite ONE WORD AND/OR A NUMBER for each answer.",
             "questions": [
               {
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "______ Street",
                 "correctAnswer": "Wivenhoe",
                 "explanation": "Cambridge 18 Listening Test 2, Part 1 (Questions 6–10). Correct answer: 'Wivenhoe'. Verified from official Cambridge answer key."
               },
@@ -11607,7 +11684,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Making sure ______ is clean",
+                "prompt": "Checking portions, etc. are correct / Making sure ______ is clean",
                 "correctAnswer": "equipment",
                 "explanation": "Cambridge 18 Listening Test 2, Part 1 (Questions 6–10). Correct answer: 'equipment'. Verified from official Cambridge answer key."
               },
@@ -11615,7 +11692,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Starting salary ______ per hour",
+                "prompt": "Starting salary ______ per hour / Start work at 5.30 a.m.",
                 "correctAnswer": "9.75",
                 "explanation": "Cambridge 18 Listening Test 2, Part 1 (Questions 6–10). Correct answer: '9.75'. Verified from official Cambridge answer key."
               },
@@ -11623,7 +11700,7 @@
                 "id": "q_9",
                 "orderNumber": 9,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Maintaining stock and organising ______",
+                "prompt": "Supporting senior chefs / Maintaining stock and organising ______",
                 "correctAnswer": "deliveries",
                 "explanation": "Cambridge 18 Listening Test 2, Part 1 (Questions 6–10). Correct answer: 'deliveries'. Verified from official Cambridge answer key."
               },
@@ -11631,12 +11708,12 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "No work on a ______ once a month",
+                "prompt": "Annual salary £23,000 / No work on a ______ once a month",
                 "correctAnswer": "Sunday",
                 "explanation": "Cambridge 18 Listening Test 2, Part 1 (Questions 6–10). Correct answer: 'Sunday'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "{{6}} Street\n\nBreakfast supervisor\n\nChecking portions, etc. are correct\n\nMaking sure {{7}} is clean\n\nStarting salary {{8}} per hour\n\nStart work at 5.30 a.m.\n\nCity Road\n\nJunior chef\n\nSupporting senior chefs\n\nMaintaining stock and organising {{9}}\n\nAnnual salary £23,000\n\nNo work on a {{10}} once a month"
+            "sharedContent": "| Location | Job title | Responsibilities include | Pay and conditions |\n\n| {{6}} Street | Breakfast supervisor | Checking portions, etc. are correct <br> Making sure {{7}} is clean | Starting salary {{8}} per hour <br> Start work at 5.30 a.m. |\n\n| City Road | Junior chef | Supporting senior chefs <br> Maintaining stock and organising {{9}} | Annual salary £23,000 <br> No work on a {{10}} once a month |"
           }
         ]
       },
@@ -11829,6 +11906,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -11871,6 +11952,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -11913,6 +11998,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -11955,6 +12044,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -11997,6 +12090,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -12039,10 +12136,15 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               }
-            ]
+            ],
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-18/listening-test-2-qg_15_20-1.jpg"
           }
         ]
       },
@@ -12550,13 +12652,13 @@
           {
             "id": "qg_5_10",
             "title": "Questions 5–10",
-            "instructions": "Questions 5-10\nComplete the table below.\nWrite NO MORE THAN TWO WORDS for each answer.\nPhotography competitions\nTitle of competition\nInstructions\nFeedback to Dan",
+            "instructions": "Questions 5-10\nComplete the table below.\nWrite NO MORE THAN TWO WORDS for each answer.",
             "questions": [
               {
                 "id": "q_5",
                 "orderNumber": 5,
                 "type": "FILL_IN_BLANK",
-                "prompt": "‘",
+                "prompt": "Question 5",
                 "correctAnswer": "Domestic Life",
                 "explanation": "Cambridge 18 Listening Test 3, Part 1 (Questions 5–10). Correct answer: 'Domestic Life'. Verified from official Cambridge answer key."
               },
@@ -12580,7 +12682,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "‘",
+                "prompt": "Question 8",
                 "correctAnswer": "Animal Magic",
                 "explanation": "Cambridge 18 Listening Test 3, Part 1 (Questions 5–10). Correct answer: 'Animal Magic'. Verified from official Cambridge answer key."
               },
@@ -12601,7 +12703,8 @@
                 "explanation": "Cambridge 18 Listening Test 3, Part 1 (Questions 5–10). Correct answer: 'dark'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "{{5}} ‘………………’\n\nA scene in the home\n\nThe picture’s composition was not good.\n\n‘Beautiful Sunsets’\n\nScene must show some {{6}}\n\nThe {{7}} was wrong.\n\n{{8}} ‘………………’\n\nScene must show {{9}}\n\nThe photograph was too {{10}} ."
+            "summaryTitle": "Photography competitions",
+            "sharedContent": "Photography competitions\n\n| Title of competition | Instructions | Feedback to Dan |\n\n| {{5}} ‘………………’ | A scene in the home | The picture’s composition was not good. |\n\n| ‘Beautiful Sunsets’ | Scene must show some {{6}} | The {{7}} was wrong. |\n\n| 8 ‘………………’ | Scene must show {{9}} | The photograph was too {{10}} . |\n\n● {{8}}"
           }
         ]
       },
@@ -14662,6 +14765,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -14700,6 +14807,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -14738,6 +14849,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -14776,6 +14891,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -14814,10 +14933,15 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               }
-            ]
+            ],
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-19/listening-test-1-qg_16_20-1.jpg"
           }
         ]
       },
@@ -15395,7 +15519,7 @@
                 "id": "q_2",
                 "orderNumber": 2,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 2",
+                "prompt": "______",
                 "correctAnswer": "beginners",
                 "explanation": "Cambridge 19 Listening Test 2, Part 1 (Questions 1–6). Correct answer: 'beginners'. Verified from official Cambridge answer key."
               },
@@ -15403,7 +15527,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "the ______",
+                "prompt": "the ______ / 4 ………………… Street / First floor, Room T347",
                 "correctAnswer": "college",
                 "explanation": "Cambridge 19 Listening Test 2, Part 1 (Questions 1–6). Correct answer: 'college'. Verified from official Cambridge answer key."
               },
@@ -15411,7 +15535,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 4",
+                "prompt": "the 3 ………………… / ______ Street / First floor, Room T347",
                 "correctAnswer": "New",
                 "explanation": "Cambridge 19 Listening Test 2, Part 1 (Questions 1–6). Correct answer: 'New'. Verified from official Cambridge answer key."
               },
@@ -15433,7 +15557,7 @@
               }
             ],
             "summaryTitle": "Guitar Group",
-            "sharedContent": "Guitar Group\n\nCoordinator:\n\nGary {{1}}\n\nLevel:\n\n{{2}}\n\nPlace:\n\nthe {{3}}\n\n{{4}} Street\n\nFirst floor, Room T347\n\nTime:\n\nThursday morning at {{5}}\n\nRecommended website:\n\n‘The perfect {{6}}’"
+            "sharedContent": "Guitar Group\n\n| Coordinator: | Gary {{1}} |\n\n| Level: | {{2}} |\n\n| Place: | the {{3}} <br> {{4}} Street <br> First floor, Room T347 |\n\n| Time: | Thursday morning at {{5}} |\n\n| Recommended website: | ‘The perfect {{6}}’ |"
           },
           {
             "id": "qg_7_10",
@@ -15468,12 +15592,13 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "minutes",
+                "prompt": "playing together, then ______",
                 "correctAnswer": "alone",
                 "explanation": "Cambridge 19 Listening Test 2, Part 1 (Questions 7–10). Correct answer: 'alone'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "A typical 45-minute guitar lesson\n\nTime\n\nActivity\n\nNotes\n\n5 minutes\n\ntuning guitars\n\nusing an app or by {{7}}\n\n10 minutes\n\nstrumming chords using our thumbs\n\nkeeping time while the teacher is {{8}}\n\n15 minutes\n\nplaying songs\n\noften listening to a {{9}} of a song\n\n10 minutes\n\nplaying single notes and simple tunes\n\nplaying together, then {{10}}\n\n5 minutes\n\nnoting things to practise at home"
+            "summaryTitle": "A typical 45-minute guitar lesson",
+            "sharedContent": "A typical 45-minute guitar lesson\n\n| Time | Activity | Notes |\n\n| 5 minutes | tuning guitars | using an app or by {{7}} |\n\n| 10 minutes | strumming chords using our thumbs | keeping time while the teacher is {{8}} |\n\n| 15 minutes | playing songs | often listening to a {{9}} of a song |\n\n| 10 minutes | playing single notes and simple tunes | playing together, then {{10}} |\n\n| 5 minutes | noting things to practise at home |  |"
           }
         ]
       },
@@ -16271,7 +16396,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Shopping \n \n \n \n \n To buy \n Other ideas \n \n \n Fish market \n a dozen prawns \n a handful of ______ (type of seaweed) \n \n \n Organic shop \n beans and a 8 ……………… for dessert \n spices and 9 ……………… \n \n \n Bakery \n a brown loaf \n a 10 ……………… tart",
+                "prompt": "a handful of ______ (type of seaweed)",
                 "correctAnswer": "samphire",
                 "explanation": "Cambridge 19 Listening Test 3, Part 1 (Questions 7–10). Correct answer: 'samphire'. Verified from official Cambridge answer key."
               },
@@ -16279,7 +16404,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 8",
+                "prompt": "beans and a ______ for dessert",
                 "correctAnswer": "melon",
                 "explanation": "Cambridge 19 Listening Test 3, Part 1 (Questions 7–10). Correct answer: 'melon'. Verified from official Cambridge answer key."
               },
@@ -16287,7 +16412,7 @@
                 "id": "q_9",
                 "orderNumber": 9,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 9",
+                "prompt": "spices and ______",
                 "correctAnswer": "coconut",
                 "explanation": "Cambridge 19 Listening Test 3, Part 1 (Questions 7–10). Correct answer: 'coconut'. Verified from official Cambridge answer key."
               },
@@ -16295,12 +16420,13 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 10",
+                "prompt": "a ______ tart",
                 "correctAnswer": "strawberry",
                 "explanation": "Cambridge 19 Listening Test 3, Part 1 (Questions 7–10). Correct answer: 'strawberry'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "Shopping \n \n \n \n \n To buy \n Other ideas \n \n \n Fish market \n a dozen prawns \n a handful of {{7}} (type of seaweed) \n \n \n Organic shop \n beans and a {{8}} for dessert \n spices and {{9}} \n \n \n Bakery \n a brown loaf \n a {{10}} tart\n\nShopping"
+            "summaryTitle": "Shopping",
+            "sharedContent": "Shopping\n\n|  | To buy | Other ideas |\n\n| Fish market | a dozen prawns | a handful of {{7}} (type of seaweed) |\n\n| Organic shop | beans and a {{8}} for dessert | spices and {{9}} |\n\n| Bakery | a brown loaf | a {{10}} tart |"
           }
         ]
       },
@@ -17248,7 +17374,7 @@
                 "id": "q_1",
                 "orderNumber": 1,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 1",
+                "prompt": "______",
                 "correctAnswer": "Kaeden",
                 "explanation": "Cambridge 19 Listening Test 4, Part 1 (Questions 1–6). Correct answer: 'Kaeden'. Verified from official Cambridge answer key."
               },
@@ -17264,7 +17390,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "to give ______ number",
+                "prompt": "to give ______ number / to collect 4 …………………",
                 "correctAnswer": "passport",
                 "explanation": "Cambridge 19 Listening Test 4, Part 1 (Questions 1–6). Correct answer: 'passport'. Verified from official Cambridge answer key."
               },
@@ -17272,7 +17398,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "to collect ______",
+                "prompt": "to give 3 ………………… number / to collect ______",
                 "correctAnswer": "uniform",
                 "explanation": "Cambridge 19 Listening Test 4, Part 1 (Questions 1–6). Correct answer: 'uniform'. Verified from official Cambridge answer key."
               },
@@ -17288,13 +17414,13 @@
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "______",
                 "correctAnswer": "0412 665 903",
                 "explanation": "Cambridge 19 Listening Test 4, Part 1 (Questions 1–6). Correct answer: '0412 665 903'. Verified from official Cambridge answer key."
               }
             ],
             "summaryTitle": "First day at work",
-            "sharedContent": "First day at work\n\n{{1}}\n\n● Where to leave coat and bag:\n\nuse {{2}} in staffroom\n\n● See Tiffany in HR:\n\nto give {{3}} number\n\nto collect {{4}}\n\n● Location of HR office:\n\non {{5}} floor\n\n● Supervisor’s mobile number:\n\n{{6}}"
+            "sharedContent": "First day at work\n\n| ● Name of supervisor: | {{1}} |\n\n| ● Where to leave coat and bag: | use {{2}} in staffroom |\n\n| ● See Tiffany in HR: | to give {{3}} number <br> to collect {{4}} |\n\n| ● Location of HR office: | on {{5}} floor |\n\n| ● Supervisor’s mobile number: | {{6}} |"
           },
           {
             "id": "qg_7_10",
@@ -17335,7 +17461,7 @@
               }
             ],
             "summaryTitle": "Responsibilities",
-            "sharedContent": "Responsibilities\n\nTask 1\n\nTask 2\n\nNotes\n\nBakery section\n\nCheck sell-by dates\n\nChange price labels\n\nUse {{7}} labels\n\nSushi takeaway counter\n\nRe-stock with {{8}} boxes if needed\n\nWipe preparation area and clean the sink\n\nDo not clean any knives\n\nMeat and fish counters\n\nClean the serving area, including the weighing scales\n\nCollect {{9}} for the fish from the cold-room\n\nMust wear special {{10}}"
+            "sharedContent": "Responsibilities\n\n|  | Task 1 | Task 2 | Notes |\n\n| Bakery section | Check sell-by dates | Change price labels | Use {{7}} labels |\n\n| Sushi takeaway counter | Re-stock with {{8}} boxes if needed | Wipe preparation area and clean the sink | Do not clean any knives |\n\n| Meat and fish counters | Clean the serving area, including the weighing scales | Collect {{9}} for the fish from the cold-room | Must wear special {{10}} |"
           }
         ]
       },
@@ -18119,7 +18245,7 @@
           {
             "id": "qg_1_10",
             "title": "Questions 1–10",
-            "instructions": "Questions 1–10\nComplete the notes below.\nWrite ONE WORD AND/OR A NUMBER for each answer.\nName of restaurant\nLocation\nReason for recommendation\nOther comments\nThe Junction\nGreyson Street, near the station",
+            "instructions": "Questions 1–10\nComplete the notes below.\nWrite ONE WORD AND/OR A NUMBER for each answer.",
             "questions": [
               {
                 "id": "q_1",
@@ -18133,7 +18259,7 @@
                 "id": "q_2",
                 "orderNumber": 2,
                 "type": "FILL_IN_BLANK",
-                "prompt": "The ______ is a good place for a drink",
+                "prompt": "Quite expensive / The ______ is a good place for a drink",
                 "correctAnswer": "roof",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'roof'. Verified from official Cambridge answer key."
               },
@@ -18141,7 +18267,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 3",
+                "prompt": "______ food, good for sharing",
                 "correctAnswer": "Spanish",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'Spanish'. Verified from official Cambridge answer key."
               },
@@ -18149,7 +18275,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 4",
+                "prompt": "Staff are very friendly / Need to pay £50 deposit / A limited selection of ______ food on the menu",
                 "correctAnswer": "vegetarian",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'vegetarian'. Verified from official Cambridge answer key."
               },
@@ -18173,7 +18299,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "All the ______ are very good",
+                "prompt": "A famous chef / All the ______ are very good / Only uses 8 _______ ingredients",
                 "correctAnswer": "reviews",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'reviews'. Verified from official Cambridge answer key."
               },
@@ -18181,7 +18307,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Only uses ______ ingredients",
+                "prompt": "A famous chef / All the 7 _______ are very good / Only uses ______ ingredients",
                 "correctAnswer": "local",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'local'. Verified from official Cambridge answer key."
               },
@@ -18189,7 +18315,7 @@
                 "id": "q_9",
                 "orderNumber": 9,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Set lunch costs £ ______ per person",
+                "prompt": "Set lunch costs £ ______ per person / Portions probably of 10 _______ size",
                 "correctAnswer": "30/thirty",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: '30/thirty'. Verified from official Cambridge answer key."
               },
@@ -18197,12 +18323,12 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Portions probably of ______ size",
+                "prompt": "Set lunch costs £ 9 _______ per person / Portions probably of ______ size",
                 "correctAnswer": "average",
                 "explanation": "Cambridge 20 Listening Test 1, Part 1 (Questions 1–10). Correct answer: 'average'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "Good for people who are especially keen on {{1}}\n\nQuite expensive\n\nThe {{2}} is a good place for a drink\n\nPaloma\n\nIn Bow Street next to the cinema\n\n{{3}} food, good for sharing\n\nStaff are very friendly\n\nNeed to pay £50 deposit\n\nA limited selection of {{4}} food on the menu\n\nThe {{5}}\n\nAt the top of a {{6}}\n\nA famous chef\n\nAll the {{7}} are very good\n\nOnly uses {{8}} ingredients\n\nSet lunch costs £ {{9}} per person\n\nPortions probably of {{10}} size"
+            "sharedContent": "| Name of restaurant | Location | Reason for recommendation | Other comments |\n\n| The Junction | Greyson Street, near the station | Good for people who are especially keen on {{1}} | Quite expensive <br> The {{2}} is a good place for a drink |\n\n| Paloma | In Bow Street next to the cinema | {{3}} food, good for sharing | Staff are very friendly <br> Need to pay £50 deposit <br> A limited selection of {{4}} food on the menu |\n\n| The {{5}} | At the top of a {{6}} | A famous chef <br> All the {{7}} are very good <br> Only uses {{8}} ingredients | Set lunch costs £ {{9}} per person <br> Portions probably of {{10}} size |"
           }
         ]
       },
@@ -19923,7 +20049,7 @@
                 "id": "q_2",
                 "orderNumber": 2,
                 "type": "FILL_IN_BLANK",
-                "prompt": "The furniture is very ______",
+                "prompt": "The furniture is very ______ / Delivers in 1-2 days / Special offer: / free 3 ______ with every living room set",
                 "correctAnswer": "modern",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'modern'. Verified from official Cambridge answer key."
               },
@@ -19931,7 +20057,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "free ______ with every living room set",
+                "prompt": "The furniture is very 2 ______ / Delivers in 1-2 days / Special offer: / free ______ with every living room set",
                 "correctAnswer": "lamp",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'lamp'. Verified from official Cambridge answer key."
               },
@@ -19939,7 +20065,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 4",
+                "prompt": "______ and Oliver",
                 "correctAnswer": "Aaron",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'Aaron'. Verified from official Cambridge answer key."
               },
@@ -19947,7 +20073,7 @@
                 "id": "q_5",
                 "orderNumber": 5,
                 "type": "FILL_IN_BLANK",
-                "prompt": "12% monthly free for ______",
+                "prompt": "Mid-range prices / 12% monthly free for ______",
                 "correctAnswer": "damage",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'damage'. Verified from official Cambridge answer key."
               },
@@ -19963,7 +20089,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Must have own ______",
+                "prompt": "Must have own ______ / Minimum contract length: six months",
                 "correctAnswer": "insurance",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'insurance'. Verified from official Cambridge answer key."
               },
@@ -19971,7 +20097,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 8",
+                "prompt": "______ Rentals",
                 "correctAnswer": "space/ Space",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'space/ Space'. Verified from official Cambridge answer key."
               },
@@ -19987,13 +20113,13 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 10",
+                "prompt": "______ are allowed within 7 days of delivery",
                 "correctAnswer": "exchanges",
                 "explanation": "Cambridge 20 Listening Test 3, Part 1 (Questions 1–10). Correct answer: 'exchanges'. Verified from official Cambridge answer key."
               }
             ],
             "summaryTitle": "Furniture Rental Companies",
-            "sharedContent": "Furniture Rental Companies\n\nName of company\n\nInformation about costs\n\nAdditional notes\n\nPeak Rentals\n\nPrices range from $105 to $ {{1}} per room per month.\n\nThe furniture is very {{2}}\n\nDelivers in 1-2 days\n\nSpecial offer:\n\nfree {{3}} with every living room set\n\n{{4}} and Oliver\n\nMid-range prices\n\n12% monthly free for {{5}}\n\nAlso offers a cleaning service\n\nLarch Furniture\n\nOffers cheapest prices for renting furniture and {{6}} items\n\nMust have own {{7}}\n\nMinimum contract length: six months\n\n{{8}} Rentals\n\nSee the {{9}} for the most up-to-date prices\n\n{{10}} are allowed within 7 days of delivery"
+            "sharedContent": "Furniture Rental Companies\n\n| Name of company | Information about costs | Additional notes |\n\n| Peak Rentals | Prices range from $105 to $ {{1}} per room per month. | The furniture is very {{2}} <br> Delivers in 1-2 days <br> Special offer: <br> free {{3}} with every living room set |\n\n| {{4}} and Oliver | Mid-range prices <br> 12% monthly free for {{5}} | Also offers a cleaning service |\n\n| Larch Furniture | Offers cheapest prices for renting furniture and {{6}} items | Must have own {{7}} <br> Minimum contract length: six months |\n\n| {{8}} Rentals | See the {{9}} for the most up-to-date prices | {{10}} are allowed within 7 days of delivery |"
           }
         ]
       },
@@ -20301,7 +20427,8 @@
                 ]
               }
             ],
-            "summaryTitle": "Bidcaster Archaeological Dig"
+            "summaryTitle": "Bidcaster Archaeological Dig",
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-20/listening-test-3-qg_17_20-1.jpg"
           }
         ]
       },
@@ -21683,7 +21810,7 @@
                 "id": "q_1",
                 "orderNumber": 1,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 1",
+                "prompt": "small groups (max ______ people)",
                 "correctAnswer": "10/ten",
                 "explanation": "Cambridge 21 Listening Test 1, Part 1 (Questions 1–6). Correct answer: '10/ten'. Verified from official Cambridge answer key."
               },
@@ -21707,7 +21834,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "available for club members",
+                "prompt": "______ available for club members / all inclusive (plus a useful 5 ................)",
                 "correctAnswer": "discount",
                 "explanation": "Cambridge 21 Listening Test 1, Part 1 (Questions 1–6). Correct answer: 'discount'. Verified from official Cambridge answer key."
               },
@@ -21715,7 +21842,7 @@
                 "id": "q_5",
                 "orderNumber": 5,
                 "type": "FILL_IN_BLANK",
-                "prompt": "all inclusive (plus a useful ______)",
+                "prompt": "4 ................ available for club members / all inclusive (plus a useful ______)",
                 "correctAnswer": "dictionary",
                 "explanation": "Cambridge 21 Listening Test 1, Part 1 (Questions 1–6). Correct answer: 'dictionary'. Verified from official Cambridge answer key."
               },
@@ -21723,13 +21850,13 @@
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "a ______ at the end of the course for all participants",
                 "correctAnswer": "certificate",
                 "explanation": "Cambridge 21 Listening Test 1, Part 1 (Questions 1–6). Correct answer: 'certificate'. Verified from official Cambridge answer key."
               }
             ],
             "summaryTitle": "Oyster Bay Sailing Club Courses",
-            "sharedContent": "Oyster Bay Sailing Club Courses\n\nbasic sailing skills including {{3}} information\n\n{{4}} available for club members\n\nall inclusive (plus a useful {{5}})\n\n● {{1}}\n\n● {{2}}\n\n● {{6}}"
+            "sharedContent": "Oyster Bay Sailing Club Courses\n\n| Name of course | What you learn | Cost | Other information |\n\n| Taster day | introduction to sailing | £120 if booking one place | small groups (max {{1}} people) |\n\n| Level 1 | basic sailing skills including {{3}} information | {{4}} available for club members <br> all inclusive (plus a useful {{5}}) | a {{6}} at the end of the course for all participants |\n\n● {{2}}"
           },
           {
             "id": "qg_7_10",
@@ -22597,7 +22724,7 @@
                 "id": "q_1",
                 "orderNumber": 1,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 1",
+                "prompt": "______",
                 "correctAnswer": "(the) 13(th) (of) January / 13.01 / 13.1",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: '(the) 13(th) (of) January / 13.01 / 13.1'. Verified from official Cambridge answer key."
               },
@@ -22605,7 +22732,7 @@
                 "id": "q_2",
                 "orderNumber": 2,
                 "type": "FILL_IN_BLANK",
-                "prompt": "£",
+                "prompt": "______",
                 "correctAnswer": "48 / forty-eight",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: '48 / forty-eight'. Verified from official Cambridge answer key."
               },
@@ -22613,7 +22740,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Participants make white bread, sourdough and ______ .",
+                "prompt": "There is also an extra charge for ingredients. / Participants make white bread, sourdough and ______ .",
                 "correctAnswer": "pizza",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: 'pizza'. Verified from official Cambridge answer key."
               },
@@ -22621,7 +22748,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "The teacher trained in ______ .",
+                "prompt": "The teacher trained in ______ . / Bring a 5 .............. .",
                 "correctAnswer": "India",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: 'India'. Verified from official Cambridge answer key."
               },
@@ -22629,7 +22756,7 @@
                 "id": "q_5",
                 "orderNumber": 5,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Bring a ______ .",
+                "prompt": "The teacher trained in 4 .............. . / Bring a ______ .",
                 "correctAnswer": "mirror",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: 'mirror'. Verified from official Cambridge answer key."
               },
@@ -22637,7 +22764,7 @@
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "______",
                 "correctAnswer": "(the) 6(th) (of) April / 06.04 / 6.4",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: '(the) 6(th) (of) April / 06.04 / 6.4'. Verified from official Cambridge answer key."
               },
@@ -22645,7 +22772,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Only ______ ingredients are used.",
+                "prompt": "Only ______ ingredients are used. / The candles can be used as presents.",
                 "correctAnswer": "natural",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: 'natural'. Verified from official Cambridge answer key."
               },
@@ -22653,7 +22780,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "£",
+                "prompt": "______",
                 "correctAnswer": "67.50 / sixty-seven fifty",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: '67.50 / sixty-seven fifty'. Verified from official Cambridge answer key."
               },
@@ -22669,13 +22796,13 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "use a drill, saw and ______ .",
+                "prompt": "Learn how to / • use a drill, saw and ______ . / • put up a shelf.",
                 "correctAnswer": "hammer",
                 "explanation": "Cambridge 21 Listening Test 2, Part 1 (Questions 1–10). Correct answer: 'hammer'. Verified from official Cambridge answer key."
               }
             ],
             "summaryTitle": "One-day classes at Steynford College",
-            "sharedContent": "One-day classes at Steynford College\n\nCourse\n\nDate\n\nCost\n\nNotes\n\nVietnamese food\n\n{{1}}\n\n£59\n\nIt provides information on the use of herbs.\n\nThere are no places at present.\n\nBread making\n\n20 March\n\n{{2}}\n\nThere is also an extra charge for ingredients.\n\nParticipants make white bread, sourdough and {{3}} .\n\nFace massage\n\n23 February\n\n£35\n\nThe teacher trained in {{4}} .\n\nBring a {{5}} .\n\nCandle making\n\n{{6}}\n\n£52\n\nOnly {{7}} ingredients are used.\n\nThe candles can be used as presents.\n\nSilk painting\n\n18 May\n\n{{8}}\n\nBring an apron or old {{9}} .\n\nDIY for beginners\n\n24 February\n\n£125\n\nLearn how to\n\n• use a drill, saw and {{10}} .\n\n• put up a shelf."
+            "sharedContent": "One-day classes at Steynford College\n\n| Course | Date | Cost | Notes |\n\n| Vietnamese food | {{1}} | £59 | It provides information on the use of herbs. <br> There are no places at present. |\n\n| Bread making | 20 March | {{2}} | There is also an extra charge for ingredients. <br> Participants make white bread, sourdough and {{3}} . |\n\n| Face massage | 23 February | £35 | The teacher trained in {{4}} . <br> Bring a {{5}} . |\n\n| Candle making | {{6}} | £52 | Only {{7}} ingredients are used. <br> The candles can be used as presents. |\n\n| Silk painting | 18 May | {{8}} | Bring an apron or old {{9}} . |\n\n| DIY for beginners | 24 February | £125 | Learn how to <br> • use a drill, saw and {{10}} . <br> • put up a shelf. |"
           }
         ]
       },
@@ -22868,6 +22995,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -22910,6 +23041,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -22952,6 +23087,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -22994,6 +23133,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -23036,6 +23179,10 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               },
@@ -23078,11 +23225,16 @@
                   {
                     "id": "H",
                     "text": "Option H"
+                  },
+                  {
+                    "id": "I",
+                    "text": "Option I"
                   }
                 ]
               }
             ],
-            "summaryTitle": "Melby Coal Mine"
+            "summaryTitle": "Melby Coal Mine",
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-21/listening-test-2-qg_15_20-1.png"
           }
         ]
       },

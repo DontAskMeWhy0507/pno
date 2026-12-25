@@ -3,6 +3,7 @@ import { extractMediaEmbedInfo } from '../../utils/mediaUploader';
 
 interface MediaEmbedProps {
   imageUrl?: string;
+  imageUrls?: string[];
   videoUrl?: string;
   alt?: string;
   className?: string;
@@ -10,27 +11,47 @@ interface MediaEmbedProps {
 
 export const MediaEmbed: FC<MediaEmbedProps> = ({
   imageUrl,
+  imageUrls,
   videoUrl,
   alt = 'Exam visual reference',
   className = '',
 }) => {
-  const imageInfo = imageUrl ? extractMediaEmbedInfo(imageUrl, 'image') : null;
+  const rawImages =
+    imageUrls && imageUrls.length > 0
+      ? imageUrls
+      : imageUrl
+        ? [imageUrl]
+        : [];
+  const imageInfos = rawImages
+    .map((u) => extractMediaEmbedInfo(u, 'image'))
+    .filter((info): info is NonNullable<typeof info> => Boolean(info));
   const videoInfo = videoUrl ? extractMediaEmbedInfo(videoUrl, 'video') : null;
 
-  if (!imageInfo && !videoInfo) return null;
+  if (imageInfos.length === 0 && !videoInfo) return null;
 
   return (
     <div className={`space-y-3 ${className}`}>
-      {imageInfo && (
-        <div className="rounded-xl border border-gray-200 bg-slate-50 p-2.5 flex justify-center overflow-hidden">
-          <img
-            src={imageInfo.embedUrl}
-            alt={alt}
-            className="max-h-96 w-auto max-w-full object-contain rounded-lg"
-            loading="lazy"
-          />
+      {imageInfos.map((info, idx) => (
+        <div
+          key={`${info.embedUrl}-${idx}`}
+          className="rounded-xl border border-gray-200 bg-slate-50 p-2.5 flex justify-center overflow-hidden"
+        >
+          <a
+            href={info.embedUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block max-w-full cursor-zoom-in"
+            title="Open full-size image in a new tab"
+          >
+            <img
+              src={info.embedUrl}
+              alt={imageInfos.length > 1 ? `${alt} (${idx + 1})` : alt}
+              className="max-h-[540px] w-auto max-w-full object-contain rounded-lg"
+              loading="lazy"
+            />
+          </a>
         </div>
-      )}
+      ))}
 
       {videoInfo && videoInfo.kind === 'youtube' && (
         <div className="rounded-xl border border-gray-200 overflow-hidden bg-black aspect-video w-full">

@@ -129,7 +129,7 @@
           {
             "id": "qg_8_13",
             "title": "Questions 8–13",
-            "instructions": "Questions 8-13\nComplete the table below.\nChoose ONE WORD ONLY from the passage for each answer.\nWrite your answers in boxes 8-13 on your answer sheet.\nMiddle Ages",
+            "instructions": "Questions 8-13\nComplete the table below.\nChoose ONE WORD ONLY from the passage for each answer.\nWrite your answers in boxes 8-13 on your answer sheet.",
             "questions": [
               {
                 "id": "q_8",
@@ -143,7 +143,7 @@
                 "id": "q_9",
                 "orderNumber": 9,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Demand for nutmeg grew, as it was believed to be effective against the disease known as the ______",
+                "prompt": "Demand for nutmeg grew, as it was believed to be effective against the disease known as the ______ / The Dutch / - took control of the Banda Islands / - restricted nutmeg production to a few areas / - put 10 …………… on nutmeg to avoid it being cultivated outside the islands / - finally obtained the island of 11 …………… from the British",
                 "correctAnswer": "plague",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 1 (Questions 8–13). Correct answer: 'plague'. Verified from official Cambridge answer key."
               },
@@ -151,7 +151,7 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "put ______ on nutmeg to avoid it being cultivated outside the islands",
+                "prompt": "Demand for nutmeg grew, as it was believed to be effective against the disease known as the 9 …………… / The Dutch / - took control of the Banda Islands / - restricted nutmeg production to a few areas / - put ______ on nutmeg to avoid it being cultivated outside the islands / - finally obtained the island of 11 …………… from the British",
                 "correctAnswer": "lime",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 1 (Questions 8–13). Correct answer: 'lime'. Verified from official Cambridge answer key."
               },
@@ -159,7 +159,7 @@
                 "id": "q_11",
                 "orderNumber": 11,
                 "type": "FILL_IN_BLANK",
-                "prompt": "finally obtained the island of ______ from the British",
+                "prompt": "Demand for nutmeg grew, as it was believed to be effective against the disease known as the 9 …………… / The Dutch / - took control of the Banda Islands / - restricted nutmeg production to a few areas / - put 10 …………… on nutmeg to avoid it being cultivated outside the islands / - finally obtained the island of ______ from the British",
                 "correctAnswer": "Run",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 1 (Questions 8–13). Correct answer: 'Run'. Verified from official Cambridge answer key."
               },
@@ -167,7 +167,7 @@
                 "id": "q_12",
                 "orderNumber": 12,
                 "type": "FILL_IN_BLANK",
-                "prompt": "1770 – nutmeg plants were secretly taken to ______",
+                "prompt": "1770 – nutmeg plants were secretly taken to ______ / 1778 – half the Banda Islands’ nutmeg plantations were destroyed by a 13 ……………",
                 "correctAnswer": "Mauritius",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 1 (Questions 8–13). Correct answer: 'Mauritius'. Verified from official Cambridge answer key."
               },
@@ -175,12 +175,12 @@
                 "id": "q_13",
                 "orderNumber": 13,
                 "type": "FILL_IN_BLANK",
-                "prompt": "1778 – half the Banda Islands’ nutmeg plantations were destroyed by a ______",
+                "prompt": "1770 – nutmeg plants were secretly taken to 12 …………… / 1778 – half the Banda Islands’ nutmeg plantations were destroyed by a ______",
                 "correctAnswer": "tsunami",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 1 (Questions 8–13). Correct answer: 'tsunami'. Verified from official Cambridge answer key."
               }
             ],
-            "sharedContent": "Nutmeg was brought to Europe by the {{8}}\n\n16th century\n\nEuropean nations took control of the nutmeg trade\n\n17th century\n\nDemand for nutmeg grew, as it was believed to be effective against the disease known as the {{9}}\n\nThe Dutch\n\n- took control of the Banda Islands\n\n- restricted nutmeg production to a few areas\n\n- put {{10}} on nutmeg to avoid it being cultivated outside the islands\n\n- finally obtained the island of {{11}} from the British\n\nLate 18th century\n\n1770 – nutmeg plants were secretly taken to {{12}}\n\n1778 – half the Banda Islands’ nutmeg plantations were destroyed by a {{13}}"
+            "sharedContent": "| Middle Ages | Nutmeg was brought to Europe by the {{8}} |\n\n| 16th century | European nations took control of the nutmeg trade |\n\n| 17th century | Demand for nutmeg grew, as it was believed to be effective against the disease known as the {{9}} <br> The Dutch <br> - took control of the Banda Islands <br> - restricted nutmeg production to a few areas <br> - put {{10}} on nutmeg to avoid it being cultivated outside the islands <br> - finally obtained the island of {{11}} from the British |\n\n| Late 18th century | 1770 – nutmeg plants were secretly taken to {{12}} <br> 1778 – half the Banda Islands’ nutmeg plantations were destroyed by a {{13}} |"
           }
         ]
       },
@@ -582,7 +582,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The writer refers to visitors to New York to illustrate the point that",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'A'. Verified from official Cambridge answer key.",
@@ -608,150 +608,132 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "According to the second paragraph, what is the writer’s view of explorers?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "exploration is an intrinsic element of being human."
+                    "text": "Their discoveries have brought both benefits and disadvantages."
                   },
                   {
                     "id": "B",
-                    "text": "most people are enthusiastic about exploring."
+                    "text": "Their main value is in teaching others."
                   },
                   {
                     "id": "C",
-                    "text": "exploration can lead to surprising results."
+                    "text": "They act on an urge that is common to everyone."
                   },
                   {
                     "id": "D",
-                    "text": "most people find exploration daunting."
+                    "text": "They tend to be more attracted to certain professions than to others."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The writer refers to a description of Egdon Heath to suggest that",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "exploration is an intrinsic element of being human."
+                    "text": "Hardy was writing about his own experience of exploration."
                   },
                   {
                     "id": "B",
-                    "text": "most people are enthusiastic about exploring."
+                    "text": "Hardy was mistaken about the nature of exploration."
                   },
                   {
                     "id": "C",
-                    "text": "exploration can lead to surprising results."
+                    "text": "Hardy’s aim was to investigate people’s emotional states."
                   },
                   {
                     "id": "D",
-                    "text": "most people find exploration daunting."
+                    "text": "Hardy’s aim was to show the attraction of isolation."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the fourth paragraph, the writer refers to ‘a golden age’ to suggest that",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "exploration is an intrinsic element of being human."
+                    "text": "the amount of useful information produced by exploration has decreased."
                   },
                   {
                     "id": "B",
-                    "text": "most people are enthusiastic about exploring."
+                    "text": "fewer people are interested in exploring than in the 19th century."
                   },
                   {
                     "id": "C",
-                    "text": "exploration can lead to surprising results."
+                    "text": "recent developments have made exploration less exciting."
                   },
                   {
                     "id": "D",
-                    "text": "most people find exploration daunting."
+                    "text": "we are wrong to think that exploration is no longer necessary."
                   }
                 ]
               },
               {
                 "id": "q_31",
                 "orderNumber": 31,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the sixth paragraph, when discussing the definition of exploration, the writer argues that",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "exploration is an intrinsic element of being human."
+                    "text": "people tend to relate exploration to their own professional interests."
                   },
                   {
                     "id": "B",
-                    "text": "most people are enthusiastic about exploring."
+                    "text": "certain people are likely to misunderstand the nature of exploration."
                   },
                   {
                     "id": "C",
-                    "text": "exploration can lead to surprising results."
+                    "text": "the generally accepted definition has changed over time."
                   },
                   {
                     "id": "D",
-                    "text": "most people find exploration daunting."
+                    "text": "historians and scientists have more valid definitions than the general public."
                   }
                 ]
               },
               {
                 "id": "q_32",
                 "orderNumber": 32,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the last paragraph, the writer explains that he is interested in",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 15 Reading Test 1, Passage 3 (Questions 27–32). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "exploration is an intrinsic element of being human."
+                    "text": "how someone’s personality is reflected in their choice of places to visit."
                   },
                   {
                     "id": "B",
-                    "text": "most people are enthusiastic about exploring."
+                    "text": "the human ability to cast new light on places that may be familiar."
                   },
                   {
                     "id": "C",
-                    "text": "exploration can lead to surprising results."
+                    "text": "how travel writing has evolved to meet changing demands."
                   },
                   {
                     "id": "D",
-                    "text": "most people find exploration daunting."
+                    "text": "the feelings that writers develop about the places that they explore."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "exploration is an intrinsic element of being human."
-              },
-              {
-                "id": "B",
-                "text": "most people are enthusiastic about exploring."
-              },
-              {
-                "id": "C",
-                "text": "exploration can lead to surprising results."
-              },
-              {
-                "id": "D",
-                "text": "most people find exploration daunting."
               }
             ]
           },
@@ -1023,6 +1005,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -1057,6 +1043,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -1091,6 +1081,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -1125,6 +1119,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -1159,6 +1157,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -1193,6 +1195,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               }
@@ -1588,7 +1594,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When referring to laughter in the first paragraphs, the writer emphasises",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 15 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -1614,124 +1620,106 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer suggest about Charley Douglass?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 15 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "its impact on language."
+                    "text": "He understood the importance of enjoying humour in a group setting."
                   },
                   {
                     "id": "B",
-                    "text": "its function in human culture."
+                    "text": "He believed that TV viewers at home needed to be told when to laugh."
                   },
                   {
                     "id": "C",
-                    "text": "its value to scientific research."
+                    "text": "He wanted his shows to appeal to audiences across the social spectrum."
                   },
                   {
                     "id": "D",
-                    "text": "its universality in animal societies."
+                    "text": "He preferred shows where audiences were present in the recording studio."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What makes the Santa Cruz study particularly significant?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 15 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "its impact on language."
+                    "text": "the various different types of laughter that were studied"
                   },
                   {
                     "id": "B",
-                    "text": "its function in human culture."
+                    "text": "the similar results produced by a wide range of cultures"
                   },
                   {
                     "id": "C",
-                    "text": "its value to scientific research."
+                    "text": "the number of different academic disciplines involved"
                   },
                   {
                     "id": "D",
-                    "text": "its universality in animal societies."
+                    "text": "the many kinds of people whose laughter was recorded"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Which of the following happened in the San Diego study?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 15 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "its impact on language."
+                    "text": "Some participants became very upset."
                   },
                   {
                     "id": "B",
-                    "text": "its function in human culture."
+                    "text": "Participants exchanged roles."
                   },
                   {
                     "id": "C",
-                    "text": "its value to scientific research."
+                    "text": "Participants who had not met before became friends."
                   },
                   {
                     "id": "D",
-                    "text": "its universality in animal societies."
+                    "text": "Some participants were unable to laugh."
                   }
                 ]
               },
               {
                 "id": "q_31",
                 "orderNumber": 31,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the fifth paragraph, what did the results of the San Diego study suggest?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 15 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "its impact on language."
+                    "text": "It is clear whether a dominant laugh is produced by a high- or low-status person."
                   },
                   {
                     "id": "B",
-                    "text": "its function in human culture."
+                    "text": "Low-status individuals in a position of power will still produce submissive laughs."
                   },
                   {
                     "id": "C",
-                    "text": "its value to scientific research."
+                    "text": "The submissive laughs of low- and high-status individuals are surprisingly similar."
                   },
                   {
                     "id": "D",
-                    "text": "its universality in animal societies."
+                    "text": "High-status individuals can always be identified by their way of laughing."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "its impact on language."
-              },
-              {
-                "id": "B",
-                "text": "its function in human culture."
-              },
-              {
-                "id": "C",
-                "text": "its value to scientific research."
-              },
-              {
-                "id": "D",
-                "text": "its universality in animal societies."
               }
             ]
           },
@@ -1991,7 +1979,7 @@
           {
             "id": "qg_37_40",
             "title": "Questions 37–40",
-            "instructions": "Questions 37-40\nDo the following statements agree with the information given in Reading Passage 3?\nIn boxes 37-40 on your answer sheet, write\nTRUE if the statement agrees with the claims of the writer\nFALSE if the statement contradicts the claims of the writer\nNOT GIVEN if it is impossible to say what the writer thinks about this",
+            "instructions": "Questions 37-40\nDo the following statements agree with the information given in Reading Passage 3?\nIn boxes 37-40 on your answer sheet, write\nYES if the statement agrees with the claims of the writer\nNO if the statement contradicts the claims of the writer\nNOT GIVEN if it is impossible to say what the writer thinks about this",
             "questions": [
               {
                 "id": "q_37",
@@ -3281,7 +3269,7 @@
               {
                 "id": "q_37",
                 "orderNumber": 37,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What method did Jamie Tehrani use to test his ideas about fairy tales?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 15 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -3307,98 +3295,80 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When discussing Tehrani’s views, Jack Zipes suggests that",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 15 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "He compared oral and written forms of the same stories."
+                    "text": "Tehrani ignores key changes in the role of women."
                   },
                   {
                     "id": "B",
-                    "text": "He looked at many different forms of the same basic story."
+                    "text": "stories which are too horrific are not always taken seriously."
                   },
                   {
                     "id": "C",
-                    "text": "He looked at unrelated stories from many different countries."
+                    "text": "Tehrani overemphasises the importance of violence in stories."
                   },
                   {
                     "id": "D",
-                    "text": "He contrasted the development of fairy tales with that of living creatures."
+                    "text": "features of stories only survive if they have a deeper significance."
                   }
                 ]
               },
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Why does Tehrani refer to Chinese and Japanese fairy tales?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 15 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "He compared oral and written forms of the same stories."
+                    "text": "to indicate that Jack Zipes’ theory is incorrect"
                   },
                   {
                     "id": "B",
-                    "text": "He looked at many different forms of the same basic story."
+                    "text": "to suggest that crime is a global problem"
                   },
                   {
                     "id": "C",
-                    "text": "He looked at unrelated stories from many different countries."
+                    "text": "to imply that all fairy tales have a similar meaning"
                   },
                   {
                     "id": "D",
-                    "text": "He contrasted the development of fairy tales with that of living creatures."
+                    "text": "to add more evidence for Jack Zipes’ ideas"
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Mathias Clasen believe about fairy tales?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 15 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "He compared oral and written forms of the same stories."
+                    "text": "They are a safe way of learning to deal with fear."
                   },
                   {
                     "id": "B",
-                    "text": "He looked at many different forms of the same basic story."
+                    "text": "They are a type of entertainment that some people avoid."
                   },
                   {
                     "id": "C",
-                    "text": "He looked at unrelated stories from many different countries."
+                    "text": "They reflect the changing values of our society."
                   },
                   {
                     "id": "D",
-                    "text": "He contrasted the development of fairy tales with that of living creatures."
+                    "text": "They reduce our ability to deal with real-world problems."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "He compared oral and written forms of the same stories."
-              },
-              {
-                "id": "B",
-                "text": "He looked at many different forms of the same basic story."
-              },
-              {
-                "id": "C",
-                "text": "He looked at unrelated stories from many different countries."
-              },
-              {
-                "id": "D",
-                "text": "He contrasted the development of fairy tales with that of living creatures."
               }
             ]
           }
@@ -3480,7 +3450,7 @@
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "______",
                 "correctAnswer": "(its / huarango / the) branches",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 1 (Questions 6–8). Correct answer: '(its / huarango / the) branches'. Verified from official Cambridge answer key."
               },
@@ -3488,7 +3458,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 7",
+                "prompt": "______ and ……………….",
                 "correctAnswer": "IN EITHER ORDER (BOTH REQUIRED FOR ONE MARK) leaves (and) bark",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 1 (Questions 6–8). Correct answer: 'IN EITHER ORDER (BOTH REQUIRED FOR ONE MARK) leaves (and) bark'. Verified from official Cambridge answer key."
               },
@@ -3496,13 +3466,13 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 8",
+                "prompt": "______",
                 "correctAnswer": "(its / huarango / the) trunk",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 1 (Questions 6–8). Correct answer: '(its / huarango / the) trunk'. Verified from official Cambridge answer key."
               }
             ],
             "summaryTitle": "Traditional uses of the huarango tree",
-            "sharedContent": "Traditional uses of the huarango tree\n\nPart of tree\n\nTraditional use\n\n{{6}}\n\nFuel\n\n{{7}} and ……………….\n\nMedicine\n\n{{8}}\n\nconstruction"
+            "sharedContent": "Traditional uses of the huarango tree\n\n| Part of tree | Traditional use |\n\n| {{6}} | Fuel |\n\n| {{7}} and ………………. | Medicine |\n\n| {{8}} | construction |"
           },
           {
             "id": "qg_9_13",
@@ -4126,7 +4096,7 @@
               {
                 "id": "q_32",
                 "orderNumber": 32,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The main idea of the third paragraph is that environmental damage",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 3 (Questions 32–34). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -4152,72 +4122,54 @@
               {
                 "id": "q_33",
                 "orderNumber": 33,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the fourth paragraph, the writer describes ways in which the public can",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 3 (Questions 32–34). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "requires political action if it is to be stopped."
+                    "text": "reduce their own individual impact on the environment."
                   },
                   {
                     "id": "B",
-                    "text": "is the result of ignorance on the part of the public."
+                    "text": "learn more about the impact of business of the environment."
                   },
                   {
                     "id": "C",
-                    "text": "could be prevented by the action of ordinary people."
+                    "text": "raise awareness of the effects of specific environmental disasters."
                   },
                   {
                     "id": "D",
-                    "text": "can only be stopped by educating business leaders."
+                    "text": "influence the environmental policies of businesses and governments."
                   }
                 ]
               },
               {
                 "id": "q_34",
                 "orderNumber": 34,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What pressure was exerted by big business in the case of the disease BSE?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 3 (Questions 32–34). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "requires political action if it is to be stopped."
+                    "text": "Meat packers stopped supplying hamburgers to fast-food chains."
                   },
                   {
                     "id": "B",
-                    "text": "is the result of ignorance on the part of the public."
+                    "text": "A fast-food company forced their meat suppliers to follow the law."
                   },
                   {
                     "id": "C",
-                    "text": "could be prevented by the action of ordinary people."
+                    "text": "Meat packers persuaded the government to reduce their expenses."
                   },
                   {
                     "id": "D",
-                    "text": "can only be stopped by educating business leaders."
+                    "text": "A fast-food company encouraged the government to introduce legislation."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "requires political action if it is to be stopped."
-              },
-              {
-                "id": "B",
-                "text": "is the result of ignorance on the part of the public."
-              },
-              {
-                "id": "C",
-                "text": "could be prevented by the action of ordinary people."
-              },
-              {
-                "id": "D",
-                "text": "can only be stopped by educating business leaders."
               }
             ]
           },
@@ -4346,7 +4298,7 @@
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What would be the best subheading for this passage?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 15 Reading Test 4, Passage 3 (Questions 40–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -5128,7 +5080,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The first paragraph tells us about",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -5154,98 +5106,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "According to the second paragraph, what is Stella Pachidi’s view of the ‘knowledge economy’?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 16 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "the kinds of jobs that will be most affected by the growth of AI."
+                    "text": "It is having an influence on the number of jobs available."
                   },
                   {
                     "id": "B",
-                    "text": "the extent to which AI will after the nature of the work that people do."
+                    "text": "It is changing people’s attitudes towards their occupations."
                   },
                   {
                     "id": "C",
-                    "text": "the proportion of the world’s labour force who will have jobs in AI in the future."
+                    "text": "It is the main reason why the production sector is declining."
                   },
                   {
                     "id": "D",
-                    "text": "the difference between ways that embodied and disembodied AI with impact on workers."
+                    "text": "It is a key factor driving current developments in the workplace."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What did Pachidi observe at the telecommunications company?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 16 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "the kinds of jobs that will be most affected by the growth of AI."
+                    "text": "staff disagreeing with the recommendations of AI"
                   },
                   {
                     "id": "B",
-                    "text": "the extent to which AI will after the nature of the work that people do."
+                    "text": "staff feeling resentful about the intrusion of AI in their work"
                   },
                   {
                     "id": "C",
-                    "text": "the proportion of the world’s labour force who will have jobs in AI in the future."
+                    "text": "staff making sure that AI produces the results that they want"
                   },
                   {
                     "id": "D",
-                    "text": "the difference between ways that embodied and disembodied AI with impact on workers."
+                    "text": "staff allowing AI to carry out tasks they ought to do themselves"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In his recently published research, Ewan McGaughey",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 16 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "the kinds of jobs that will be most affected by the growth of AI."
+                    "text": "challenges the idea that redundancy is a negative thing."
                   },
                   {
                     "id": "B",
-                    "text": "the extent to which AI will after the nature of the work that people do."
+                    "text": "shows the profound effect of mass unemployment on society."
                   },
                   {
                     "id": "C",
-                    "text": "the proportion of the world’s labour force who will have jobs in AI in the future."
+                    "text": "highlights some differences between past and future job losses."
                   },
                   {
                     "id": "D",
-                    "text": "the difference between ways that embodied and disembodied AI with impact on workers."
+                    "text": "illustrates how changes in the job market can be successfully handled."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "the kinds of jobs that will be most affected by the growth of AI."
-              },
-              {
-                "id": "B",
-                "text": "the extent to which AI will after the nature of the work that people do."
-              },
-              {
-                "id": "C",
-                "text": "the proportion of the world’s labour force who will have jobs in AI in the future."
-              },
-              {
-                "id": "D",
-                "text": "the difference between ways that embodied and disembodied AI with impact on workers."
               }
             ]
           },
@@ -5861,7 +5795,7 @@
               {
                 "id": "q_14",
                 "orderNumber": 14,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about microbes in the first paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 2 (Questions 14–16). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -5887,72 +5821,54 @@
               {
                 "id": "q_15",
                 "orderNumber": 15,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the second paragraph, the writer is impressed by the fact that",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 2 (Questions 14–16). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "They adapt quickly to their environment."
+                    "text": "each species tends to have vastly different microbes."
                   },
                   {
                     "id": "B",
-                    "text": "The risk they pose has been exaggerated."
+                    "text": "some parts of the body contain relatively few microbes."
                   },
                   {
                     "id": "C",
-                    "text": "They are more plentiful in animal life than plant life."
+                    "text": "the average individual has more microbial cells than human ones."
                   },
                   {
                     "id": "D",
-                    "text": "They will continue to exist for longer than the human race."
+                    "text": "scientists have limited understanding of how microbial cells behave."
                   }
                 ]
               },
               {
                 "id": "q_16",
                 "orderNumber": 16,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the fifth paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 2 (Questions 14–16). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "They adapt quickly to their environment."
+                    "text": "explaining how a discovery was made"
                   },
                   {
                     "id": "B",
-                    "text": "The risk they pose has been exaggerated."
+                    "text": "comparing scientists’ theories about microbes"
                   },
                   {
                     "id": "C",
-                    "text": "They are more plentiful in animal life than plant life."
+                    "text": "describing confusion among scientists"
                   },
                   {
                     "id": "D",
-                    "text": "They will continue to exist for longer than the human race."
+                    "text": "giving details of how microbes cause disease"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "They adapt quickly to their environment."
-              },
-              {
-                "id": "B",
-                "text": "The risk they pose has been exaggerated."
-              },
-              {
-                "id": "C",
-                "text": "They are more plentiful in animal life than plant life."
-              },
-              {
-                "id": "D",
-                "text": "They will continue to exist for longer than the human race."
               }
             ]
           },
@@ -6322,7 +6238,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make in the first paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -6348,98 +6264,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Igor Grossmann suggest about the ability to make wise decisions?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Wisdom appears to be unique to the human race."
+                    "text": "It can vary greatly from one person to another."
                   },
                   {
                     "id": "B",
-                    "text": "A basic assumption about wisdom may be wrong."
+                    "text": "Earlier research into it was based on unreliable data."
                   },
                   {
                     "id": "C",
-                    "text": "Concepts of wisdom may depend on the society we belong to."
+                    "text": "The importance of certain influences on it was underestimated."
                   },
                   {
                     "id": "D",
-                    "text": "There is still much to be discovered about the nature of wisdom."
+                    "text": "Various branches of psychology define it according to their own criteria."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "According to the third paragraph, Grossmann claims that the level of wisdom an individual shows",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Wisdom appears to be unique to the human race."
+                    "text": "can be greater than they think it is."
                   },
                   {
                     "id": "B",
-                    "text": "A basic assumption about wisdom may be wrong."
+                    "text": "will be different in different circumstances."
                   },
                   {
                     "id": "C",
-                    "text": "Concepts of wisdom may depend on the society we belong to."
+                    "text": "may be determined by particular aspects of their personality."
                   },
                   {
                     "id": "D",
-                    "text": "There is still much to be discovered about the nature of wisdom."
+                    "text": "should develop over time as a result of their life experiences."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is described in the fifth paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 16 Reading Test 2, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Wisdom appears to be unique to the human race."
+                    "text": "a difficulty encountered when attempting to reason wisely"
                   },
                   {
                     "id": "B",
-                    "text": "A basic assumption about wisdom may be wrong."
+                    "text": "an example of the type of person who is likely to reason wisely"
                   },
                   {
                     "id": "C",
-                    "text": "Concepts of wisdom may depend on the society we belong to."
+                    "text": "a controversial view about the benefits of reasoning wisely"
                   },
                   {
                     "id": "D",
-                    "text": "There is still much to be discovered about the nature of wisdom."
+                    "text": "a recommended strategy that can help people to reason wisely"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Wisdom appears to be unique to the human race."
-              },
-              {
-                "id": "B",
-                "text": "A basic assumption about wisdom may be wrong."
-              },
-              {
-                "id": "C",
-                "text": "Concepts of wisdom may depend on the society we belong to."
-              },
-              {
-                "id": "D",
-                "text": "There is still much to be discovered about the nature of wisdom."
               }
             ]
           },
@@ -7979,6 +7877,11 @@
                 "explanation": "Cambridge 16 Reading Test 4, Passage 1 (Questions 1–6). Correct answer: 'climbing'. Verified from official Cambridge answer key."
               }
             ],
+            "imageUrl": "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-16/reading-test-4-qg_1_6-1.jpg",
+            "imageUrls": [
+              "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-16/reading-test-4-qg_1_6-1.jpg",
+              "https://pub-0fe24510262b429d9dfda48feefbedba.r2.dev/ielts/images/cambridge-16/reading-test-4-qg_1_6-2.jpg"
+            ],
             "sharedContent": "● {{1}}\n\n● {{2}}\n\n● {{3}}\n\n● {{4}}\n\n● {{5}}\n\n● {{6}}"
           },
           {
@@ -8124,7 +8027,7 @@
               {
                 "id": "q_14",
                 "orderNumber": 14,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer’s main point in the first paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 2 (Questions 14–17). Correct answer: 'A'. Verified from official Cambridge answer key.",
@@ -8150,98 +8053,80 @@
               {
                 "id": "q_15",
                 "orderNumber": 15,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What main point does Sherry Turkle make about innovation?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 2 (Questions 14–17). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Our use of technology is having a hidden effect on us."
+                    "text": "Technological innovation has led to a reduction in print reading."
                   },
                   {
                     "id": "B",
-                    "text": "Technology can be used to help youngsters to read."
+                    "text": "We should pay attention to what might be lost when innovation occurs."
                   },
                   {
                     "id": "C",
-                    "text": "Travellers should be encouraged to use technology on planes."
+                    "text": "We should encourage more young people to become involved in innovation."
                   },
                   {
                     "id": "D",
-                    "text": "Playing games is a more popular use of technology than reading."
+                    "text": "There is a difference between developing products and developing ideas."
                   }
                 ]
               },
               {
                 "id": "q_16",
                 "orderNumber": 16,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point is the writer making in the fourth paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 2 (Questions 14–17). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Our use of technology is having a hidden effect on us."
+                    "text": "Humans have an inborn ability to read and write."
                   },
                   {
                     "id": "B",
-                    "text": "Technology can be used to help youngsters to read."
+                    "text": "Reading can be done using many different mediums."
                   },
                   {
                     "id": "C",
-                    "text": "Travellers should be encouraged to use technology on planes."
+                    "text": "Writing systems make unexpected demands on the brain."
                   },
                   {
                     "id": "D",
-                    "text": "Playing games is a more popular use of technology than reading."
+                    "text": "Some brain circuits adjust to whatever is required of them."
                   }
                 ]
               },
               {
                 "id": "q_17",
                 "orderNumber": 17,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "According to Mark Edmundson, the attitude of college students",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 2 (Questions 14–17). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Our use of technology is having a hidden effect on us."
+                    "text": "has changed the way he teaches."
                   },
                   {
                     "id": "B",
-                    "text": "Technology can be used to help youngsters to read."
+                    "text": "has influenced what they select to read."
                   },
                   {
                     "id": "C",
-                    "text": "Travellers should be encouraged to use technology on planes."
+                    "text": "does not worry him as much as it does others."
                   },
                   {
                     "id": "D",
-                    "text": "Playing games is a more popular use of technology than reading."
+                    "text": "does not match the views of the general public."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Our use of technology is having a hidden effect on us."
-              },
-              {
-                "id": "B",
-                "text": "Technology can be used to help youngsters to read."
-              },
-              {
-                "id": "C",
-                "text": "Travellers should be encouraged to use technology on planes."
-              },
-              {
-                "id": "D",
-                "text": "Playing games is a more popular use of technology than reading."
               }
             ]
           },
@@ -8501,7 +8386,7 @@
           {
             "id": "qg_23_26",
             "title": "Questions 23–26",
-            "instructions": "Questions 23-26\nDo the following statements agree with the views of the writer in Reading Passage 2?\nIn boxes 23-26 on your answer sheet, write\nTRUE if the statement agrees with the views of the writer\nFALSE if the statement contradicts the views of the writer\nNOT GIVEN if it is impossible to say what the writer thinks about this",
+            "instructions": "Questions 23-26\nDo the following statements agree with the views of the writer in Reading Passage 2?\nIn boxes 23-26 on your answer sheet, write\nYES if the statement agrees with the views of the writer\nNO if the statement contradicts the views of the writer\nNOT GIVEN if it is impossible to say what the writer thinks about this",
             "questions": [
               {
                 "id": "q_23",
@@ -8902,7 +8787,7 @@
               {
                 "id": "q_33",
                 "orderNumber": 33,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in Section A?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 3 (Questions 33–35). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -8928,72 +8813,54 @@
               {
                 "id": "q_34",
                 "orderNumber": 34,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "According to Section C, why might some people be reluctant to accept AI?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 3 (Questions 33–35). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "providing a solution to a concern"
+                    "text": "They are afraid it will replace humans in decision-making jobs."
                   },
                   {
                     "id": "B",
-                    "text": "justifying an opinion about an issue"
+                    "text": "Its complexity makes them feel that they are at a disadvantage."
                   },
                   {
                     "id": "C",
-                    "text": "highlighting the existence of a problem"
+                    "text": "They would rather wait for the technology to be tested over a period of time."
                   },
                   {
                     "id": "D",
-                    "text": "explaining the reasons for a phenomenon"
+                    "text": "Misunderstandings about how it works make it seem more challenging than it is."
                   }
                 ]
               },
               {
                 "id": "q_35",
                 "orderNumber": 35,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer say about the media in Section C of the text?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 16 Reading Test 4, Passage 3 (Questions 33–35). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "providing a solution to a concern"
+                    "text": "It leads the public to be mistrustful of AI."
                   },
                   {
                     "id": "B",
-                    "text": "justifying an opinion about an issue"
+                    "text": "It devotes an excessive amount of attention to AI."
                   },
                   {
                     "id": "C",
-                    "text": "highlighting the existence of a problem"
+                    "text": "Its reports of incidents involving AI are often inaccurate."
                   },
                   {
                     "id": "D",
-                    "text": "explaining the reasons for a phenomenon"
+                    "text": "It gives the impression that AI failures are due to designer error."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "providing a solution to a concern"
-              },
-              {
-                "id": "B",
-                "text": "justifying an opinion about an issue"
-              },
-              {
-                "id": "C",
-                "text": "highlighting the existence of a problem"
-              },
-              {
-                "id": "D",
-                "text": "explaining the reasons for a phenomenon"
               }
             ]
           },
@@ -9396,6 +9263,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -9430,6 +9301,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -9464,6 +9339,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -9498,6 +9377,10 @@
                   {
                     "id": "F",
                     "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               }
@@ -10123,7 +10006,7 @@
               {
                 "id": "q_36",
                 "orderNumber": 36,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the reviewer’s main purpose in the first paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 17 Reading Test 1, Passage 3 (Questions 36–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -10149,124 +10032,106 @@
               {
                 "id": "q_37",
                 "orderNumber": 37,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Why does the reviewer include examples of the fugitives’ behaviour in the third paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 17 Reading Test 1, Passage 3 (Questions 36–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "to describe what happened during the Battle of Worcester"
+                    "text": "to explain how close Charles II came to losing his life"
                   },
                   {
                     "id": "B",
-                    "text": "to give an account of the circumstances leading to Charles II’s escape"
+                    "text": "to suggest that Charles II’s supporters were badly prepared"
                   },
                   {
                     "id": "C",
-                    "text": "to provide details of the Parliamentarians’ political views"
+                    "text": "to illustrate how the events of the six weeks are brought to life"
                   },
                   {
                     "id": "D",
-                    "text": "to compare Charles II’s beliefs with those of his father"
+                    "text": "to argue that certain aspects are not as well known as they should be"
                   }
                 ]
               },
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the reviewer make about Charles II in the fourth paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 17 Reading Test 1, Passage 3 (Questions 36–40). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "to describe what happened during the Battle of Worcester"
+                    "text": "He chose to celebrate what was essentially a defeat."
                   },
                   {
                     "id": "B",
-                    "text": "to give an account of the circumstances leading to Charles II’s escape"
+                    "text": "He misunderstood the motives of his opponents."
                   },
                   {
                     "id": "C",
-                    "text": "to provide details of the Parliamentarians’ political views"
+                    "text": "He aimed to restore people’s faith in the monarchy."
                   },
                   {
                     "id": "D",
-                    "text": "to compare Charles II’s beliefs with those of his father"
+                    "text": "He was driven by a desire to be popular."
                   }
                 ]
               },
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the reviewer say about Charles Spencer in the fifth paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 17 Reading Test 1, Passage 3 (Questions 36–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "to describe what happened during the Battle of Worcester"
+                    "text": "His decision to write the book comes as a surprise."
                   },
                   {
                     "id": "B",
-                    "text": "to give an account of the circumstances leading to Charles II’s escape"
+                    "text": "He takes an unbiased approach to the subject matter."
                   },
                   {
                     "id": "C",
-                    "text": "to provide details of the Parliamentarians’ political views"
+                    "text": "His descriptions of events would be better if they included more detail."
                   },
                   {
                     "id": "D",
-                    "text": "to compare Charles II’s beliefs with those of his father"
+                    "text": "He chooses language that is suitable for a twenty-first-century audience."
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When the reviewer says the book ‘doesn’t quite hit the mark’, she is making the point that",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 17 Reading Test 1, Passage 3 (Questions 36–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "to describe what happened during the Battle of Worcester"
+                    "text": "it overlooks the impact of events on ordinary people."
                   },
                   {
                     "id": "B",
-                    "text": "to give an account of the circumstances leading to Charles II’s escape"
+                    "text": "it lacks an analysis of prevalent views on monarchy."
                   },
                   {
                     "id": "C",
-                    "text": "to provide details of the Parliamentarians’ political views"
+                    "text": "it omits any references to the deceit practised by Charles II during his time in hiding."
                   },
                   {
                     "id": "D",
-                    "text": "to compare Charles II’s beliefs with those of his father"
+                    "text": "it fails to address whether Charles II’s experiences had a lasting influence on him."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "to describe what happened during the Battle of Worcester"
-              },
-              {
-                "id": "B",
-                "text": "to give an account of the circumstances leading to Charles II’s escape"
-              },
-              {
-                "id": "C",
-                "text": "to provide details of the Parliamentarians’ political views"
-              },
-              {
-                "id": "D",
-                "text": "to compare Charles II’s beliefs with those of his father"
               }
             ]
           }
@@ -10890,7 +10755,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The purpose of the first paragraph is to",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 17 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -10916,124 +10781,106 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What are the writers doing in the second paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 17 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defend particular ideas."
+                    "text": "criticising an opinion"
                   },
                   {
                     "id": "B",
-                    "text": "compare certain beliefs."
+                    "text": "justifying a standpoint"
                   },
                   {
                     "id": "C",
-                    "text": "disprove a widely held view."
+                    "text": "explaining an approach"
                   },
                   {
                     "id": "D",
-                    "text": "outline a common assumption."
+                    "text": "supporting an argument"
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the third paragraph, what do the writers suggest about Darwin and Einstein?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 17 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defend particular ideas."
+                    "text": "They represent an exception to a general rule."
                   },
                   {
                     "id": "B",
-                    "text": "compare certain beliefs."
+                    "text": "Their way of working has been misunderstood."
                   },
                   {
                     "id": "C",
-                    "text": "disprove a widely held view."
+                    "text": "They are an ideal which others should aspire to."
                   },
                   {
                     "id": "D",
-                    "text": "outline a common assumption."
+                    "text": "Their achievements deserve greater recognition."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "John Nicholson is an example of a person whose idea",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 17 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defend particular ideas."
+                    "text": "established his reputation as an influential scientist."
                   },
                   {
                     "id": "B",
-                    "text": "compare certain beliefs."
+                    "text": "was only fully understood at a later point in history."
                   },
                   {
                     "id": "C",
-                    "text": "disprove a widely held view."
+                    "text": "laid the foundations for someone else’s breakthrough."
                   },
                   {
                     "id": "D",
-                    "text": "outline a common assumption."
+                    "text": "initially met with scepticism from the scientific community."
                   }
                 ]
               },
               {
                 "id": "q_31",
                 "orderNumber": 31,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the key point of interest about the ‘acey-deucy’ stirrup placement?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 17 Reading Test 2, Passage 3 (Questions 27–31). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defend particular ideas."
+                    "text": "the simple reason why it was invented"
                   },
                   {
                     "id": "B",
-                    "text": "compare certain beliefs."
+                    "text": "the enthusiasm with which it was adopted"
                   },
                   {
                     "id": "C",
-                    "text": "disprove a widely held view."
+                    "text": "the research that went into its development"
                   },
                   {
                     "id": "D",
-                    "text": "outline a common assumption."
+                    "text": "the cleverness of the person who first used it"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "defend particular ideas."
-              },
-              {
-                "id": "B",
-                "text": "compare certain beliefs."
-              },
-              {
-                "id": "C",
-                "text": "disprove a widely held view."
-              },
-              {
-                "id": "D",
-                "text": "outline a common assumption."
               }
             ]
           },
@@ -12031,7 +11878,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does Shester make about Barr’s book in the first paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 17 Reading Test 3, Passage 3 (Questions 27–31). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -12057,124 +11904,106 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "How does Shester respond to the information in the book about tenements?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 17 Reading Test 3, Passage 3 (Questions 27–31). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It gives a highly original explanation for urban development."
+                    "text": "She describes the reasons for Barr’s interest."
                   },
                   {
                     "id": "B",
-                    "text": "Elements of Barr’s research papers are incorporated throughout the book."
+                    "text": "She indicates a potential problem with Barr’s analysis."
                   },
                   {
                     "id": "C",
-                    "text": "Other books that are available on the subject have taken a different approach."
+                    "text": "She compares Barr’s conclusion with that of other writers."
                   },
                   {
                     "id": "D",
-                    "text": "It covers a range of factors that affected the development of New York."
+                    "text": "She provides details about the sources Barr used for his research."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Shester say about chapter six of the book?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 17 Reading Test 3, Passage 3 (Questions 27–31). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It gives a highly original explanation for urban development."
+                    "text": "It contains conflicting data."
                   },
                   {
                     "id": "B",
-                    "text": "Elements of Barr’s research papers are incorporated throughout the book."
+                    "text": "It focuses too much on possible trends."
                   },
                   {
                     "id": "C",
-                    "text": "Other books that are available on the subject have taken a different approach."
+                    "text": "It is too specialised for most readers."
                   },
                   {
                     "id": "D",
-                    "text": "It covers a range of factors that affected the development of New York."
+                    "text": "It draws on research that is out of date."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Shester suggest about the chapters focusing on the 1920s building boom?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 17 Reading Test 3, Passage 3 (Questions 27–31). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It gives a highly original explanation for urban development."
+                    "text": "The information should have been organised differently."
                   },
                   {
                     "id": "B",
-                    "text": "Elements of Barr’s research papers are incorporated throughout the book."
+                    "text": "More facts are needed about the way construction was financed."
                   },
                   {
                     "id": "C",
-                    "text": "Other books that are available on the subject have taken a different approach."
+                    "text": "The explanation that is given for the building boom is unlikely."
                   },
                   {
                     "id": "D",
-                    "text": "It covers a range of factors that affected the development of New York."
+                    "text": "Some parts will have limited appeal to certain people."
                   }
                 ]
               },
               {
                 "id": "q_31",
                 "orderNumber": 31,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What impresses Shester the most about the chapter on land values?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 17 Reading Test 3, Passage 3 (Questions 27–31). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It gives a highly original explanation for urban development."
+                    "text": "the broad time period that is covered"
                   },
                   {
                     "id": "B",
-                    "text": "Elements of Barr’s research papers are incorporated throughout the book."
+                    "text": "the interesting questions that Barr asks"
                   },
                   {
                     "id": "C",
-                    "text": "Other books that are available on the subject have taken a different approach."
+                    "text": "the nature of the research into the topic"
                   },
                   {
                     "id": "D",
-                    "text": "It covers a range of factors that affected the development of New York."
+                    "text": "the recommendations Barr makes for the future"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "It gives a highly original explanation for urban development."
-              },
-              {
-                "id": "B",
-                "text": "Elements of Barr’s research papers are incorporated throughout the book."
-              },
-              {
-                "id": "C",
-                "text": "Other books that are available on the subject have taken a different approach."
-              },
-              {
-                "id": "D",
-                "text": "It covers a range of factors that affected the development of New York."
               }
             ]
           },
@@ -12742,7 +12571,7 @@
                 "id": "q_7",
                 "orderNumber": 7,
                 "type": "FILL_IN_BLANK",
-                "prompt": "DNA analysis of bat ______",
+                "prompt": "ultrasonic recording to identify favourite feeding spots / ● DNA analysis of bat ______",
                 "correctAnswer": "droppings",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'droppings'. Verified from official Cambridge answer key."
               },
@@ -12750,7 +12579,7 @@
                 "id": "q_8",
                 "orderNumber": 8,
                 "type": "FILL_IN_BLANK",
-                "prompt": "– ate pests of rice, ______, sugarcane, nuts and fruit",
+                "prompt": "the bats / – were most active in rice fields located on hills / – ate pests of rice, ______, sugarcane, nuts and fruit / – prevent the spread of disease by eating 9 ………………… and blackflies / ● local attitudes to bats are mixed: / – they provide food rich in 10 ………………… / – the buildings where they roost become 11 ………………… / – they play an important role in local 12 …………………",
                 "correctAnswer": "coffee",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'coffee'. Verified from official Cambridge answer key."
               },
@@ -12758,7 +12587,7 @@
                 "id": "q_9",
                 "orderNumber": 9,
                 "type": "FILL_IN_BLANK",
-                "prompt": "– prevent the spread of disease by eating ______ and blackflies",
+                "prompt": "the bats / – were most active in rice fields located on hills / – ate pests of rice, 8 …………………, sugarcane, nuts and fruit / – prevent the spread of disease by eating ______ and blackflies / ● local attitudes to bats are mixed: / – they provide food rich in 10 ………………… / – the buildings where they roost become 11 ………………… / – they play an important role in local 12 …………………",
                 "correctAnswer": "mosquitoes",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'mosquitoes'. Verified from official Cambridge answer key."
               },
@@ -12766,7 +12595,7 @@
                 "id": "q_10",
                 "orderNumber": 10,
                 "type": "FILL_IN_BLANK",
-                "prompt": "– they provide food rich in ______",
+                "prompt": "the bats / – were most active in rice fields located on hills / – ate pests of rice, 8 …………………, sugarcane, nuts and fruit / – prevent the spread of disease by eating 9 ………………… and blackflies / ● local attitudes to bats are mixed: / – they provide food rich in ______ / – the buildings where they roost become 11 ………………… / – they play an important role in local 12 …………………",
                 "correctAnswer": "protein",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'protein'. Verified from official Cambridge answer key."
               },
@@ -12774,7 +12603,7 @@
                 "id": "q_11",
                 "orderNumber": 11,
                 "type": "FILL_IN_BLANK",
-                "prompt": "– the buildings where they roost become ______",
+                "prompt": "the bats / – were most active in rice fields located on hills / – ate pests of rice, 8 …………………, sugarcane, nuts and fruit / – prevent the spread of disease by eating 9 ………………… and blackflies / ● local attitudes to bats are mixed: / – they provide food rich in 10 ………………… / – the buildings where they roost become ______ / – they play an important role in local 12 …………………",
                 "correctAnswer": "unclean",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'unclean'. Verified from official Cambridge answer key."
               },
@@ -12782,7 +12611,7 @@
                 "id": "q_12",
                 "orderNumber": 12,
                 "type": "FILL_IN_BLANK",
-                "prompt": "– they play an important role in local ______",
+                "prompt": "the bats / – were most active in rice fields located on hills / – ate pests of rice, 8 …………………, sugarcane, nuts and fruit / – prevent the spread of disease by eating 9 ………………… and blackflies / ● local attitudes to bats are mixed: / – they provide food rich in 10 ………………… / – the buildings where they roost become 11 ………………… / – they play an important role in local ______",
                 "correctAnswer": "culture",
                 "explanation": "Cambridge 17 Reading Test 4, Passage 1 (Questions 7–13). Correct answer: 'culture'. Verified from official Cambridge answer key."
               },
@@ -12796,7 +12625,7 @@
               }
             ],
             "summaryTitle": "The study carried out by Rocha’s team",
-            "sharedContent": "The study carried out by Rocha’s team\n\nAim\n\n● to investigate the feeding habits of bats in farmland near the Ranomafana National Park\n\nMethod\n\n● ultrasonic recording to identify favourite feeding spots\n\n● DNA analysis of bat {{7}}\n\nFindings\n\n● the bats\n\n– were most active in rice fields located on hills\n\n– ate pests of rice, {{8}}, sugarcane, nuts and fruit\n\n– prevent the spread of disease by eating {{9}} and blackflies\n\n● local attitudes to bats are mixed:\n\n– they provide food rich in {{10}}\n\n– the buildings where they roost become {{11}}\n\n– they play an important role in local {{12}}\n\nRecommendation\n\n● farmers should provide special {{13}} to support the bat population"
+            "sharedContent": "The study carried out by Rocha’s team\n\n| Aim | ● to investigate the feeding habits of bats in farmland near the Ranomafana National Park |\n\n| Method | ● ultrasonic recording to identify favourite feeding spots <br> ● DNA analysis of bat {{7}} |\n\n| Findings | ● the bats <br> – were most active in rice fields located on hills <br> – ate pests of rice, {{8}}, sugarcane, nuts and fruit <br> – prevent the spread of disease by eating {{9}} and blackflies <br> ● local attitudes to bats are mixed: <br> – they provide food rich in {{10}} <br> – the buildings where they roost become {{11}} <br> – they play an important role in local {{12}} |\n\n| Recommendation | ● farmers should provide special {{13}} to support the bat population |"
           }
         ]
       },
@@ -13627,7 +13456,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "wide range of ______ used",
+                "prompt": "wide range of ______ used / ● techniques pollute air",
                 "correctAnswer": "pesticides",
                 "explanation": "Cambridge 18 Reading Test 1, Passage 1 (Questions 4–7). Correct answer: 'pesticides'. Verified from official Cambridge answer key."
               },
@@ -13635,7 +13464,7 @@
                 "id": "q_5",
                 "orderNumber": 5,
                 "type": "FILL_IN_BLANK",
-                "prompt": "varieties of fruit and vegetables chosen that can survive long ______",
+                "prompt": "quality not good / ● varieties of fruit and vegetables chosen that can survive long ______",
                 "correctAnswer": "journeys",
                 "explanation": "Cambridge 18 Reading Test 1, Passage 1 (Questions 4–7). Correct answer: 'journeys'. Verified from official Cambridge answer key."
               },
@@ -13643,7 +13472,7 @@
                 "id": "q_6",
                 "orderNumber": 6,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 6",
+                "prompt": "______ receive very little of overall income",
                 "correctAnswer": "producers",
                 "explanation": "Cambridge 18 Reading Test 1, Passage 1 (Questions 4–7). Correct answer: 'producers'. Verified from official Cambridge answer key."
               },
@@ -13657,7 +13486,7 @@
               }
             ],
             "summaryTitle": "Intensive farming versus aeroponic urban farming",
-            "sharedContent": "Intensive farming versus aeroponic urban farming\n\nGrowth\n\nSelection\n\nSale\n\nIntensive farming\n\n● wide range of {{4}} used\n\n● techniques pollute air\n\n● quality not good\n\n● varieties of fruit and vegetables chosen that can survive long {{5}}\n\n● {{6}} receive very little of overall income\n\nAeroponic urban farming\n\n● no soil used\n\n● nutrients added to water, which is recycled\n\n● produce chosen because of its {{7}}"
+            "sharedContent": "Intensive farming versus aeroponic urban farming\n\n|  | Growth | Selection | Sale |\n\n| Intensive farming | ● wide range of {{4}} used <br> ● techniques pollute air | ● quality not good <br> ● varieties of fruit and vegetables chosen that can survive long {{5}} | ● {{6}} receive very little of overall income |\n\n| Aeroponic urban farming | ● no soil used <br> ● nutrients added to water, which is recycled | ● produce chosen because of its {{7}} |  |"
           },
           {
             "id": "qg_8_13",
@@ -13838,6 +13667,14 @@
                   {
                     "id": "E",
                     "text": "Option E"
+                  },
+                  {
+                    "id": "F",
+                    "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -13868,6 +13705,14 @@
                   {
                     "id": "E",
                     "text": "Option E"
+                  },
+                  {
+                    "id": "F",
+                    "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -13898,6 +13743,14 @@
                   {
                     "id": "E",
                     "text": "Option E"
+                  },
+                  {
+                    "id": "F",
+                    "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -13928,6 +13781,14 @@
                   {
                     "id": "E",
                     "text": "Option E"
+                  },
+                  {
+                    "id": "F",
+                    "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               },
@@ -13958,6 +13819,14 @@
                   {
                     "id": "E",
                     "text": "Option E"
+                  },
+                  {
+                    "id": "F",
+                    "text": "Option F"
+                  },
+                  {
+                    "id": "G",
+                    "text": "Option G"
                   }
                 ]
               }
@@ -14705,7 +14574,7 @@
               {
                 "id": "q_14",
                 "orderNumber": 14,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about AI in the first paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -14731,150 +14600,132 @@
               {
                 "id": "q_15",
                 "orderNumber": 15,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the second paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It is difficult to predict how quickly AI will progress."
+                    "text": "explaining why machines will be able to outperform humans"
                   },
                   {
                     "id": "B",
-                    "text": "Much can be learned about the use of AI in chess machines."
+                    "text": "describing the characteristics that humans and machines share"
                   },
                   {
                     "id": "C",
-                    "text": "The future is unlikely to see limitations on the capabilities of AI."
+                    "text": "giving information about the development of machine intelligence"
                   },
                   {
                     "id": "D",
-                    "text": "Experts disagree on which specialised tasks AI will be able to perform."
+                    "text": "indicating which aspects of humans are the most advanced"
                   }
                 ]
               },
               {
                 "id": "q_16",
                 "orderNumber": 16,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Why does the writer mention the story of King Midas?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It is difficult to predict how quickly AI will progress."
+                    "text": "to compare different visions of progress"
                   },
                   {
                     "id": "B",
-                    "text": "Much can be learned about the use of AI in chess machines."
+                    "text": "to illustrate that poorly defined objectives can go wrong"
                   },
                   {
                     "id": "C",
-                    "text": "The future is unlikely to see limitations on the capabilities of AI."
+                    "text": "to emphasise the need for cooperation"
                   },
                   {
                     "id": "D",
-                    "text": "Experts disagree on which specialised tasks AI will be able to perform."
+                    "text": "to point out the financial advantages of a course of action"
                   }
                 ]
               },
               {
                 "id": "q_17",
                 "orderNumber": 17,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What challenge does the writer refer to in the fourth paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It is difficult to predict how quickly AI will progress."
+                    "text": "encouraging humans to behave in a more principled way"
                   },
                   {
                     "id": "B",
-                    "text": "Much can be learned about the use of AI in chess machines."
+                    "text": "deciding which values we want AI to share with us"
                   },
                   {
                     "id": "C",
-                    "text": "The future is unlikely to see limitations on the capabilities of AI."
+                    "text": "creating a better world for all creatures on the planet"
                   },
                   {
                     "id": "D",
-                    "text": "Experts disagree on which specialised tasks AI will be able to perform."
+                    "text": "ensuring AI is more human-friendly than we are ourselves"
                   }
                 ]
               },
               {
                 "id": "q_18",
                 "orderNumber": 18,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer suggest about the future of AI in the fifth paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It is difficult to predict how quickly AI will progress."
+                    "text": "The safety of machines will become a key issue."
                   },
                   {
                     "id": "B",
-                    "text": "Much can be learned about the use of AI in chess machines."
+                    "text": "It is hard to know what impact machines will have on the world."
                   },
                   {
                     "id": "C",
-                    "text": "The future is unlikely to see limitations on the capabilities of AI."
+                    "text": "Machines will be superior to humans in certain respects."
                   },
                   {
                     "id": "D",
-                    "text": "Experts disagree on which specialised tasks AI will be able to perform."
+                    "text": "Many humans will oppose machines having a wider role."
                   }
                 ]
               },
               {
                 "id": "q_19",
                 "orderNumber": 19,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Which of the following best summarises the writer’s argument in the sixth paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 18 Reading Test 2, Passage 2 (Questions 14–19). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "It is difficult to predict how quickly AI will progress."
+                    "text": "More intelligent machines will result in greater abuses of power."
                   },
                   {
                     "id": "B",
-                    "text": "Much can be learned about the use of AI in chess machines."
+                    "text": "Machine learning will share very few features with human learning."
                   },
                   {
                     "id": "C",
-                    "text": "The future is unlikely to see limitations on the capabilities of AI."
+                    "text": "There are a limited number of people with the knowledge to program machines."
                   },
                   {
                     "id": "D",
-                    "text": "Experts disagree on which specialised tasks AI will be able to perform."
+                    "text": "Human shortcomings will make creating the machines we need more difficult."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "It is difficult to predict how quickly AI will progress."
-              },
-              {
-                "id": "B",
-                "text": "Much can be learned about the use of AI in chess machines."
-              },
-              {
-                "id": "C",
-                "text": "The future is unlikely to see limitations on the capabilities of AI."
-              },
-              {
-                "id": "D",
-                "text": "Experts disagree on which specialised tasks AI will be able to perform."
               }
             ]
           },
@@ -15404,6 +15255,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -15442,6 +15297,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -15480,6 +15339,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               },
@@ -15518,6 +15381,10 @@
                   {
                     "id": "G",
                     "text": "Option G"
+                  },
+                  {
+                    "id": "H",
+                    "text": "Option H"
                   }
                 ]
               }
@@ -16070,7 +15937,7 @@
               {
                 "id": "q_21",
                 "orderNumber": 21,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about the steam car in Paragraph B?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 2 (Questions 21–23). Correct answer: 'A'. Verified from official Cambridge answer key.",
@@ -16096,72 +15963,54 @@
               {
                 "id": "q_22",
                 "orderNumber": 22,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When building their first steam car, the Doble brothers",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 2 (Questions 21–23). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Its success was short-lived."
+                    "text": "constructed all the parts themselves."
                   },
                   {
                     "id": "B",
-                    "text": "Not enough cars were made."
+                    "text": "made written notes at each stage of the construction."
                   },
                   {
                     "id": "C",
-                    "text": "Car companies found them hard to sell."
+                    "text": "needed several attempts to achieve a competitive model."
                   },
                   {
                     "id": "D",
-                    "text": "People found them hard to drive."
+                    "text": "sought the advice of experienced people in the car industry."
                   }
                 ]
               },
               {
                 "id": "q_23",
                 "orderNumber": 23,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In order to produce the Model C, the Doble brothers",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 2 (Questions 21–23). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Its success was short-lived."
+                    "text": "moved production to a different city."
                   },
                   {
                     "id": "B",
-                    "text": "Not enough cars were made."
+                    "text": "raised financial capital."
                   },
                   {
                     "id": "C",
-                    "text": "Car companies found them hard to sell."
+                    "text": "employed an additional worker."
                   },
                   {
                     "id": "D",
-                    "text": "People found them hard to drive."
+                    "text": "abandoned their earlier designs."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Its success was short-lived."
-              },
-              {
-                "id": "B",
-                "text": "Not enough cars were made."
-              },
-              {
-                "id": "C",
-                "text": "Car companies found them hard to sell."
-              },
-              {
-                "id": "D",
-                "text": "People found them hard to drive."
               }
             ]
           },
@@ -16214,7 +16063,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The writer describes the Romeo and Juliet lesson in order to demonstrate",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -16240,98 +16089,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer say about streaming in the third paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "how few students are interested in literature."
+                    "text": "It has a very broad appeal."
                   },
                   {
                     "id": "B",
-                    "text": "how a teacher handles a range of learning needs."
+                    "text": "It favours cleverer students."
                   },
                   {
                     "id": "C",
-                    "text": "how unsuitable Shakespeare is for most teenagers."
+                    "text": "It is relatively simple to implement."
                   },
                   {
                     "id": "D",
-                    "text": "how weaker students can disrupt their classmates’ learning."
+                    "text": "It works better in some schools than others."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What idea is suggested by the reference to Mount Qomolangma in the fifth paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "how few students are interested in literature."
+                    "text": "students following unsuitable paths"
                   },
                   {
                     "id": "B",
-                    "text": "how a teacher handles a range of learning needs."
+                    "text": "students attempting interesting tasks"
                   },
                   {
                     "id": "C",
-                    "text": "how unsuitable Shakespeare is for most teenagers."
+                    "text": "students not achieving their full potential"
                   },
                   {
                     "id": "D",
-                    "text": "how weaker students can disrupt their classmates’ learning."
+                    "text": "students not being aware of their limitations"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the word ‘scaffolding’ in the sixth paragraph refer to?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "how few students are interested in literature."
+                    "text": "the factors which prevent a student from learning effectively"
                   },
                   {
                     "id": "B",
-                    "text": "how a teacher handles a range of learning needs."
+                    "text": "the environment where most of a student’s learning takes place"
                   },
                   {
                     "id": "C",
-                    "text": "how unsuitable Shakespeare is for most teenagers."
+                    "text": "the assistance given to a student in their initial stages of learning"
                   },
                   {
                     "id": "D",
-                    "text": "how weaker students can disrupt their classmates’ learning."
+                    "text": "the setting of appropriate learning targets for a student’s aptitude"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "how few students are interested in literature."
-              },
-              {
-                "id": "B",
-                "text": "how a teacher handles a range of learning needs."
-              },
-              {
-                "id": "C",
-                "text": "how unsuitable Shakespeare is for most teenagers."
-              },
-              {
-                "id": "D",
-                "text": "how weaker students can disrupt their classmates’ learning."
               }
             ]
           },
@@ -17101,7 +16932,7 @@
               {
                 "id": "q_14",
                 "orderNumber": 14,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What can we learn from the first paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 2 (Questions 14–16). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -17127,72 +16958,54 @@
               {
                 "id": "q_15",
                 "orderNumber": 15,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The second paragraph describes how schools encourage students to",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 2 (Questions 14–16). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "where the notion of innate intelligence first began"
+                    "text": "identify their personal ambitions."
                   },
                   {
                     "id": "B",
-                    "text": "when ideas about the nature of intelligence began to shift"
+                    "text": "help each other to realise their goals."
                   },
                   {
                     "id": "C",
-                    "text": "how scientists have responded to changing views of intelligence"
+                    "text": "have confidence in their potential to succeed."
                   },
                   {
                     "id": "D",
-                    "text": "why thinkers turned away from the idea of intelligence being fixed"
+                    "text": "concentrate on where their particular strengths lie."
                   }
                 ]
               },
               {
                 "id": "q_16",
                 "orderNumber": 16,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the third paragraph, the writer suggests that students with a fixed mindset",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 2 (Questions 14–16). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "where the notion of innate intelligence first began"
+                    "text": "tend to be less competitive."
                   },
                   {
                     "id": "B",
-                    "text": "when ideas about the nature of intelligence began to shift"
+                    "text": "generally have a low sense of self-esteem."
                   },
                   {
                     "id": "C",
-                    "text": "how scientists have responded to changing views of intelligence"
+                    "text": "will only work hard if they are given constant encouragement."
                   },
                   {
                     "id": "D",
-                    "text": "why thinkers turned away from the idea of intelligence being fixed"
+                    "text": "are afraid to push themselves beyond what they see as their limitations."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "where the notion of innate intelligence first began"
-              },
-              {
-                "id": "B",
-                "text": "when ideas about the nature of intelligence began to shift"
-              },
-              {
-                "id": "C",
-                "text": "how scientists have responded to changing views of intelligence"
-              },
-              {
-                "id": "D",
-                "text": "why thinkers turned away from the idea of intelligence being fixed"
               }
             ]
           },
@@ -17962,7 +17775,7 @@
               {
                 "id": "q_37",
                 "orderNumber": 37,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is Mott T Greene doing in the fifth paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -17988,98 +17801,80 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is said about Wegener in the sixth paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "describing what motivated him to write the book"
+                    "text": "He was not a particularly ambitious person."
                   },
                   {
                     "id": "B",
-                    "text": "explaining why it is desirable to read the whole book"
+                    "text": "He kept a record of all his scientific observations."
                   },
                   {
                     "id": "C",
-                    "text": "suggesting why Wegener pursued so many different careers"
+                    "text": "He did not adopt many of the scientific practices of the time."
                   },
                   {
                     "id": "D",
-                    "text": "indicating what aspects of Wegener’s life interested him most"
+                    "text": "He enjoyed discussing new discoveries with other scientists."
                   }
                 ]
               },
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Greene say about some other famous scientists?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "describing what motivated him to write the book"
+                    "text": "Their published works had a greater impact than Wegener’s did."
                   },
                   {
                     "id": "B",
-                    "text": "explaining why it is desirable to read the whole book"
+                    "text": "They had fewer doubts about their scientific ideas than Wegener did."
                   },
                   {
                     "id": "C",
-                    "text": "suggesting why Wegener pursued so many different careers"
+                    "text": "Their scientific ideas were more controversial than Wegener’s."
                   },
                   {
                     "id": "D",
-                    "text": "indicating what aspects of Wegener’s life interested him most"
+                    "text": "They are easier subjects to write about than Wegener."
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is Greene’s main point in the final paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 18 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "describing what motivated him to write the book"
+                    "text": "It is not enough in life to have good intentions."
                   },
                   {
                     "id": "B",
-                    "text": "explaining why it is desirable to read the whole book"
+                    "text": "People need to plan carefully if they want to succeed."
                   },
                   {
                     "id": "C",
-                    "text": "suggesting why Wegener pursued so many different careers"
+                    "text": "People have little control over many aspects of their lives."
                   },
                   {
-                    "id": "D",
-                    "text": "indicating what aspects of Wegener’s life interested him most"
+                    "id": "B",
+                    "text": "It is important that people ensure they have the freedom to act."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "describing what motivated him to write the book"
-              },
-              {
-                "id": "B",
-                "text": "explaining why it is desirable to read the whole book"
-              },
-              {
-                "id": "C",
-                "text": "suggesting why Wegener pursued so many different careers"
-              },
-              {
-                "id": "D",
-                "text": "indicating what aspects of Wegener’s life interested him most"
               }
             ]
           }
@@ -18750,7 +18545,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about misinformation in the first paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 19 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -18776,98 +18571,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer say about the role of technology?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 19 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Misinformation is a relatively recent phenomenon."
+                    "text": "It may at some point provide us with a solution to misinformation."
                   },
                   {
                     "id": "B",
-                    "text": "Some people find it easy to identify misinformation."
+                    "text": "It could fundamentally alter the way in which people regard information."
                   },
                   {
                     "id": "C",
-                    "text": "Misinformation changes as it is passed from one person to another."
+                    "text": "It has changed the way in which organisations use misinformation."
                   },
                   {
                     "id": "D",
-                    "text": "There may be a number of reasons for the spread of misinformation."
+                    "text": "It has made it easier for people to check whether information is accurate."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the fourth paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 19 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Misinformation is a relatively recent phenomenon."
+                    "text": "comparing the different opinions people have of misinformation."
                   },
                   {
                     "id": "B",
-                    "text": "Some people find it easy to identify misinformation."
+                    "text": "explaining how the effects of misinformation have changed over time"
                   },
                   {
                     "id": "C",
-                    "text": "Misinformation changes as it is passed from one person to another."
+                    "text": "outlining which issues connected with misinformation are significant today"
                   },
                   {
                     "id": "D",
-                    "text": "There may be a number of reasons for the spread of misinformation."
+                    "text": "describing the attitude of policy makers towards misinformation in the media"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about regulation in the USA?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 19 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Misinformation is a relatively recent phenomenon."
+                    "text": "The guidelines issued by the FDA need to be simplified."
                   },
                   {
                     "id": "B",
-                    "text": "Some people find it easy to identify misinformation."
+                    "text": "Regulation does not affect people’s opinions of new prescription drugs."
                   },
                   {
                     "id": "C",
-                    "text": "Misinformation changes as it is passed from one person to another."
+                    "text": "The USA has more regulatory bodies than most other countries."
                   },
                   {
                     "id": "D",
-                    "text": "There may be a number of reasons for the spread of misinformation."
+                    "text": "Regulation fails to prevent misinformation from appearing in the media."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Misinformation is a relatively recent phenomenon."
-              },
-              {
-                "id": "B",
-                "text": "Some people find it easy to identify misinformation."
-              },
-              {
-                "id": "C",
-                "text": "Misinformation changes as it is passed from one person to another."
-              },
-              {
-                "id": "D",
-                "text": "There may be a number of reasons for the spread of misinformation."
               }
             ]
           },
@@ -20416,7 +20193,7 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Eyre believe is needed for children to equal ‘gifted’ standards?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 19 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -20442,72 +20219,54 @@
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the result of Ericsson’s research?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 19 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "strict discipline from the teaching staff"
+                    "text": "Very gifted students do not need to work on improving memory skills."
                   },
                   {
                     "id": "B",
-                    "text": "assistance from their peers in the classroom"
+                    "text": "Being born with a special gift is not the key factor in becoming expert."
                   },
                   {
                     "id": "C",
-                    "text": "the development of a spirit of inquiry towards their studies"
+                    "text": "Including time for physical exercise is crucial in raising performance."
                   },
                   {
                     "id": "D",
-                    "text": "the determination to surpass everyone else’s achievements"
+                    "text": "10,000 hours of relevant and demanding work will create a genius."
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the penultimate paragraph, it is stated the key to some deprived children’s success is",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 19 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "strict discipline from the teaching staff"
+                    "text": "a regular and nourishing diet at home."
                   },
                   {
                     "id": "B",
-                    "text": "assistance from their peers in the classroom"
+                    "text": "the loving support of more than one parent."
                   },
                   {
                     "id": "C",
-                    "text": "the development of a spirit of inquiry towards their studies"
+                    "text": "a community which has well-funded facilities for learning."
                   },
                   {
                     "id": "D",
-                    "text": "the determination to surpass everyone else’s achievements"
+                    "text": "the guidance of someone who recognises the benefits of learning."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "strict discipline from the teaching staff"
-              },
-              {
-                "id": "B",
-                "text": "assistance from their peers in the classroom"
-              },
-              {
-                "id": "C",
-                "text": "the development of a spirit of inquiry towards their studies"
-              },
-              {
-                "id": "D",
-                "text": "the determination to surpass everyone else’s achievements"
               }
             ]
           }
@@ -21125,7 +20884,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the reader learn about the conversation in the first paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 19 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
@@ -21151,98 +20910,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What assists the electronic translator during lectures at Karlsruhe Institute of Technology?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 19 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "The speakers are communicating in different languages."
+                    "text": "the repeated content of lectures"
                   },
                   {
                     "id": "B",
-                    "text": "Neither of the speakers is familiar with their environment."
+                    "text": "the students’ reading skills"
                   },
                   {
                     "id": "C",
-                    "text": "The topic of the conversation is difficult for both speakers."
+                    "text": "the languages used"
                   },
                   {
                     "id": "D",
-                    "text": "Aspects of the conversation are challenging for both speakers."
+                    "text": "the lecturers’ technical ability"
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When referring to The Hitchhiker’s Guide to the Galaxy , the writer suggests that",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 19 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "The speakers are communicating in different languages."
+                    "text": "the Babel fish was considered undesirable at the time."
                   },
                   {
                     "id": "B",
-                    "text": "Neither of the speakers is familiar with their environment."
+                    "text": "this book was not seriously intending to predict the future."
                   },
                   {
                     "id": "C",
-                    "text": "The topic of the conversation is difficult for both speakers."
+                    "text": "artificial speech translation was not a surprising development."
                   },
                   {
                     "id": "D",
-                    "text": "Aspects of the conversation are challenging for both speakers."
+                    "text": "some speech translation techniques are better than others."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer say about sharing earpieces?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 19 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "The speakers are communicating in different languages."
+                    "text": "It is something people will get used to doing."
                   },
                   {
                     "id": "B",
-                    "text": "Neither of the speakers is familiar with their environment."
+                    "text": "The reluctance to do this is understandable."
                   },
                   {
                     "id": "C",
-                    "text": "The topic of the conversation is difficult for both speakers."
+                    "text": "The equipment will be unnecessary in the future."
                   },
                   {
                     "id": "D",
-                    "text": "Aspects of the conversation are challenging for both speakers."
+                    "text": "It is something few people need to worry about."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "The speakers are communicating in different languages."
-              },
-              {
-                "id": "B",
-                "text": "Neither of the speakers is familiar with their environment."
-              },
-              {
-                "id": "C",
-                "text": "The topic of the conversation is difficult for both speakers."
-              },
-              {
-                "id": "D",
-                "text": "Aspects of the conversation are challenging for both speakers."
               }
             ]
           },
@@ -22187,7 +21928,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the first paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 19 Reading Test 4, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -22213,98 +21954,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point is made about Richard Dawkins’ book The Selfish Gene ?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 19 Reading Test 4, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "setting out two opposing views about human nature"
+                    "text": "Its appeal lay in the radical nature of its ideas."
                   },
                   {
                     "id": "B",
-                    "text": "justifying his opinion about our tendency to be greedy"
+                    "text": "Its success was due to the scientific support it offered."
                   },
                   {
                     "id": "C",
-                    "text": "describing a commonly held belief about people’s behaviour"
+                    "text": "It presented a view that was in line with the attitudes of its time."
                   },
                   {
                     "id": "D",
-                    "text": "explaining why he thinks that humans act in a selfish manner"
+                    "text": "It took an innovative approach to the analysis of human psychology."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer suggest about the prehistoric era in the fourth paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 19 Reading Test 4, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "setting out two opposing views about human nature"
+                    "text": "Societies were more complex than many people believe."
                   },
                   {
                     "id": "B",
-                    "text": "justifying his opinion about our tendency to be greedy"
+                    "text": "Supplies of natural resources were probably relatively plentiful."
                   },
                   {
                     "id": "C",
-                    "text": "describing a commonly held belief about people’s behaviour"
+                    "text": "Most estimates about population sizes are likely to be inaccurate."
                   },
                   {
                     "id": "D",
-                    "text": "explaining why he thinks that humans act in a selfish manner"
+                    "text": "Humans moved across continents more than was previously thought."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The writer refers to Bruce Knauft’s work as support for the idea that",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 19 Reading Test 4, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "setting out two opposing views about human nature"
+                    "text": "selfishness is a relatively recent development in human societies."
                   },
                   {
                     "id": "B",
-                    "text": "justifying his opinion about our tendency to be greedy"
+                    "text": "only people in isolated communities can live in an unselfish manner."
                   },
                   {
                     "id": "C",
-                    "text": "describing a commonly held belief about people’s behaviour"
+                    "text": "very few lifestyles have survived unchanged since prehistoric times."
                   },
                   {
                     "id": "D",
-                    "text": "explaining why he thinks that humans act in a selfish manner"
+                    "text": "hunter-gatherer cultures worldwide are declining in number."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "setting out two opposing views about human nature"
-              },
-              {
-                "id": "B",
-                "text": "justifying his opinion about our tendency to be greedy"
-              },
-              {
-                "id": "C",
-                "text": "describing a commonly held belief about people’s behaviour"
-              },
-              {
-                "id": "D",
-                "text": "explaining why he thinks that humans act in a selfish manner"
               }
             ]
           },
@@ -23082,7 +22805,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the first paragraph, the writer introduces the topic of the text by",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 20 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -23108,98 +22831,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about firefighters in the second paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 20 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defining some commonly used terms."
+                    "text": "The regular changes of stress levels in their working lives make them ideal study subjects."
                   },
                   {
                     "id": "B",
-                    "text": "questioning a widely held assumption."
+                    "text": "The strategies they use to handle stress are of particular interest to researchers."
                   },
                   {
                     "id": "C",
-                    "text": "mentioning a challenge faced by everyone."
+                    "text": "The stressful nature of their job is typical of many public service professions."
                   },
                   {
                     "id": "D",
-                    "text": "specifying a situation which makes us most anxious."
+                    "text": "Their personalities make them especially well-suited to working under stress."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the fourth paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 20 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defining some commonly used terms."
+                    "text": "explaining their findings"
                   },
                   {
                     "id": "B",
-                    "text": "questioning a widely held assumption."
+                    "text": "justifying their approach"
                   },
                   {
                     "id": "C",
-                    "text": "mentioning a challenge faced by everyone."
+                    "text": "setting out their objectives"
                   },
                   {
                     "id": "D",
-                    "text": "specifying a situation which makes us most anxious."
+                    "text": "describing their methodology"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the seventh paragraph, the writer describes a mechanism in the brain which",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 20 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "defining some commonly used terms."
+                    "text": "enables people to respond more quickly to stressful situations."
                   },
                   {
                     "id": "B",
-                    "text": "questioning a widely held assumption."
+                    "text": "results in increased ability to control our levels of anxiety."
                   },
                   {
                     "id": "C",
-                    "text": "mentioning a challenge faced by everyone."
+                    "text": "produces heightened sensitivity to indications of external threats."
                   },
                   {
                     "id": "D",
-                    "text": "specifying a situation which makes us most anxious."
+                    "text": "is activated when there is a need to communicate a sense of danger."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "defining some commonly used terms."
-              },
-              {
-                "id": "B",
-                "text": "questioning a widely held assumption."
-              },
-              {
-                "id": "C",
-                "text": "mentioning a challenge faced by everyone."
-              },
-              {
-                "id": "D",
-                "text": "specifying a situation which makes us most anxious."
               }
             ]
           },
@@ -24505,7 +24210,7 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer suggest about ABS in the fifth paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 20 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -24531,72 +24236,54 @@
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Morgan Sword says that the introduction of ABS",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 20 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "lt is bound to make key decisions that are wrong."
+                    "text": "was regarded as an experiment without a guaranteed outcome."
                   },
                   {
                     "id": "B",
-                    "text": "It may reduce some of the appeal of the game."
+                    "text": "was intended to keep up with developments in other sports."
                   },
                   {
                     "id": "C",
-                    "text": "It will lead to the disappearance of human umpires."
+                    "text": "was a response to changing attitudes about the role of sport."
                   },
                   {
                     "id": "D",
-                    "text": "It may increase calls for the rules of baseball to be changed."
+                    "text": "was an attempt to ensure baseball retained a young audience."
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "Why does the writer include the views of Noe and Russo?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 20 Reading Test 2, Passage 3 (Questions 38–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "lt is bound to make key decisions that are wrong."
+                    "text": "to show that attitudes to technology vary widely"
                   },
                   {
                     "id": "B",
-                    "text": "It may reduce some of the appeal of the game."
+                    "text": "to argue that people have unrealistic expectations of sport"
                   },
                   {
                     "id": "C",
-                    "text": "It will lead to the disappearance of human umpires."
+                    "text": "to indicate that accuracy is not the same thing as enjoyment"
                   },
                   {
                     "id": "D",
-                    "text": "It may increase calls for the rules of baseball to be changed."
+                    "text": "to suggest that the number of baseball fans needs to increase"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "lt is bound to make key decisions that are wrong."
-              },
-              {
-                "id": "B",
-                "text": "It may reduce some of the appeal of the game."
-              },
-              {
-                "id": "C",
-                "text": "It will lead to the disappearance of human umpires."
-              },
-              {
-                "id": "D",
-                "text": "It may increase calls for the rules of baseball to be changed."
               }
             ]
           }
@@ -25561,7 +25248,7 @@
               {
                 "id": "q_37",
                 "orderNumber": 37,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does Richardson make about fear of machines?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 20 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -25587,98 +25274,80 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What potential advance does Rees see as a cause for concern?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 20 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "lt has grown alongside the development of ever more advanced robots."
+                    "text": "robots outnumbering people"
                   },
                   {
                     "id": "B",
-                    "text": "It is the result of our inclination to attribute human characteristics to non-human entities."
+                    "text": "robots having abilities which humans do not"
                   },
                   {
                     "id": "C",
-                    "text": "It has its origins in basic misunderstandings about how inanimate objects function."
+                    "text": "artificial intelligence developing independent thought"
                   },
                   {
                     "id": "D",
-                    "text": "It demonstrates a key difference between human intelligence and machine intelligence."
+                    "text": "artificial intelligence taking over every aspect of our lives"
                   }
                 ]
               },
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does Wolpert emphasise in his response to the question about science fiction?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 20 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "lt has grown alongside the development of ever more advanced robots."
+                    "text": "how science fiction influences our attitudes to robots"
                   },
                   {
                     "id": "B",
-                    "text": "It is the result of our inclination to attribute human characteristics to non-human entities."
+                    "text": "how fundamental robots are to the science fiction genre"
                   },
                   {
                     "id": "C",
-                    "text": "It has its origins in basic misunderstandings about how inanimate objects function."
+                    "text": "how the image of robots in science fiction has changed over time"
                   },
                   {
                     "id": "D",
-                    "text": "It demonstrates a key difference between human intelligence and machine intelligence."
+                    "text": "how reactions to similar portrayals of robots in science fiction may vary"
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is Richardson doing in her comment about reality and fantasy?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 20 Reading Test 3, Passage 3 (Questions 37–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "lt has grown alongside the development of ever more advanced robots."
+                    "text": "warning people not to confuse one with the other"
                   },
                   {
                     "id": "B",
-                    "text": "It is the result of our inclination to attribute human characteristics to non-human entities."
+                    "text": "outlining ways in which one has impacted on the other"
                   },
                   {
                     "id": "C",
-                    "text": "It has its origins in basic misunderstandings about how inanimate objects function."
+                    "text": "recommending a change of approach in how people view them"
                   },
                   {
                     "id": "D",
-                    "text": "It demonstrates a key difference between human intelligence and machine intelligence."
+                    "text": "explaining why scientists have a different perspective on them from other people"
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "lt has grown alongside the development of ever more advanced robots."
-              },
-              {
-                "id": "B",
-                "text": "It is the result of our inclination to attribute human characteristics to non-human entities."
-              },
-              {
-                "id": "C",
-                "text": "It has its origins in basic misunderstandings about how inanimate objects function."
-              },
-              {
-                "id": "D",
-                "text": "It demonstrates a key difference between human intelligence and machine intelligence."
               }
             ]
           }
@@ -27282,7 +26951,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the reviewer suggest about the cultivation and trading of sugar in the first paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 21 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -27308,98 +26977,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the second paragraph, when discussing the sugar market in Britain, the reviewer stresses",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Sugar has played a major role in international relations."
+                    "text": "how the sources used changed over time."
                   },
                   {
                     "id": "B",
-                    "text": "Beet sugar has been made more internationally competitive."
+                    "text": "how developments in agriculture affected trade."
                   },
                   {
                     "id": "C",
-                    "text": "Cane sugar is thought to be of superior quality to beet sugar."
+                    "text": "the increased demand for sugar over the years."
                   },
                   {
                     "id": "D",
-                    "text": "New locations for cultivating sugar have increased production."
+                    "text": "the growing support for ethical methods of cultivation."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the reviewer doing in the third paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 21 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Sugar has played a major role in international relations."
+                    "text": "describing an efficient approach to sugar cultivation"
                   },
                   {
                     "id": "B",
-                    "text": "Beet sugar has been made more internationally competitive."
+                    "text": "explaining why the use of sugar plantations declined"
                   },
                   {
                     "id": "C",
-                    "text": "Cane sugar is thought to be of superior quality to beet sugar."
+                    "text": "addressing a misconception about the growing of sugar cane"
                   },
                   {
                     "id": "D",
-                    "text": "New locations for cultivating sugar have increased production."
+                    "text": "evaluating different approaches to the cultivation of sugar cane"
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the final paragraph, what does the reviewer suggest is the overall message of Bosma's book?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 1, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Sugar has played a major role in international relations."
+                    "text": "Sugar is a harmful and unnecessary product."
                   },
                   {
                     "id": "B",
-                    "text": "Beet sugar has been made more internationally competitive."
+                    "text": "Economic pressure is needed to control sugar production."
                   },
                   {
                     "id": "C",
-                    "text": "Cane sugar is thought to be of superior quality to beet sugar."
+                    "text": "Conditions for workers in sugar production should be improved."
                   },
                   {
                     "id": "D",
-                    "text": "New locations for cultivating sugar have increased production."
+                    "text": "Intensive marketing of sugar has had disastrous consequences."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Sugar has played a major role in international relations."
-              },
-              {
-                "id": "B",
-                "text": "Beet sugar has been made more internationally competitive."
-              },
-              {
-                "id": "C",
-                "text": "Cane sugar is thought to be of superior quality to beet sugar."
-              },
-              {
-                "id": "D",
-                "text": "New locations for cultivating sugar have increased production."
               }
             ]
           },
@@ -27850,7 +27501,7 @@
                 "id": "q_1",
                 "orderNumber": 1,
                 "type": "FILL_IN_BLANK",
-                "prompt": "Question 1",
+                "prompt": "______",
                 "correctAnswer": "rats",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 1 (Questions 1–5). Correct answer: 'rats'. Verified from official Cambridge answer key."
               },
@@ -27866,7 +27517,7 @@
                 "id": "q_3",
                 "orderNumber": 3,
                 "type": "FILL_IN_BLANK",
-                "prompt": "still have ______ their brain their awake when they sleep",
+                "prompt": "still have ______ their brain their awake when they sleep / • don't experience REM sleep, as this could affect their sensitivity to 4 ............",
                 "correctAnswer": "half",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 1 (Questions 1–5). Correct answer: 'half'. Verified from official Cambridge answer key."
               },
@@ -27874,7 +27525,7 @@
                 "id": "q_4",
                 "orderNumber": 4,
                 "type": "FILL_IN_BLANK",
-                "prompt": "don't experience REM sleep, as this could affect their sensitivity to ______",
+                "prompt": "still have 3 ............ their brain their awake when they sleep / • don't experience REM sleep, as this could affect their sensitivity to ______",
                 "correctAnswer": "temperature",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 1 (Questions 1–5). Correct answer: 'temperature'. Verified from official Cambridge answer key."
               },
@@ -27888,7 +27539,7 @@
               }
             ],
             "summaryTitle": "Research into sleep and dreaming",
-            "sharedContent": "Research into sleep and dreaming\n\nResearch findings\n\nComment\n\nHumans\n\n• humans experience REM sleep and non-REM sleep\n\n• in REM sleep, the eyes and muscles move\n\n{{1}}\n\n• similar brain patterns were observed when active and sleeping\n\nindicative of dreaming\n\nPigeons\n\n• when sleeping, pigeons displayed activity in parts of the brain that deal with {{2}} input\n\nmay have been dreaming of flying\n\nWhales and dolphins\n\n• still have {{3}} their brain their awake when they sleep\n\n• don't experience REM sleep, as this could affect their sensitivity to {{4}}\n\ntheir dreams are probably not very {{5}}"
+            "sharedContent": "Research into sleep and dreaming\n\n|  | Research findings | Comment |\n\n| Humans | • humans experience REM sleep and non-REM sleep <br> • in REM sleep, the eyes and muscles move |  |\n\n| {{1}} | • similar brain patterns were observed when active and sleeping | indicative of dreaming |\n\n| Pigeons | • when sleeping, pigeons displayed activity in parts of the brain that deal with {{2}} input | may have been dreaming of flying |\n\n| Whales and dolphins | • still have {{3}} their brain their awake when they sleep <br> • don't experience REM sleep, as this could affect their sensitivity to {{4}} | their dreams are probably not very {{5}} |"
           },
           {
             "id": "qg_6_13",
@@ -28450,7 +28101,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the first paragraph?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 3 (Questions 27–29). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -28476,72 +28127,54 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When discussing Al solutionism in the second paragraph, the writer",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 3 (Questions 27–29). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "predicting the future impact of Al"
+                    "text": "points out a risk involved."
                   },
                   {
                     "id": "B",
-                    "text": "describing a public perception of Al"
+                    "text": "specifies its probable origins."
                   },
                   {
                     "id": "C",
-                    "text": "outlining some possible benefits of Al"
+                    "text": "mentions its chief supporters."
                   },
                   {
                     "id": "D",
-                    "text": "highlighting the breadth of the influence of Al"
+                    "text": "weighs up some pros and cons."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the fourth paragraph, the writer suggests that many politicians may",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 3 (Questions 27–29). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "predicting the future impact of Al"
+                    "text": "have failed to appreciate the true potential of Al initiatives."
                   },
                   {
                     "id": "B",
-                    "text": "describing a public perception of Al"
+                    "text": "have misunderstood the function of the machine-learning sector."
                   },
                   {
                     "id": "C",
-                    "text": "outlining some possible benefits of Al"
+                    "text": "be unaware of the challenges of implementing national Al initiatives."
                   },
                   {
                     "id": "D",
-                    "text": "highlighting the breadth of the influence of Al"
+                    "text": "be too keen to enter the race to dominate the machine-learning sector."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "predicting the future impact of Al"
-              },
-              {
-                "id": "B",
-                "text": "describing a public perception of Al"
-              },
-              {
-                "id": "C",
-                "text": "outlining some possible benefits of Al"
-              },
-              {
-                "id": "D",
-                "text": "highlighting the breadth of the influence of Al"
               }
             ]
           },
@@ -28971,7 +28604,7 @@
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What would be a suitable subtitle for Reading Passage 3?",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 21 Reading Test 2, Passage 3 (Questions 40–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -29452,7 +29085,7 @@
               {
                 "id": "q_27",
                 "orderNumber": 27,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is the writer doing in the second paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
@@ -29478,98 +29111,80 @@
               {
                 "id": "q_28",
                 "orderNumber": 28,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the sixth paragraph, the writer mentions mobile phones to make the point that",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "pinpointing some key changes in our understanding of prehistory"
+                    "text": "most developments happen in a gradual way."
                   },
                   {
                     "id": "B",
-                    "text": "outlining some aspects of prehistory which are still poorly understood"
+                    "text": "innovation can come from a variety of sources."
                   },
                   {
                     "id": "C",
-                    "text": "summarising some attitudes towards recent archaeological revelations"
+                    "text": "not all technological advancements are positive."
                   },
                   {
                     "id": "D",
-                    "text": "giving an overview of some current disagreements among archaeologists"
+                    "text": "the path of evolution can often be unpredictable."
                   }
                 ]
               },
               {
                 "id": "q_29",
                 "orderNumber": 29,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the seventh paragraph, the phrase 'unpick this stuff' refers to the task of",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 21 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "pinpointing some key changes in our understanding of prehistory"
+                    "text": "assessing the impact of certain recent research findings."
                   },
                   {
                     "id": "B",
-                    "text": "outlining some aspects of prehistory which are still poorly understood"
+                    "text": "questioning the authenticity of evidence used in earlier research."
                   },
                   {
                     "id": "C",
-                    "text": "summarising some attitudes towards recent archaeological revelations"
+                    "text": "conducting research into how prehistoric societies were organised."
                   },
                   {
                     "id": "D",
-                    "text": "giving an overview of some current disagreements among archaeologists"
+                    "text": "reevaluating research influenced by outdated beliefs about society."
                   }
                 ]
               },
               {
                 "id": "q_30",
                 "orderNumber": 30,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the writer suggest in the final paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 3, Passage 3 (Questions 27–30). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "pinpointing some key changes in our understanding of prehistory"
+                    "text": "Studying past societies could help us create a fairer society today."
                   },
                   {
                     "id": "B",
-                    "text": "outlining some aspects of prehistory which are still poorly understood"
+                    "text": "We should not judge past societies by the standards of modern society."
                   },
                   {
                     "id": "C",
-                    "text": "summarising some attitudes towards recent archaeological revelations"
+                    "text": "We still have much to learn about how societies have evolved over history."
                   },
                   {
                     "id": "D",
-                    "text": "giving an overview of some current disagreements among archaeologists"
+                    "text": "There is more than one way to interpret evidence about societies in prehistoric times."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "pinpointing some key changes in our understanding of prehistory"
-              },
-              {
-                "id": "B",
-                "text": "outlining some aspects of prehistory which are still poorly understood"
-              },
-              {
-                "id": "C",
-                "text": "summarising some attitudes towards recent archaeological revelations"
-              },
-              {
-                "id": "D",
-                "text": "giving an overview of some current disagreements among archaeologists"
               }
             ]
           },
@@ -30590,7 +30205,7 @@
               {
                 "id": "q_24",
                 "orderNumber": 24,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point does the writer make about primary schools in India in the sixth paragraph?",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 2 (Questions 24–26). Correct answer: 'C'. Verified from official Cambridge answer key.",
@@ -30616,72 +30231,54 @@
               {
                 "id": "q_25",
                 "orderNumber": 25,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What is Tsimpli suggesting when she uses the phrase 'that ship has sailed'?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 2 (Questions 24–26). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Exposure to English outside of school is of limited benefit."
+                    "text": "The findings of the report may be of little help to some Indian schoolchildren."
                   },
                   {
                     "id": "B",
-                    "text": "Children learn English more easily when they are well motivated."
+                    "text": "Instruction in English could be better adapted to the needs of schoolchildren."
                   },
                   {
                     "id": "C",
-                    "text": "Poor children may be disadvantaged further by being instructed in English."
+                    "text": "Schools have had limited success in teaching English as a separate subject."
                   },
                   {
                     "id": "D",
-                    "text": "There is little consistency across schools with regard to instruction in English."
+                    "text": "It is too late to remove English completely as a language of instruction in schools."
                   }
                 ]
               },
               {
                 "id": "q_26",
                 "orderNumber": 26,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "In the eighth paragraph, what do we learn has surprised researchers?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 2 (Questions 24–26). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "Exposure to English outside of school is of limited benefit."
+                    "text": "Boys and girls from low socio-economic groups have similar general intelligence levels."
                   },
                   {
                     "id": "B",
-                    "text": "Children learn English more easily when they are well motivated."
+                    "text": "The age at which children move into a slum does not affect their academic performance."
                   },
                   {
                     "id": "C",
-                    "text": "Poor children may be disadvantaged further by being instructed in English."
+                    "text": "Slum children and children from other urban poor backgrounds have similar life experiences."
                   },
                   {
                     "id": "D",
-                    "text": "There is little consistency across schools with regard to instruction in English."
+                    "text": "The literacy and numeracy skills of slum children are not lower than those of children from other urban poor backgrounds."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "Exposure to English outside of school is of limited benefit."
-              },
-              {
-                "id": "B",
-                "text": "Children learn English more easily when they are well motivated."
-              },
-              {
-                "id": "C",
-                "text": "Poor children may be disadvantaged further by being instructed in English."
-              },
-              {
-                "id": "D",
-                "text": "There is little consistency across schools with regard to instruction in English."
               }
             ]
           }
@@ -31146,7 +30743,7 @@
               {
                 "id": "q_37",
                 "orderNumber": 37,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "When Bellerby had to attach the gores to the globe surface,",
                 "correctAnswer": "B",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'B'. Verified from official Cambridge answer key.",
@@ -31172,98 +30769,80 @@
               {
                 "id": "q_38",
                 "orderNumber": 38,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "The reviewer mentions other globe makers of the past because",
                 "correctAnswer": "C",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'C'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "he decided it was best to work quickly."
+                    "text": "Bellerby was particularly inspired by them."
                   },
                   {
                     "id": "B",
-                    "text": "he became aware of an unexpected issue."
+                    "text": "their achievements are not widely known."
                   },
                   {
                     "id": "C",
-                    "text": "he was worried about the quality of his materials."
+                    "text": "Bellerby had something in common with each of them."
                   },
                   {
                     "id": "D",
-                    "text": "he nearly gave up the whole project."
+                    "text": "their difficulties could have been avoided."
                   }
                 ]
               },
               {
                 "id": "q_39",
                 "orderNumber": 39,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What point is made about Bellerby in the seventh paragraph?",
                 "correctAnswer": "D",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'D'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "he decided it was best to work quickly."
+                    "text": "He had long working relationships with numerous craftsmen."
                   },
                   {
                     "id": "B",
-                    "text": "he became aware of an unexpected issue."
+                    "text": "He understands the lack of interest in traditional crafts."
                   },
                   {
                     "id": "C",
-                    "text": "he was worried about the quality of his materials."
+                    "text": "He appreciates the importance of careful planning."
                   },
                   {
                     "id": "D",
-                    "text": "he nearly gave up the whole project."
+                    "text": "He regrets the loss of many globe-making skills."
                   }
                 ]
               },
               {
                 "id": "q_40",
                 "orderNumber": 40,
-                "type": "MATCHING",
+                "type": "MULTIPLE_CHOICE_SINGLE",
                 "prompt": "What does the reviewer say about Bellerby's book in the final paragraph?",
                 "correctAnswer": "A",
                 "explanation": "Cambridge 21 Reading Test 4, Passage 3 (Questions 37–40). Correct answer: 'A'. Verified from official Cambridge answer key.",
                 "options": [
                   {
                     "id": "A",
-                    "text": "he decided it was best to work quickly."
+                    "text": "It does not tell you how to create a profitable business."
                   },
                   {
                     "id": "B",
-                    "text": "he became aware of an unexpected issue."
+                    "text": "It overlooks some important mapmakers."
                   },
                   {
                     "id": "C",
-                    "text": "he was worried about the quality of his materials."
+                    "text": "It fails to discuss the future of globe-making."
                   },
                   {
                     "id": "D",
-                    "text": "he nearly gave up the whole project."
+                    "text": "It does not give enough details about individual customers."
                   }
                 ]
-              }
-            ],
-            "wordBank": [
-              {
-                "id": "A",
-                "text": "he decided it was best to work quickly."
-              },
-              {
-                "id": "B",
-                "text": "he became aware of an unexpected issue."
-              },
-              {
-                "id": "C",
-                "text": "he was worried about the quality of his materials."
-              },
-              {
-                "id": "D",
-                "text": "he nearly gave up the whole project."
               }
             ]
           }

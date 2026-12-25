@@ -124,9 +124,10 @@ export const QuestionGroupRenderer: FC<QuestionGroupRendererProps> = ({
                 return renderMarkdownText(part);
               })}
           </div>
-          {(group.imageUrl || group.videoUrl) && (
+          {(group.imageUrl || (group.imageUrls && group.imageUrls.length > 0) || group.videoUrl) && (
             <MediaEmbed
               imageUrl={group.imageUrl}
+              imageUrls={group.imageUrls}
               videoUrl={group.videoUrl}
               alt={group.title || 'Question diagram'}
               className="mt-4"
@@ -143,154 +144,250 @@ export const QuestionGroupRenderer: FC<QuestionGroupRendererProps> = ({
           )}
 
           <div className={`space-y-4 ${summaryTextClass} text-gray-900`}>
-            {paragraphs.map((para, pIdx) => {
-              const segments = para.split(/(\{\{\d+\}\})/g);
+            {(() => {
+              const renderInlineText = (text: string) => {
+                const lineParts = text.split(/\s*<br\s*\/?>\s*/i);
+                return lineParts.map((line, lIdx) => {
+                  const segments = line.split(/(\{\{\d+\}\})/g);
+                  return (
+                    <React.Fragment key={lIdx}>
+                      {lIdx > 0 && <br />}
+                      {segments.map((seg, sIdx) => {
+                        const blankMatch = seg.match(/^\{\{(\d+)\}\}$/);
+                        if (!blankMatch) {
+                          return <React.Fragment key={sIdx}>{renderMarkdownText(seg)}</React.Fragment>;
+                        }
 
-              return (
-                <p key={pIdx} className="leading-[1.85]">
-                  {segments.map((seg, sIdx) => {
-                    const blankMatch = seg.match(/^\{\{(\d+)\}\}$/);
-                    if (!blankMatch) {
-                      return <React.Fragment key={sIdx}>{renderMarkdownText(seg)}</React.Fragment>;
-                    }
+                        const orderNum = parseInt(blankMatch[1] || '0', 10);
+                        const q = group.questions.find((item) => item.orderNumber === orderNum);
+                        const userAns = answers[orderNum];
+                        const isFlagged = flaggedQuestions.includes(orderNum);
 
-                    const orderNum = parseInt(blankMatch[1] || '0', 10);
-                    const q = group.questions.find((item) => item.orderNumber === orderNum);
-                    const userAns = answers[orderNum];
-                    const isFlagged = flaggedQuestions.includes(orderNum);
+                        let isCorrect: boolean | undefined = undefined;
+                        if (isReviewMode && scoreReport) {
+                          const detail = scoreReport.details.find((d) => d.questionNumber === orderNum);
+                          if (detail) {
+                            isCorrect = detail.isCorrect;
+                          }
+                        }
 
-                    let isCorrect: boolean | undefined = undefined;
-                    if (isReviewMode && scoreReport) {
-                      const detail = scoreReport.details.find((d) => d.questionNumber === orderNum);
-                      if (detail) {
-                        isCorrect = detail.isCorrect;
-                      }
-                    }
+                        const optionsList: QuestionOption[] =
+                          (group.wordBank && group.wordBank.length > 0
+                            ? group.wordBank
+                            : q?.options) || [];
 
-                    const optionsList: QuestionOption[] =
-                      (group.wordBank && group.wordBank.length > 0
-                        ? group.wordBank
-                        : q?.options) || [];
+                        const hasOptions = optionsList.length > 0;
 
-                    const hasOptions = optionsList.length > 0;
-
-                    return (
-                      <span
-                        key={sIdx}
-                        id={`q-card-${orderNum}`}
-                        className="inline-flex items-center align-middle mx-1 my-0.5 gap-1.5 px-1 py-0.5 rounded-xl transition"
-                      >
-                        {/* Order Number Badge */}
-                        <span
-                          className={`inline-flex items-center justify-center font-bold rounded-lg border-2 select-none ${badgeTextClass} ${
-                            isFlagged
-                              ? 'bg-amber-100 text-amber-800 border-amber-400 font-extrabold'
-                              : 'bg-blue-50 text-blue-700 border-blue-200'
-                          }`}
-                        >
-                          {orderNum}
-                        </span>
-
-                        {/* Interactive Slot: Using span instead of div to maintain valid DOM nesting */}
-                        {isReviewMode ? (
-                          <span className="inline-flex items-center gap-1.5 align-middle">
+                        return (
+                          <span
+                            key={sIdx}
+                            id={`q-card-${orderNum}`}
+                            className="inline-flex items-center align-middle mx-1 my-0.5 gap-1.5 px-1 py-0.5 rounded-xl transition"
+                          >
+                            {/* Order Number Badge */}
                             <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs md:text-sm font-bold rounded-xl border-2 ${
-                                isCorrect
-                                   ? 'bg-green-50 border-green-500 text-green-900'
-                                  : 'bg-red-50 border-red-400 text-red-900'
+                              className={`inline-flex items-center justify-center font-bold rounded-lg border-2 select-none ${badgeTextClass} ${
+                                isFlagged
+                                  ? 'bg-amber-100 text-amber-800 border-amber-400 font-extrabold'
+                                  : 'bg-blue-50 text-blue-700 border-blue-200'
                               }`}
                             >
-                              {isCorrect ? (
-                                <CheckCircle2 className="w-3.5 h-3.5 text-green-700 shrink-0 inline" />
-                              ) : (
-                                <XCircle className="w-3.5 h-3.5 text-red-700 shrink-0 inline" />
-                              )}
-                              <span>
-                                {userAns ? (
-                                  hasOptions ? (
-                                    <>
-                                      {userAns}
-                                      {optionsList.find((o) => o.id === userAns)?.text && (
-                                        <span className="font-normal ml-1">
-                                          ({optionsList.find((o) => o.id === userAns)?.text})
-                                        </span>
-                                      )}
-                                    </>
-                                  ) : (
-                                    userAns
-                                  )
-                                ) : (
-                                  '(blank)'
-                                )}
-                              </span>
+                              {orderNum}
                             </span>
-                            {!isCorrect && q && (
-                              <span className="bg-emerald-50 border-2 border-emerald-400 text-emerald-900 px-2.5 py-1 rounded-xl text-xs md:text-sm font-bold">
-                                Answer: {q.correctAnswer}
-                                {hasOptions && optionsList.find((o) => o.id === q.correctAnswer)?.text && (
-                                  <span className="font-normal ml-1">
-                                    ({optionsList.find((o) => o.id === q.correctAnswer)?.text})
+
+                            {/* Interactive Slot: Using span instead of div to maintain valid DOM nesting */}
+                            {isReviewMode ? (
+                              <span className="inline-flex items-center gap-1.5 align-middle">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs md:text-sm font-bold rounded-xl border-2 ${
+                                    isCorrect
+                                      ? 'bg-green-50 border-green-500 text-green-900'
+                                      : 'bg-red-50 border-red-400 text-red-900'
+                                  }`}
+                                >
+                                  {isCorrect ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-green-700 shrink-0 inline" />
+                                  ) : (
+                                    <XCircle className="w-3.5 h-3.5 text-red-700 shrink-0 inline" />
+                                  )}
+                                  <span>
+                                    {userAns ? (
+                                      hasOptions ? (
+                                        <>
+                                          {userAns}
+                                          {optionsList.find((o) => o.id === userAns)?.text && (
+                                            <span className="font-normal ml-1">
+                                              ({optionsList.find((o) => o.id === userAns)?.text})
+                                            </span>
+                                          )}
+                                        </>
+                                      ) : (
+                                        userAns
+                                      )
+                                    ) : (
+                                      '(blank)'
+                                    )}
+                                  </span>
+                                </span>
+                                {!isCorrect && q && (
+                                  <span className="bg-emerald-50 border-2 border-emerald-400 text-emerald-900 px-2.5 py-1 rounded-xl text-xs md:text-sm font-bold">
+                                    Answer: {q.correctAnswer}
+                                    {hasOptions && optionsList.find((o) => o.id === q.correctAnswer)?.text && (
+                                      <span className="font-normal ml-1">
+                                        ({optionsList.find((o) => o.id === q.correctAnswer)?.text})
+                                      </span>
+                                    )}
                                   </span>
                                 )}
                               </span>
+                            ) : hasOptions ? (
+                              <select
+                                id={`input-q-${orderNum}`}
+                                value={typeof userAns === 'string' ? userAns : ''}
+                                onChange={(e) => onAnswerChange(orderNum, e.target.value)}
+                                className={`inline-block font-bold rounded-xl border-2 transition cursor-pointer ${inputControlClass} ${
+                                  userAns
+                                    ? 'bg-blue-50 border-blue-600 text-blue-900'
+                                    : 'bg-gray-100 border-gray-200 text-gray-800 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70'
+                                }`}
+                              >
+                                <option value="">-- Select --</option>
+                                {optionsList.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.id} - {opt.text}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                id={`input-q-${orderNum}`}
+                                type="text"
+                                value={typeof userAns === 'string' ? userAns : ''}
+                                onChange={(e) => onAnswerChange(orderNum, e.target.value)}
+                                placeholder={`Type answer (${orderNum})...`}
+                                className={`inline-block font-bold rounded-xl border-2 transition w-36 md:w-44 ${inputControlClass} ${
+                                  userAns
+                                    ? 'bg-blue-50 border-blue-600 text-blue-900'
+                                    : 'bg-gray-100 border-gray-200 text-gray-900 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 placeholder:text-gray-400 placeholder:font-medium'
+                                }`}
+                              />
                             )}
-                          </span>
-                        ) : hasOptions ? (
-                          <select
-                            id={`input-q-${orderNum}`}
-                            value={typeof userAns === 'string' ? userAns : ''}
-                            onChange={(e) => onAnswerChange(orderNum, e.target.value)}
-                            className={`inline-block font-bold rounded-xl border-2 transition cursor-pointer ${inputControlClass} ${
-                              userAns
-                                ? 'bg-blue-50 border-blue-600 text-blue-900'
-                                : 'bg-gray-100 border-gray-200 text-gray-800 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70'
-                            }`}
-                          >
-                            <option value="">-- Select --</option>
-                            {optionsList.map((opt) => (
-                              <option key={opt.id} value={opt.id}>
-                                {opt.id} - {opt.text}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            id={`input-q-${orderNum}`}
-                            type="text"
-                            value={typeof userAns === 'string' ? userAns : ''}
-                            onChange={(e) => onAnswerChange(orderNum, e.target.value)}
-                            placeholder={`Type answer (${orderNum})...`}
-                            className={`inline-block font-bold rounded-xl border-2 transition w-36 md:w-48 ${inputControlClass} ${
-                              userAns
-                                ? 'bg-blue-50 border-blue-600 text-blue-900'
-                                : 'bg-gray-100 border-gray-200 text-gray-900 hover:border-blue-300 focus:bg-white focus:border-blue-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/70 placeholder:text-gray-400 placeholder:font-medium'
-                            }`}
-                          />
-                        )}
 
-                        {/* Quick Flag Button */}
-                        <button
-                          onClick={() => onToggleFlag(orderNum)}
-                          className={`p-1 rounded-lg transition-colors ml-0.5 ${
-                            isFlagged
-                              ? 'text-amber-600 bg-amber-50 hover:text-amber-700'
-                              : 'text-gray-300 hover:text-amber-500'
-                          }`}
-                          title={isFlagged ? 'Remove flag' : 'Flag for review'}
-                        >
-                          <Bookmark
-                            className={`w-3.5 h-3.5 ${
-                              isFlagged ? 'fill-amber-500 text-amber-600' : ''
-                            }`}
-                          />
-                        </button>
-                      </span>
-                    );
-                  })}
-                </p>
-              );
-            })}
+                            {/* Quick Flag Button */}
+                            <button
+                              onClick={() => onToggleFlag(orderNum)}
+                              className={`p-1 rounded-lg transition-colors ml-0.5 ${
+                                isFlagged
+                                  ? 'text-amber-600 bg-amber-50 hover:text-amber-700'
+                                  : 'text-gray-300 hover:text-amber-500'
+                              }`}
+                              title={isFlagged ? 'Remove flag' : 'Flag for review'}
+                            >
+                              <Bookmark
+                                className={`w-3.5 h-3.5 ${
+                                  isFlagged ? 'fill-amber-500 text-amber-600' : ''
+                                }`}
+                              />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </React.Fragment>
+                  );
+                });
+              };
+
+              const blocks: Array<
+                | { kind: 'para'; text: string }
+                | { kind: 'table'; rows: string[][] }
+              > = [];
+
+              for (const rawLine of paragraphs) {
+                const trimmed = rawLine.trim();
+                const isTableRow = trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length > 2;
+                if (isTableRow) {
+                  const cells = trimmed
+                    .slice(1, -1)
+                    .split('|')
+                    .map((c) => c.trim());
+                  const prev = blocks[blocks.length - 1];
+                  if (prev && prev.kind === 'table') {
+                    prev.rows.push(cells);
+                  } else {
+                    blocks.push({ kind: 'table', rows: [cells] });
+                  }
+                } else {
+                  blocks.push({ kind: 'para', text: rawLine });
+                }
+              }
+
+              return blocks.map((block, bIdx) => {
+                if (block.kind === 'table') {
+                  const hasHeaderRow =
+                    block.rows.length > 1 &&
+                    block.rows[0] &&
+                    !block.rows[0].some((cell) => /\{\{\d+\}\}/.test(cell));
+                  const headerRow = hasHeaderRow ? block.rows[0] : null;
+                  const bodyRows = hasHeaderRow ? block.rows.slice(1) : block.rows;
+
+                  return (
+                    <div
+                      key={bIdx}
+                      className="overflow-x-auto rounded-xl border-2 border-gray-200 bg-white my-3"
+                    >
+                      <table className="w-full border-collapse text-left">
+                        {headerRow && (
+                          <thead>
+                            <tr className="bg-slate-50 border-b-2 border-gray-200">
+                              {headerRow.map((cell, cIdx) => (
+                                <th
+                                  key={cIdx}
+                                  className="px-3.5 py-2.5 font-bold text-gray-900 border-r border-gray-200 last:border-r-0 align-top"
+                                >
+                                  {renderInlineText(cell)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                        )}
+                        <tbody>
+                          {bodyRows.map((row, rIdx) => (
+                            <tr
+                              key={rIdx}
+                              className="border-b border-gray-200 last:border-b-0 odd:bg-white even:bg-slate-50/40"
+                            >
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className="px-3.5 py-2.5 text-gray-900 border-r border-gray-200 last:border-r-0 align-top leading-[1.75]"
+                                >
+                                  {renderInlineText(cell)}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                }
+
+                // Avoid repeating summaryTitle verbatim right under the card heading
+                if (
+                  bIdx === 0 &&
+                  group.summaryTitle &&
+                  block.text.trim() === group.summaryTitle.trim()
+                ) {
+                  return null;
+                }
+
+                return (
+                  <p key={bIdx} className="leading-[1.85]">
+                    {renderInlineText(block.text)}
+                  </p>
+                );
+              });
+            })()}
           </div>
 
           {/* 3. Word Bank Card (if present) */}
@@ -397,9 +494,10 @@ export const QuestionGroupRenderer: FC<QuestionGroupRendererProps> = ({
             {renderMarkdownText(group.sharedContent)}
           </div>
         )}
-        {(group.imageUrl || group.videoUrl) && (
+        {(group.imageUrl || (group.imageUrls && group.imageUrls.length > 0) || group.videoUrl) && (
           <MediaEmbed
             imageUrl={group.imageUrl}
+            imageUrls={group.imageUrls}
             videoUrl={group.videoUrl}
             alt={group.title || 'Question visual'}
             className="mt-4"

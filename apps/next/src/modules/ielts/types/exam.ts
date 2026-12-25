@@ -30,6 +30,7 @@ export interface QuestionGroup {
   summaryTitle?: string; // e.g. "Early European reaction to the discovery of Easter Island"
   sharedContent?: string; // Optional context: text with blanks e.g. {{7}}, {{8}} or summary/table
   imageUrl?: string; // Optional diagram / map / chart image
+  imageUrls?: string[]; // Optional multiple diagrams / maps / charts
   videoUrl?: string; // Optional video URL (MP4 / WebM / YouTube)
   wordBank?: QuestionOption[]; // e.g. [{ id: "A", text: "poverty" }, ...]
   questions: Question[];
