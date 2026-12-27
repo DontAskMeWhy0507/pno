@@ -98,14 +98,24 @@ export function resolveDeckOptionsForStudySet(deck: {
 }
 
 /**
- * Deterministic 64-bit card fuzz seed matching Anki v3 preview/submit parity.
+ * Deterministic 64-bit card fuzz seed matching Anki v3 `get_fuzz_seed_for_id_and_reps`
+ * (`card_id.wrapping_add(card_reps)` when `ankiCardId` is known, FNV-1a fallback otherwise).
  */
 export function computeCardFuzzSeed(
   userId: string,
   termId: string,
   reps: number,
+  ankiCardId?: number | null,
 ): bigint {
-  return fnv1a64(`${userId}:${termId}`, BigInt(Math.max(0, Math.trunc(reps))));
+  const safeReps = BigInt(Math.max(0, Math.trunc(reps)));
+  if (
+    typeof ankiCardId === "number" &&
+    Number.isFinite(ankiCardId) &&
+    ankiCardId > 0
+  ) {
+    return BigInt.asUintN(64, BigInt(Math.trunc(ankiCardId)) + safeReps);
+  }
+  return fnv1a64(`${userId}:${termId}`, safeReps);
 }
 
 /**

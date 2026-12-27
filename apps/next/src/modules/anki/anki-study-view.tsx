@@ -237,15 +237,33 @@ function bucketOfQueue(queue: AnkiQueue): "new" | "learn" | "review" {
   return "learn";
 }
 
+function parseAnkiCardId(wordRichText: unknown): number | null {
+  if (!wordRichText || typeof wordRichText !== "object" || Array.isArray(wordRichText)) {
+    return null;
+  }
+  const raw = (wordRichText as Record<string, unknown>).ankiCardId;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return Math.trunc(raw);
+  }
+  if (typeof raw === "string" && /^\d+$/.test(raw)) {
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.trunc(n) : null;
+  }
+  return null;
+}
+
 function computeClientFuzzSeed(
   userPrefix: string,
   termId: string,
   reps: number,
+  wordRichText?: unknown,
 ): bigint {
-  return fnv1a64(
-    `${userPrefix}:${termId}`,
-    BigInt(Math.max(0, Math.trunc(reps))),
-  );
+  const safeReps = BigInt(Math.max(0, Math.trunc(reps)));
+  const ankiCardId = parseAnkiCardId(wordRichText);
+  if (ankiCardId != null) {
+    return BigInt.asUintN(64, BigInt(ankiCardId) + safeReps);
+  }
+  return fnv1a64(`${userPrefix}:${termId}`, safeReps);
 }
 
 const StudyTimerBadge: React.FC<{
@@ -869,6 +887,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
           seedPrefix,
           ratedCard.termId,
           ratedCard.reps,
+          ratedCard.wordRichText,
         ),
       };
 
@@ -1094,6 +1113,7 @@ export const AnkiStudyView: React.FC<AnkiStudyViewProps> = ({ studySetId }) => {
             seedPrefix,
             ratedCard.termId,
             nextState.reps,
+            ratedCard.wordRichText,
           ),
         };
         const requeuedCard: IntradayCardEntry = {

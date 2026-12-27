@@ -106,6 +106,17 @@ function formatPreviewSecsLabel(secs: number, collapseSecs = 0): string {
   return formatAnkiButtonTime(secs, collapseSecs);
 }
 
+function parseRichInt(
+  rich: unknown,
+  key: "ankiCardId" | "ankiMod",
+): number | null {
+  if (!rich || typeof rich !== "object" || Array.isArray(rich)) return null;
+  const raw = (rich as Record<string, unknown>)[key];
+  return typeof raw === "number" && Number.isFinite(raw)
+    ? Math.trunc(raw)
+    : null;
+}
+
 function findNodeInTree(
   nodes: AnkiDeckTreeNode[],
   id: string,
@@ -402,7 +413,12 @@ export const getReviewQueueHandler = async ({
                   relearningStepsMinutes: filteredCfg.customStepsMinutes,
                 }
               : {}),
-            fuzzSeed: computeCardFuzzSeed(userId, s.termId, s.reps),
+            fuzzSeed: computeCardFuzzSeed(
+              userId,
+              s.termId,
+              s.reps,
+              parseRichInt(term?.wordRichText, "ankiCardId"),
+            ),
           };
           const state: CardScheduleState = {
             queue: (s.originalQueue ?? s.queue) as AnkiQueue,
@@ -729,16 +745,6 @@ export const getReviewQueueHandler = async ({
     termCountByDeckId.set(row.studySetId, row._count._all);
   }
 
-  const parseRichInt = (
-    rich: unknown,
-    key: "ankiCardId" | "ankiMod",
-  ): number | null => {
-    if (!rich || typeof rich !== "object" || Array.isArray(rich)) return null;
-    const raw = (rich as Record<string, unknown>)[key];
-    return typeof raw === "number" && Number.isFinite(raw)
-      ? Math.trunc(raw)
-      : null;
-  };
   const parseNumericAnkiNoteId = (raw: string | null): number | null => {
     if (!raw) return null;
     const m = raw.trim().match(/^(?:ac:)?(\d+)$/);
@@ -1435,7 +1441,7 @@ export const getReviewQueueHandler = async ({
         : undefined;
     const estimateConfig = {
       ...deckOptionsToScheduleConfig(deckOptions, tzOffset, true),
-      fuzzSeed: computeCardFuzzSeed(userId, c.termId, c.reps),
+      fuzzSeed: computeCardFuzzSeed(userId, c.termId, c.reps, c.ankiCardId),
       ...(lbCtx
         ? {
             loadBalancerDueCounts: lbCtx.dueCountsByDay,

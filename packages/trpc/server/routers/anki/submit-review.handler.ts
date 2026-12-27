@@ -322,6 +322,20 @@ export const submitReviewHandler = async ({
       ? inferEffectiveCardType(existing)
       : "New";
 
+    const richObj =
+      term.wordRichText &&
+      typeof term.wordRichText === "object" &&
+      !Array.isArray(term.wordRichText)
+        ? (term.wordRichText as Record<string, unknown>)
+        : null;
+    const rawCardId = richObj?.ankiCardId;
+    const ankiCardId =
+      typeof rawCardId === "number" && Number.isFinite(rawCardId)
+        ? Math.trunc(rawCardId)
+        : typeof rawCardId === "string" && /^\d+$/.test(rawCardId)
+          ? Number(rawCardId)
+          : null;
+
     const baseScheduleConfig: Partial<ScheduleConfig> = {
       ...deckOptionsToScheduleConfig(options, tzOffset, true),
       ...(inFilteredReschedule &&
@@ -331,7 +345,12 @@ export const submitReviewHandler = async ({
             relearningStepsMinutes: filteredConfig!.customStepsMinutes,
           }
         : {}),
-      fuzzSeed: computeCardFuzzSeed(userId, input.termId, existing?.reps ?? 0),
+      fuzzSeed: computeCardFuzzSeed(
+        userId,
+        input.termId,
+        existing?.reps ?? 0,
+        ankiCardId,
+      ),
     };
 
     // Load Balancer due counts across preset (matching load_balancer.rs)
