@@ -1814,6 +1814,46 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
               </Checkbox>
             </Stack>
 
+            {/* Manual Global Settings Notice */}
+            {syncProgress && syncMode !== "push" && (
+              <Alert
+                status="info"
+                rounded="xl"
+                variant="subtle"
+                alignItems="flex-start"
+              >
+                <AlertIcon mt={0.5} />
+                <Box flex={1}>
+                  <AlertTitle fontSize="xs">
+                    Global Anki settings not exposed by AnkiConnect
+                  </AlertTitle>
+                  <AlertDescription fontSize="xs" mt={1}>
+                    <Stack spacing={1}>
+                      <Text>
+                        If changed from defaults, match them manually in{" "}
+                        <strong>Deck Options</strong>:
+                      </Text>
+                      <Text>
+                        • <strong>Next day starts at</strong> (default 4h): Anki{" "}
+                        <em>Tools → Preferences → Review</em> · Web{" "}
+                        <em>Next day starts at (hour)</em>
+                      </Text>
+                      <Text>
+                        • <strong>Learn ahead limit</strong> (default 20m): Anki{" "}
+                        <em>Tools → Preferences → Review</em> · Web{" "}
+                        <em>Learn ahead limit (minutes)</em>
+                      </Text>
+                      <Text>
+                        • <strong>FSRS short-term with steps</strong> (off by
+                        default): Anki <em>Deck Options → FSRS</em> · Web{" "}
+                        <em>Enable short-term scheduling with steps</em>
+                      </Text>
+                    </Stack>
+                  </AlertDescription>
+                </Box>
+              </Alert>
+            )}
+
             {/* Live Progress */}
             {(isSyncing || progressLabel) && !summary && (
               <Stack spacing={1.5}>
