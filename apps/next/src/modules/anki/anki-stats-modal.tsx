@@ -140,6 +140,7 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
   const [retentionFilter, setRetentionFilter] = useState<
     "all" | "young" | "mature"
   >("all");
+  const [separateSuspendedBuried, setSeparateSuspendedBuried] = useState(true);
 
   useEffect(() => {
     if (isOpen) {
@@ -429,66 +430,151 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                   </CardBody>
                 </Card>
 
-                {/* Card Counts */}
+                {/* Card Counts (Anki Pie Chart) */}
                 <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">
                   <CardBody>
-                    <HStack justify="space-between" mb={2}>
+                    <Flex justify="space-between" align="center" mb={2} flexWrap="wrap" gap={2}>
                       <Heading size="sm">Card Counts</Heading>
-                      <Text fontSize="xs" color={mutedText}>
-                        Total: <b>{stats.cardCounts.total}</b>
-                      </Text>
-                    </HStack>
-                    {stats.cardCounts.total > 0 && (
-                      <Flex h="14px" rounded="full" overflow="hidden" bg={barTrackBg} mb={3}>
-                        {[
-                          { v: stats.cardCounts.newCards, c: "#3182CE" },
-                          { v: stats.cardCounts.learn, c: "#E53E3E" },
-                          { v: stats.cardCounts.relearn, c: "#DD6B20" },
-                          { v: stats.cardCounts.young, c: "#48BB78" },
-                          { v: stats.cardCounts.mature, c: "#276749" },
-                          { v: stats.cardCounts.suspended, c: "#ECC94B" },
-                          { v: stats.cardCounts.buried ?? 0, c: "#718096" },
-                        ].map((seg, i) =>
-                          seg.v > 0 ? (
-                            <Box
-                              key={i}
-                              w={`${(seg.v / stats.cardCounts.total) * 100}%`}
-                              bg={seg.c}
-                            />
-                          ) : null,
-                        )}
-                      </Flex>
-                    )}
-                    <SimpleGrid columns={{ base: 2, sm: 3 }} spacing={2} fontSize="xs">
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#3182CE" />
-                        <Text>New: <b>{stats.cardCounts.newCards}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#E53E3E" />
-                        <Text>Learning: <b>{stats.cardCounts.learn}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#DD6B20" />
-                        <Text>Relearning: <b>{stats.cardCounts.relearn}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#48BB78" />
-                        <Text>Young: <b>{stats.cardCounts.young}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#276749" />
-                        <Text>Mature: <b>{stats.cardCounts.mature}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#ECC94B" />
-                        <Text>Suspended: <b>{stats.cardCounts.suspended}</b></Text>
-                      </HStack>
-                      <HStack>
-                        <Box w={2.5} h={2.5} rounded="sm" bg="#718096" />
-                        <Text>Buried: <b>{stats.cardCounts.buried ?? 0}</b></Text>
-                      </HStack>
-                    </SimpleGrid>
+                      <Button
+                        size="xs"
+                        variant={separateSuspendedBuried ? "solid" : "outline"}
+                        colorScheme="blue"
+                        onClick={() =>
+                          setSeparateSuspendedBuried((prev) => !prev)
+                        }
+                      >
+                        {separateSuspendedBuried
+                          ? "Showing suspended/buried"
+                          : "Hiding suspended/buried"}
+                      </Button>
+                    </Flex>
+                    {(() => {
+                      const segments = [
+                        { label: "New", v: stats.cardCounts.newCards, c: "#3182CE" },
+                        { label: "Learning", v: stats.cardCounts.learn, c: "#DD6B20" },
+                        { label: "Relearning", v: stats.cardCounts.relearn, c: "#E53E3E" },
+                        { label: "Young", v: stats.cardCounts.young, c: "#68D391" },
+                        { label: "Mature", v: stats.cardCounts.mature, c: "#2F855A" },
+                        ...(separateSuspendedBuried
+                          ? [
+                              {
+                                label: "Suspended",
+                                v: stats.cardCounts.suspended,
+                                c: "#ECC94B",
+                              },
+                              {
+                                label: "Buried",
+                                v: stats.cardCounts.buried ?? 0,
+                                c: "#A0AEC0",
+                              },
+                            ]
+                          : []),
+                      ];
+                      const pieTotal = segments.reduce((sum, s) => sum + s.v, 0);
+                      const radius = 58;
+                      const cx = 68;
+                      const cy = 68;
+                      let startAngle = -Math.PI / 2;
+                      const slices = segments
+                        .filter((s) => s.v > 0)
+                        .map((s) => {
+                          const angle = (s.v / Math.max(1, pieTotal)) * Math.PI * 2;
+                          const endAngle = startAngle + angle;
+                          const largeArc = angle > Math.PI ? 1 : 0;
+                          const x1 = cx + radius * Math.cos(startAngle);
+                          const y1 = cy + radius * Math.sin(startAngle);
+                          const x2 = cx + radius * Math.cos(endAngle);
+                          const y2 = cy + radius * Math.sin(endAngle);
+                          const isFullCircle = angle >= Math.PI * 2 - 1e-4;
+                          const d = isFullCircle
+                            ? ""
+                            : `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+                          startAngle = endAngle;
+                          return { ...s, d, isFullCircle };
+                        });
+
+                      return (
+                        <Flex
+                          direction={{ base: "column", sm: "row" }}
+                          align="center"
+                          gap={5}
+                          mt={1}
+                        >
+                          <Box w="136px" h="136px" flexShrink={0}>
+                            <svg
+                              width="136"
+                              height="136"
+                              viewBox="0 0 136 136"
+                              role="img"
+                              aria-label="Card counts pie chart"
+                            >
+                              {pieTotal === 0 ? (
+                                <circle
+                                  cx={cx}
+                                  cy={cy}
+                                  r={radius}
+                                  fill="rgba(160,174,192,0.2)"
+                                />
+                              ) : (
+                                slices.map((slice) =>
+                                  slice.isFullCircle ? (
+                                    <circle
+                                      key={slice.label}
+                                      cx={cx}
+                                      cy={cy}
+                                      r={radius}
+                                      fill={slice.c}
+                                    >
+                                      <title>
+                                        {slice.label}: {slice.v} (100%)
+                                      </title>
+                                    </circle>
+                                  ) : (
+                                    <path key={slice.label} d={slice.d} fill={slice.c}>
+                                      <title>
+                                        {slice.label}: {slice.v} (
+                                        {((slice.v / pieTotal) * 100).toFixed(1)}%)
+                                      </title>
+                                    </path>
+                                  ),
+                                )
+                              )}
+                            </svg>
+                          </Box>
+                          <Stack spacing={1} flex="1" w="full" fontSize="xs">
+                            {segments.map((seg) => (
+                              <HStack key={seg.label} justify="space-between">
+                                <HStack spacing={2}>
+                                  <Box w={2.5} h={2.5} rounded="sm" bg={seg.c} />
+                                  <Text>{seg.label}</Text>
+                                </HStack>
+                                <HStack spacing={3}>
+                                  <Text fontWeight={700} minW="36px" textAlign="right">
+                                    {seg.v.toLocaleString()}
+                                  </Text>
+                                  <Text color={mutedText} minW="44px" textAlign="right">
+                                    {pieTotal > 0
+                                      ? `${((seg.v / pieTotal) * 100).toFixed(1)}%`
+                                      : "0%"}
+                                  </Text>
+                                </HStack>
+                              </HStack>
+                            ))}
+                            <HStack
+                              justify="space-between"
+                              pt={1}
+                              mt={0.5}
+                              borderTopWidth="1px"
+                              borderColor={borderColor}
+                              fontWeight={700}
+                            >
+                              <Text>Total</Text>
+                              <Text>{pieTotal.toLocaleString()}</Text>
+                            </HStack>
+                          </Stack>
+                        </Flex>
+                      );
+                    })()}
                   </CardBody>
                 </Card>
               </SimpleGrid>
@@ -521,7 +607,14 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                     </HStack>
                   </Flex>
 
-                  <Box overflowX="auto" pb={1}>
+                  <HStack align="flex-start" spacing={2} overflowX="auto" pb={1}>
+                    <Stack spacing="3px" fontSize="9px" color={mutedText} lineHeight="12px" pt="0">
+                      {["S", "M", "T", "W", "T", "F", "S"].map((lbl, idx) => (
+                        <Text key={idx} h="12px" textAlign="center" w="10px">
+                          {lbl}
+                        </Text>
+                      ))}
+                    </Stack>
                     <Box
                       display="grid"
                       gridTemplateRows="repeat(7, 12px)"
@@ -532,10 +625,10 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                       {stats.calendar.days.map((d) => {
                         const colors = [
                           "var(--chakra-colors-blackAlpha-100)",
-                          "#9ae6b4",
-                          "#48bb78",
-                          "#2f855a",
-                          "#22543d",
+                          "#9ecae1",
+                          "#4292c6",
+                          "#2171b5",
+                          "#084594",
                         ];
                         return (
                           <Tooltip
@@ -559,7 +652,7 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                         );
                       })}
                     </Box>
-                  </Box>
+                  </HStack>
                 </CardBody>
               </Card>
 
@@ -896,61 +989,167 @@ export const AnkiStatsModal: React.FC<AnkiStatsModalProps> = ({
                   </CardBody>
                 </Card>
 
-                {/* Answer Buttons */}
+                {/* Answer Buttons (Grouped Bar Chart like Anki) */}
                 <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">
                   <CardBody>
-                    <Heading size="sm" mb={3}>
-                      Answer Buttons
-                    </Heading>
-                    <Table size="xs" variant="simple">
-                      <Thead>
-                        <Tr>
-                          <Th px={1}>Category</Th>
-                          <Th isNumeric px={1} color="red.400">
-                            Again
-                          </Th>
-                          <Th isNumeric px={1} color="yellow.500">
-                            Hard
-                          </Th>
-                          <Th isNumeric px={1} color="blue.400">
-                            Good
-                          </Th>
-                          <Th isNumeric px={1} color="green.400">
-                            Easy
-                          </Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {(
-                          [
-                            { label: "Learning", arr: stats.buttons.learning },
-                            { label: "Young", arr: stats.buttons.young },
-                            { label: "Mature", arr: stats.buttons.mature },
-                          ] as const
-                        ).map((row) => (
-                          <Tr key={row.label}>
-                            <Td px={1} fontWeight={600}>
-                              {row.label}
-                            </Td>
-                            <Td isNumeric px={1}>
-                              {row.arr[0]}
-                            </Td>
-                            <Td isNumeric px={1}>
-                              {row.arr[1]}
-                            </Td>
-                            <Td isNumeric px={1}>
-                              {row.arr[2]}
-                            </Td>
-                            <Td isNumeric px={1}>
-                              {row.arr[3]}
-                            </Td>
-                          </Tr>
+                    <Flex justify="space-between" align="center" mb={3} flexWrap="wrap" gap={2}>
+                      <Heading size="sm">Answer Buttons</Heading>
+                      <HStack spacing={2.5} fontSize="2xs" color={mutedText}>
+                        {[
+                          { label: "Again", color: "#C53030" },
+                          { label: "Hard", color: "#ED8936" },
+                          { label: "Good", color: "#9AE6B4" },
+                          { label: "Easy", color: "#2F855A" },
+                        ].map((it) => (
+                          <HStack key={it.label} spacing={1}>
+                            <Box w={2} h={2} rounded="xs" bg={it.color} />
+                            <Text>{it.label}</Text>
+                          </HStack>
                         ))}
-                      </Tbody>
-                    </Table>
+                      </HStack>
+                    </Flex>
+                    {(() => {
+                      const groups = [
+                        { label: "Learning", arr: stats.buttons.learning },
+                        { label: "Young", arr: stats.buttons.young },
+                        { label: "Mature", arr: stats.buttons.mature },
+                      ];
+                      const maxBtn = Math.max(
+                        1,
+                        ...groups.flatMap((g) => g.arr),
+                      );
+                      const btnColors = ["#C53030", "#ED8936", "#9AE6B4", "#2F855A"];
+                      const btnNames = ["Again", "Hard", "Good", "Easy"];
+                      return (
+                        <Flex
+                          h="120px"
+                          align="flex-end"
+                          justify="space-around"
+                          gap={4}
+                          pt={2}
+                          borderBottomWidth="1px"
+                          borderColor={borderColor}
+                        >
+                          {groups.map((g) => {
+                            const gTotal = g.arr.reduce((a, b) => a + b, 0);
+                            return (
+                              <Stack key={g.label} spacing={1} h="full" justify="flex-end" flex="1">
+                                <HStack align="flex-end" spacing="4px" h="full" w="full" justify="center">
+                                  {g.arr.map((val, idx) => {
+                                    const pct = (val / maxBtn) * 100;
+                                    const share =
+                                      gTotal > 0
+                                        ? ((val / gTotal) * 100).toFixed(1)
+                                        : "0";
+                                    return (
+                                      <Tooltip
+                                        key={idx}
+                                        label={`${g.label} · ${btnNames[idx]}: ${val.toLocaleString()} (${share}%)`}
+                                        fontSize="xs"
+                                      >
+                                        <Box
+                                          w={{ base: "12px", sm: "18px" }}
+                                          h={val > 0 ? `${Math.max(4, pct)}%` : "2px"}
+                                          bg={val > 0 ? btnColors[idx] : barTrackBg}
+                                          roundedTop="2px"
+                                        />
+                                      </Tooltip>
+                                    );
+                                  })}
+                                </HStack>
+                              </Stack>
+                            );
+                          })}
+                        </Flex>
+                      );
+                    })()}
+                    <Flex justify="space-around" fontSize="xs" fontWeight={600} mt={1.5}>
+                      <Text flex="1" textAlign="center">Learning</Text>
+                      <Text flex="1" textAlign="center">Young</Text>
+                      <Text flex="1" textAlign="center">Mature</Text>
+                    </Flex>
                   </CardBody>
                 </Card>
               </SimpleGrid>
+
+              {/* Row 5b: Added Cards */}
+              {stats.added && (
+                <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">
+                  <CardBody>
+                    <Flex justify="space-between" align="center" mb={2} flexWrap="wrap" gap={2}>
+                      <Heading size="sm">Added</Heading>
+                      <Text fontSize="xs" color={mutedText}>
+                        Total: <b>{stats.added.total.toLocaleString()}</b> • Avg:{" "}
+                        <b>{stats.added.averagePerDay}</b>/day
+                      </Text>
+                    </Flex>
+                    {stats.added.total === 0 ? (
+                      <Flex
+                        h="90px"
+                        align="center"
+                        justify="center"
+                        color={mutedText}
+                        fontSize="xs"
+                      >
+                        NO DATA (No cards added in this period)
+                      </Flex>
+                    ) : (
+                      <>
+                        <Box overflowX="auto">
+                          <Flex
+                            align="flex-end"
+                            h="100px"
+                            gap={stats.added.days.length > 90 ? "1px" : "2px"}
+                            pt={2}
+                            minW={
+                              stats.added.days.length > 90
+                                ? `${stats.added.days.length * 3}px`
+                                : "full"
+                            }
+                            borderBottomWidth="1px"
+                            borderColor={borderColor}
+                          >
+                            {(() => {
+                              const maxAdded = Math.max(
+                                1,
+                                ...stats.added.days.map((d) => d.count),
+                              );
+                              return stats.added.days.map((d) => (
+                                <Tooltip
+                                  key={d.dateKey}
+                                  label={`${d.dateKey}: ${d.count} added`}
+                                  fontSize="xs"
+                                >
+                                  <Flex
+                                    flex="1"
+                                    direction="column"
+                                    justify="flex-end"
+                                    h="full"
+                                    minW={stats.added.days.length > 90 ? "2px" : "3px"}
+                                  >
+                                    {d.count > 0 && (
+                                      <Box
+                                        h={`${Math.max(5, (d.count / maxAdded) * 100)}%`}
+                                        w="full"
+                                        bg="blue.400"
+                                        roundedTop="2px"
+                                      />
+                                    )}
+                                  </Flex>
+                                </Tooltip>
+                              ));
+                            })()}
+                          </Flex>
+                        </Box>
+                        <HStack justify="space-between" fontSize="2xs" color={mutedText} mt={1}>
+                          <Text>Past</Text>
+                          <Text>Today</Text>
+                        </HStack>
+                      </>
+                    )}
+                  </CardBody>
+                </Card>
+              )}
 
               {/* Row 6: True Retention Table */}
               <Card bg={cardBg} borderWidth="1px" borderColor={borderColor} rounded="xl">

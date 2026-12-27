@@ -63,6 +63,42 @@ export interface AnkiFsrsStats {
   };
 }
 
+export interface AnkiAddedStats {
+  total: number;
+  averagePerDay: number;
+  days: Array<{ dateKey: string; count: number }>;
+}
+
+function computeAddedStats(
+  schedules: Array<{ createdAt?: Date | null }>,
+  rangeDays: number,
+  rolloverHour: number,
+  timezoneOffsetMinutes: number,
+  now: Date,
+): AnkiAddedStats {
+  const safeRange = Math.max(7, Math.min(365, Math.trunc(rangeDays)));
+  const countByDay = new Map<string, number>();
+  for (const s of schedules) {
+    if (!s.createdAt) continue;
+    const key = getAnkiDayKey(s.createdAt, rolloverHour, timezoneOffsetMinutes);
+    countByDay.set(key, (countByDay.get(key) ?? 0) + 1);
+  }
+  const days: Array<{ dateKey: string; count: number }> = [];
+  let total = 0;
+  for (let i = safeRange - 1; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * DAY_MS);
+    const key = getAnkiDayKey(d, rolloverHour, timezoneOffsetMinutes);
+    const count = countByDay.get(key) ?? 0;
+    total += count;
+    days.push({ dateKey: key, count });
+  }
+  return {
+    total,
+    averagePerDay: Math.round((total / safeRange) * 10) / 10,
+    days,
+  };
+}
+
 function enhanceRetentionPeriod(
   p: AnkiRetentionPeriod,
 ): EnhancedAnkiRetentionPeriod {
@@ -332,6 +368,13 @@ export const getStatsHandler = async ({
           allTime: enhanceRetentionPeriod(baseStats.trueRetention.allTime),
         },
         fsrs: computeFsrsStats([], options.fsrsDesiredRetention, now),
+        added: computeAddedStats(
+          [],
+          input.rangeDays,
+          options.rolloverHour,
+          input.timezoneOffsetMinutes ?? 0,
+          now,
+        ),
       },
       suspendedCards: [],
     };
@@ -361,6 +404,7 @@ export const getStatsHandler = async ({
         difficulty: true,
         desiredRetention: true,
         decay: true,
+        createdAt: true,
       },
     }),
     ctx.prisma.ankiReviewLog.findMany({
@@ -483,6 +527,13 @@ export const getStatsHandler = async ({
         allTime: enhanceRetentionPeriod(baseStats.trueRetention.allTime),
       },
       fsrs: fsrsStats,
+      added: computeAddedStats(
+        schedules,
+        input.rangeDays,
+        options.rolloverHour,
+        input.timezoneOffsetMinutes ?? 0,
+        now,
+      ),
     },
     suspendedCards,
   };
