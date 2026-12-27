@@ -858,8 +858,8 @@ describe("Anki v3 Queue Handler (getReviewQueueHandler)", () => {
 
     expect(rootCard).toBeDefined();
     expect(subCard).toBeDefined();
-    // Root card uses root deck options (steps [1, 10] -> Good is ~10m intraday, Easy is ~4d fuzzed 3d-5d)
-    expect(rootCard.estimates.good).toMatch(/^< (1[0-3])m$/);
+    // Root card uses root deck options (steps [1, 10] -> Good is exact un-fuzzed <10m, Easy is ~4d fuzzed 3d-5d)
+    expect(rootCard.estimates.good).toBe("<10m");
     expect(rootCard.estimates.easy).toMatch(/^[345]d$/);
     // Subdeck card uses subdeck options (single step [5] -> Good graduates ~3d fuzzed 2d-4d, Easy ~10d fuzzed 8d-12d)
     expect(subCard.estimates.good).toMatch(/^[234]d$/);

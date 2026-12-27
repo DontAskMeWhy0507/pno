@@ -499,4 +499,60 @@ describe("AnkiConnect sync helpers", () => {
       ),
     ).toBe(false);
   });
+
+  test("mapAnkiConnectCardToSchedule maps Anki left field to Learning/Relearning step index", () => {
+    const baseCard = {
+      interval: 0,
+      factor: 2500,
+      reps: 1,
+      lapses: 0,
+      due: Math.floor(Date.UTC(2026, 5, 1, 10, 10, 0) / 1000),
+      mod: Math.floor(Date.UTC(2026, 5, 1, 10, 0, 0) / 1000),
+    };
+    const nowMs = Date.UTC(2026, 5, 1, 10, 0, 0);
+
+    // 2 learning steps [1, 10]: left=2002 -> step 0, left=1001 -> step 1
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 1, left: 2002 },
+        { nowMs, learningStepsCount: 2 },
+      ).step,
+    ).toBe(0);
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 1, left: 1001 },
+        { nowMs, learningStepsCount: 2 },
+      ).step,
+    ).toBe(1);
+
+    // 3 learning steps [1, 10, 1440]: remaining=2 -> step 1
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 1, left: 2002 },
+        { nowMs, learningStepsCount: 3 },
+      ).step,
+    ).toBe(1);
+
+    // Relearning 2 steps [10, 60]: remaining=1 -> step 1
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 3, interval: 14, left: 1001 },
+        { nowMs, relearningStepsCount: 2 },
+      ).step,
+    ).toBe(1);
+
+    // Fallback when step counts are omitted (default [1, 10] learning, [10] relearning)
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 1, left: 1001 },
+        { nowMs },
+      ).step,
+    ).toBe(1);
+    expect(
+      mapAnkiConnectCardToSchedule(
+        { ...baseCard, queue: 1, type: 3, interval: 14, left: 1001 },
+        { nowMs },
+      ).step,
+    ).toBe(0);
+  });
 });

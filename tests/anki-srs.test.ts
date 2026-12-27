@@ -166,9 +166,9 @@ describe("Anki V3 / SM-2 SRS Engine", () => {
   });
 
   test("getIntervalEstimateLabel returns human-friendly badges for New and Review", () => {
-    expect(getIntervalEstimateLabel(initialNewCard, 1, baseNow, tzOpts)).toBe("< 1m");
-    expect(getIntervalEstimateLabel(initialNewCard, 2, baseNow, tzOpts)).toBe("< 6m");
-    expect(getIntervalEstimateLabel(initialNewCard, 3, baseNow, tzOpts)).toBe("< 10m");
+    expect(getIntervalEstimateLabel(initialNewCard, 1, baseNow, tzOpts)).toBe("<1m");
+    expect(getIntervalEstimateLabel(initialNewCard, 2, baseNow, tzOpts)).toBe("<6m");
+    expect(getIntervalEstimateLabel(initialNewCard, 3, baseNow, tzOpts)).toBe("<10m");
     expect(getIntervalEstimateLabel(initialNewCard, 4, baseNow, tzOpts)).toBe("4d");
 
     const reviewCard: CardScheduleState = {
@@ -181,10 +181,10 @@ describe("Anki V3 / SM-2 SRS Engine", () => {
       due: baseNow,
       lastReviewedAt: baseNow,
     };
-    expect(getIntervalEstimateLabel(reviewCard, 1, baseNow, tzOpts)).toBe("< 10m");
+    expect(getIntervalEstimateLabel(reviewCard, 1, baseNow, tzOpts)).toBe("<10m");
     expect(getIntervalEstimateLabel(reviewCard, 2, baseNow, tzOpts)).toBe("12d");
     expect(getIntervalEstimateLabel(reviewCard, 3, baseNow, tzOpts)).toBe("25d");
-    expect(getIntervalEstimateLabel(reviewCard, 4, baseNow, tzOpts)).toBe("33d");
+    expect(getIntervalEstimateLabel(reviewCard, 4, baseNow, tzOpts)).toBe("1.1mo");
   });
 
   test("parseStepsString and formatStepsString handle minutes, hours, and days", () => {

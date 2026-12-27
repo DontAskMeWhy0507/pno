@@ -122,6 +122,8 @@ export interface MapAnkiConnectScheduleOptions {
   todayDayKey?: string;
   introducedToday?: boolean;
   ratedToday?: boolean;
+  learningStepsCount?: number;
+  relearningStepsCount?: number;
 }
 
 const ANKI_REVIEW_MIX_MAP: Record<number, AnkiReviewMix> = {
@@ -387,7 +389,7 @@ export function mapAnkiConnectCardToSchedule(
     Partial<
       Pick<
         AnkiConnectCardInfo,
-        "stability" | "difficulty" | "desiredRetention" | "decay" | "data" | "lastReviewedAtMs"
+        "left" | "stability" | "difficulty" | "desiredRetention" | "decay" | "data" | "lastReviewedAtMs"
       >
     >,
   nowOrOptions: number | MapAnkiConnectScheduleOptions = Date.now(),
@@ -514,11 +516,30 @@ export function mapAnkiConnectCardToSchedule(
       ? Math.min(2_147_483_647, Math.trunc(card.due))
       : null;
 
+  let step = 0;
+  if (
+    (cardType === "Learning" || cardType === "Relearning") &&
+    typeof card.left === "number" &&
+    Number.isFinite(card.left) &&
+    card.left > 0
+  ) {
+    const remaining = Math.trunc(card.left) % 1000;
+    const totalSteps =
+      cardType === "Relearning"
+        ? opts.relearningStepsCount
+        : opts.learningStepsCount;
+    if (typeof totalSteps === "number" && totalSteps > 0) {
+      step = Math.min(Math.max(0, totalSteps - remaining), totalSteps - 1);
+    } else if (remaining > 0) {
+      step = cardType === "Relearning" ? 0 : remaining === 1 ? 1 : 0;
+    }
+  }
+
   return {
     queue,
     cardType,
     newPosition,
-    step: 0,
+    step,
     interval,
     easeFactor,
     reps,

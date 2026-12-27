@@ -34,9 +34,9 @@ describe("Anki Review Queue and State Transitions", () => {
       easy: getIntervalEstimateLabel(card, 4, now, opts),
     };
 
-    expect(estimates.again).toBe("< 1m");
-    expect(estimates.hard).toBe("< 6m");
-    expect(estimates.good).toBe("< 10m");
+    expect(estimates.again).toBe("<1m");
+    expect(estimates.hard).toBe("<6m");
+    expect(estimates.good).toBe("<10m");
     expect(estimates.easy).toBe("4d");
   });
 

@@ -9,6 +9,10 @@ import {
   normalizeDeckName,
   type AnkiDeckTreeNode,
 } from "@pno/lib/src/anki/deck-tree";
+import {
+  replayRevlogToMemoryState,
+  type FsrsRevlogKind,
+} from "@pno/lib/src/anki/fsrs";
 import { MAX_LOAD_BALANCE_INTERVAL } from "@pno/lib/src/anki/load-balancer";
 import { parseAnkiDeckTemplate } from "@pno/lib/src/anki/presets";
 import {
@@ -23,6 +27,7 @@ import {
 } from "@pno/lib/src/anki/queue";
 import {
   deckOptionsToScheduleConfig,
+  formatAnkiButtonTime,
   getAnkiDayStart,
   getIntervalEstimateLabel,
   resolveDeckOptions,
@@ -97,13 +102,8 @@ export interface HydratedQueueCard {
   };
 }
 
-function formatPreviewSecsLabel(secs: number): string {
-  const safe = Math.max(0, Math.round(secs));
-  if (safe === 0) return "End";
-  if (safe < 60) return `< ${safe}s`;
-  if (safe >= 86400 && safe % 86400 === 0) return `${safe / 86400}d`;
-  const mins = Math.max(1, Math.round(safe / 60));
-  return `< ${mins}m`;
+function formatPreviewSecsLabel(secs: number, collapseSecs = 0): string {
+  return formatAnkiButtonTime(secs, collapseSecs);
 }
 
 function findNodeInTree(
@@ -386,10 +386,11 @@ export const getReviewQueueHandler = async ({
 
         let estimates: HydratedQueueCard["estimates"];
         if (!reschedule) {
+          const collapseSecs = Math.max(0, cardOptions.learnAheadMinutes) * 60;
           estimates = {
-            again: formatPreviewSecsLabel(previewAgainSecs),
-            hard: formatPreviewSecsLabel(previewHardSecs),
-            good: formatPreviewSecsLabel(previewGoodSecs),
+            again: formatPreviewSecsLabel(previewAgainSecs, collapseSecs),
+            hard: formatPreviewSecsLabel(previewHardSecs, collapseSecs),
+            good: formatPreviewSecsLabel(previewGoodSecs, collapseSecs),
             easy: "End",
           };
         } else {
@@ -1155,7 +1156,8 @@ export const getReviewQueueHandler = async ({
       : [];
   const termDetailsMap = new Map(fullTerms.map((t) => [t.id, t]));
 
-  // Precompute Load Balancer due counts per deck when enabled so estimates match submitReview
+  // Precompute Load Balancer due counts per preset (matching Anki load_balancer.rs)
+  // and sibling dispersal across all decks when buryReviews is enabled.
   const lbContextByDeckId = new Map<
     string,
     {
@@ -1168,57 +1170,248 @@ export const getReviewQueueHandler = async ({
     }
   >();
   const MINUTE_MS = 60 * 1000;
-  for (const d of subtreeDecks) {
-    const dMeta = metaByDeckId.get(d.id);
-    if (!dMeta?.options.enableLoadBalancer) continue;
-    const dTodayStart = dMeta.dayStart;
-    const dTodayIdx = Math.floor(dTodayStart.getTime() / DAY_MS);
-    const lookaheadMs =
-      dTodayStart.getTime() + (MAX_LOAD_BALANCE_INTERVAL + 10) * DAY_MS;
-    const dueCountsByDay = new Map<number, number>();
-    const daysByNoteId = new Map<string, Map<string, number>>();
-    let dueToday = 0;
-
-    for (const s of existingSchedules) {
-      if (s.studySetId !== d.id) continue;
-      if (s.queue !== "Review" && s.queue !== "DayLearn") continue;
-      if (s.due.getTime() > lookaheadMs) continue;
-      const dStart = getAnkiDayStart(
-        s.due,
-        dMeta.options.rolloverHour,
-        tzOffset,
-      );
-      const dayIdx = Math.floor(dStart.getTime() / DAY_MS);
-      if (dayIdx <= dTodayIdx) {
-        dueToday += 1;
-        dueCountsByDay.set(dTodayIdx, (dueCountsByDay.get(dTodayIdx) ?? 0) + 1);
-      } else {
-        dueCountsByDay.set(dayIdx, (dueCountsByDay.get(dayIdx) ?? 0) + 1);
-      }
-      if (s.ankiNoteId) {
-        let noteMap = daysByNoteId.get(s.ankiNoteId);
-        if (!noteMap) {
-          noteMap = new Map();
-          daysByNoteId.set(s.ankiNoteId, noteMap);
+  const lbDecks = subtreeDecks.filter(
+    (d) => metaByDeckId.get(d.id)?.options.enableLoadBalancer,
+  );
+  if (lbDecks.length > 0) {
+    const lbPresetIds = Array.from(
+      new Set(
+        lbDecks
+          .map((d) => d.ankiConfigPresetId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const presetDeckIdsMap = new Map<string, Set<string>>();
+    for (const d of lbDecks) {
+      if (d.ankiConfigPresetId) {
+        let s = presetDeckIdsMap.get(d.ankiConfigPresetId);
+        if (!s) {
+          s = new Set();
+          presetDeckIdsMap.set(d.ankiConfigPresetId, s);
         }
-        noteMap.set(s.termId, dayIdx);
+        s.add(d.id);
+      }
+    }
+    if (lbPresetIds.length > 0) {
+      const siblingPresetDecks = await ctx.prisma.studySet.findMany({
+        where: { userId, ankiConfigPresetId: { in: lbPresetIds } },
+        select: { id: true, ankiConfigPresetId: true },
+      });
+      for (const sd of siblingPresetDecks) {
+        if (!sd.ankiConfigPresetId) continue;
+        let s = presetDeckIdsMap.get(sd.ankiConfigPresetId);
+        if (!s) {
+          s = new Set();
+          presetDeckIdsMap.set(sd.ankiConfigPresetId, s);
+        }
+        s.add(sd.id);
       }
     }
 
-    const reviewedToday = todayReviewLogs.filter(
-      (r) => r.studySetId === d.id && r.reviewedAt >= dTodayStart,
-    ).length;
-    const localShifted = new Date(dTodayStart.getTime() - tzOffset * MINUTE_MS);
-    const todayWeekday = (localShifted.getUTCDay() + 6) % 7;
-
-    lbContextByDeckId.set(d.id, {
-      todayDayIndex: dTodayIdx,
-      todayWeekday,
-      dueToday,
-      reviewedToday,
-      dueCountsByDay,
-      daysByNoteId,
+    const subtreeDeckIdSet = new Set(subtreeDecks.map((d) => d.id));
+    const extraPresetDeckIds = new Set<string>();
+    presetDeckIdsMap.forEach((s) => {
+      s.forEach((id) => {
+        if (!subtreeDeckIdSet.has(id)) extraPresetDeckIds.add(id);
+      });
     });
+    const maxLookaheadMs = Math.max(
+      ...lbDecks.map(
+        (d) =>
+          metaByDeckId.get(d.id)!.dayStart.getTime() +
+          (MAX_LOAD_BALANCE_INTERVAL + 10) * DAY_MS,
+      ),
+    );
+    const extraSchedules =
+      extraPresetDeckIds.size > 0
+        ? await ctx.prisma.ankiCardSchedule.findMany({
+            where: {
+              userId,
+              studySetId: { in: Array.from(extraPresetDeckIds) },
+              queue: { in: ["Review", "DayLearn"] },
+              due: { lte: new Date(maxLookaheadMs) },
+            },
+            select: {
+              termId: true,
+              studySetId: true,
+              queue: true,
+              due: true,
+              ankiNoteId: true,
+            },
+          })
+        : [];
+    const allLbSchedules = [...existingSchedules, ...extraSchedules];
+
+    const buryReviewNoteIds = Array.from(
+      new Set(
+        [...intradayLimited, ...mainLimited]
+          .filter(
+            (c) =>
+              c.rawNoteId &&
+              (metaByDeckId.get(c.studySetId)?.options.buryReviews ?? false) &&
+              (metaByDeckId.get(c.studySetId)?.options.enableLoadBalancer ??
+                false),
+          )
+          .map((c) => c.rawNoteId!),
+      ),
+    );
+    const allSiblingSchedules =
+      buryReviewNoteIds.length > 0
+        ? await ctx.prisma.ankiCardSchedule.findMany({
+            where: {
+              userId,
+              ankiNoteId: { in: buryReviewNoteIds },
+              queue: { in: ["Review", "DayLearn"] },
+              due: { lte: new Date(maxLookaheadMs) },
+            },
+            select: {
+              termId: true,
+              due: true,
+              ankiNoteId: true,
+            },
+          })
+        : [];
+
+    for (const d of lbDecks) {
+      const dMeta = metaByDeckId.get(d.id)!;
+      const dTodayStart = dMeta.dayStart;
+      const dTodayIdx = Math.floor(dTodayStart.getTime() / DAY_MS);
+      const lookaheadMs =
+        dTodayStart.getTime() + (MAX_LOAD_BALANCE_INTERVAL + 10) * DAY_MS;
+      const scopeDeckIds = d.ankiConfigPresetId
+        ? (presetDeckIdsMap.get(d.ankiConfigPresetId) ?? new Set([d.id]))
+        : new Set([d.id]);
+      const dueCountsByDay = new Map<number, number>();
+      const daysByNoteId = new Map<string, Map<string, number>>();
+      let dueToday = 0;
+
+      for (const s of allLbSchedules) {
+        if (!scopeDeckIds.has(s.studySetId)) continue;
+        if (s.queue !== "Review" && s.queue !== "DayLearn") continue;
+        if (s.due.getTime() > lookaheadMs) continue;
+        const dStart = getAnkiDayStart(
+          s.due,
+          dMeta.options.rolloverHour,
+          tzOffset,
+        );
+        const dayIdx = Math.floor(dStart.getTime() / DAY_MS);
+        if (dayIdx <= dTodayIdx) {
+          dueToday += 1;
+          dueCountsByDay.set(dTodayIdx, (dueCountsByDay.get(dTodayIdx) ?? 0) + 1);
+        } else {
+          dueCountsByDay.set(dayIdx, (dueCountsByDay.get(dayIdx) ?? 0) + 1);
+        }
+      }
+
+      if (dMeta.options.buryReviews) {
+        for (const s of allSiblingSchedules) {
+          if (!s.ankiNoteId || s.due.getTime() > lookaheadMs) continue;
+          const dStart = getAnkiDayStart(
+            s.due,
+            dMeta.options.rolloverHour,
+            tzOffset,
+          );
+          const dayIdx = Math.floor(dStart.getTime() / DAY_MS);
+          let noteMap = daysByNoteId.get(s.ankiNoteId);
+          if (!noteMap) {
+            noteMap = new Map();
+            daysByNoteId.set(s.ankiNoteId, noteMap);
+          }
+          noteMap.set(s.termId, dayIdx);
+        }
+      }
+
+      const reviewedToday = todayReviewLogs.filter(
+        (r) => scopeDeckIds.has(r.studySetId) && r.reviewedAt >= dTodayStart,
+      ).length;
+      const localShifted = new Date(dTodayStart.getTime() - tzOffset * MINUTE_MS);
+      const todayWeekday = (localShifted.getUTCDay() + 6) % 7;
+
+      lbContextByDeckId.set(d.id, {
+        todayDayIndex: dTodayIdx,
+        todayWeekday,
+        dueToday,
+        reviewedToday,
+        dueCountsByDay,
+        daysByNoteId,
+      });
+    }
+  }
+
+  // Replay revlog for FSRS non-New cards missing stored stability/difficulty
+  // (parity with rslib/src/scheduler/answering/mod.rs:490-503)
+  const fsrsBackfillTermIds = Array.from(
+    new Set(
+      [...intradayLimited, ...mainLimited]
+        .filter((c) => {
+          const dOpts = optionsByDeckId[c.studySetId] ?? options;
+          return (
+            dOpts.schedulerAlgorithm === "fsrs" &&
+            c.cardType !== "New" &&
+            (c.stability == null || c.difficulty == null)
+          );
+        })
+        .map((c) => c.termId),
+    ),
+  );
+  const replayedMemoryByTermId = new Map<
+    string,
+    { stability: number; difficulty: number }
+  >();
+  if (fsrsBackfillTermIds.length > 0) {
+    const logs = await ctx.prisma.ankiReviewLog.findMany({
+      where: { userId, termId: { in: fsrsBackfillTermIds } },
+      orderBy: { reviewedAt: "asc" },
+      select: {
+        termId: true,
+        rating: true,
+        kind: true,
+        reviewedAt: true,
+        interval: true,
+        easeFactor: true,
+      },
+    });
+    const logsByTerm = new Map<string, typeof logs>();
+    for (const log of logs) {
+      let arr = logsByTerm.get(log.termId);
+      if (!arr) {
+        arr = [];
+        logsByTerm.set(log.termId, arr);
+      }
+      arr.push(log);
+    }
+    for (const c of [...intradayLimited, ...mainLimited]) {
+      const termLogs = logsByTerm.get(c.termId);
+      if (!termLogs || termLogs.length === 0) continue;
+      if (replayedMemoryByTermId.has(c.termId)) continue;
+      const dOpts = optionsByDeckId[c.studySetId] ?? options;
+      const replayed = replayRevlogToMemoryState(
+        termLogs
+          .filter((l) => l.rating >= 1 && l.rating <= 4)
+          .map((l) => ({
+            rating: l.rating as 1 | 2 | 3 | 4,
+            kind: l.kind as FsrsRevlogKind,
+            reviewedAt: l.reviewedAt,
+            interval: l.interval,
+            easeFactor: l.easeFactor,
+          })),
+        {
+          weights: dOpts.fsrsWeights,
+          historicalRetention: dOpts.fsrsHistoricalRetention,
+          rolloverHour: dOpts.rolloverHour,
+          timezoneOffsetMinutes: tzOffset,
+          ignoreRevlogsBefore: dOpts.fsrsIgnoreRevlogsBefore,
+          fallbackCard: {
+            interval: c.interval,
+            easeFactor: c.easeFactor,
+            cardType: c.cardType,
+          },
+        },
+      );
+      if (replayed) {
+        replayedMemoryByTermId.set(c.termId, replayed);
+      }
+    }
   }
 
   const hydrateCandidate = (c: CandidateCard): HydratedQueueCard => {
@@ -1226,16 +1419,20 @@ export const getReviewQueueHandler = async ({
     const deckOptions = optionsByDeckId[c.studySetId] ?? options;
     const lbCtx = lbContextByDeckId.get(c.studySetId);
     let siblingDays: Set<number> | undefined;
-    if (lbCtx && c.rawNoteId) {
+    if (lbCtx && deckOptions.buryReviews && c.rawNoteId) {
       const noteMap = lbCtx.daysByNoteId.get(c.rawNoteId);
       if (noteMap) {
         const sSet = new Set<number>();
-        for (const [tId, dayIdx] of noteMap.entries()) {
+        noteMap.forEach((dayIdx, tId) => {
           if (tId !== c.termId) sSet.add(dayIdx);
-        }
+        });
         if (sSet.size > 0) siblingDays = sSet;
       }
     }
+    const replayedMem =
+      c.stability == null || c.difficulty == null
+        ? replayedMemoryByTermId.get(c.termId)
+        : undefined;
     const estimateConfig = {
       ...deckOptionsToScheduleConfig(deckOptions, tzOffset, true),
       fuzzSeed: computeCardFuzzSeed(userId, c.termId, c.reps),
@@ -1261,8 +1458,8 @@ export const getReviewQueueHandler = async ({
       lapses: c.lapses,
       due: c.due,
       lastReviewedAt: c.lastReviewedAt,
-      stability: c.stability,
-      difficulty: c.difficulty,
+      stability: replayedMem?.stability ?? c.stability,
+      difficulty: replayedMem?.difficulty ?? c.difficulty,
       desiredRetention: c.desiredRetention,
       decay: c.decay,
     };

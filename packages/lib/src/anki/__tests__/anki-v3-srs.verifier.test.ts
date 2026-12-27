@@ -31,6 +31,10 @@ import {
 } from "../load-balancer";
 import {
   calculateNextSchedule,
+  formatAnkiButtonTime,
+  getAnkiDayStart,
+  getCurrentStepDelaySecs,
+  getIntervalEstimateLabel,
   parseStepsString,
   resolveDeckOptions,
   type CardScheduleState,
@@ -977,7 +981,7 @@ describe("Anki v3 Load Balancer Contract (load-balancer.ts — parity with resch
 describe("Anki v3 Parity Fixes (srs.ts — FSRS short-term steps guard, SM-2 Load Balancer, Leech cadence)", () => {
   const NOW = new Date("2026-06-15T12:00:00.000Z");
 
-  it("graduates Good on final step and Easy on New card to Review even when fsrsEnableShortTermWithSteps is true", () => {
+  it("matches Anki learning/relearning FSRS short-term-with-steps behavior (Good stays short-term, Easy always graduates)", () => {
     const cfg = {
       schedulerAlgorithm: "fsrs" as const,
       learningStepsMinutes: [1, 10],
@@ -1015,9 +1019,153 @@ describe("Anki v3 Parity Fixes (srs.ts — FSRS short-term steps guard, SM-2 Loa
       lastReviewedAt: new Date(NOW.getTime() - 60_000),
     };
     const goodRes = calculateNextSchedule(lastStepCard, 3, NOW, cfg);
-    expect(goodRes.queue).toBe("Review");
-    expect(goodRes.cardType).toBe("Review");
-    expect(goodRes.interval).toBeGreaterThanOrEqual(1);
+    expect(goodRes.queue).toBe("Learning");
+    expect(goodRes.cardType).toBe("Learning");
+    expect(goodRes.due.getTime()).toBeGreaterThan(NOW.getTime());
+
+    const disabledRes = calculateNextSchedule(lastStepCard, 3, NOW, {
+      ...cfg,
+      fsrsEnableShortTermWithSteps: false,
+    });
+    expect(disabledRes.queue).toBe("Review");
+    expect(disabledRes.cardType).toBe("Review");
+  });
+
+  it("matches Anki button labels (no learning fuzz leak, timespan.rs units/rounding, DayLearn rollover)", () => {
+    const reviewCard: CardScheduleState = {
+      queue: "Review",
+      cardType: "Review",
+      step: 0,
+      interval: 117,
+      easeFactor: 2500,
+      reps: 8,
+      lapses: 0,
+      due: NOW,
+      lastReviewedAt: new Date(NOW.getTime() - 117 * 86_400_000),
+    };
+
+    // Never leaks intraday learningIvlWithFuzz onto Again button even with fuzzSeed
+    for (let seed = 0; seed < 50; seed++) {
+      expect(
+        getIntervalEstimateLabel(reviewCard, 1, NOW, {
+          relearningStepsMinutes: [10],
+          learnAheadMinutes: 20,
+          enableFuzz: true,
+          fuzzSeed: BigInt(seed),
+          rolloverHour: 4,
+          timezoneOffsetMinutes: 0,
+        }),
+      ).toBe("<10m");
+    }
+
+    // timespan.rs parity
+    expect(formatAnkiButtonTime(0, 1200)).toBe("End");
+    expect(formatAnkiButtonTime(59.6, 1200)).toBe("<60s");
+    expect(formatAnkiButtonTime(600, 1200)).toBe("<10m");
+    expect(formatAnkiButtonTime(1200, 1200)).toBe("20m");
+    expect(formatAnkiButtonTime(1800, 1200)).toBe("30m");
+    expect(formatAnkiButtonTime(5400, 1200)).toBe("1.5h");
+    expect(formatAnkiButtonTime(3600, 1200)).toBe("1h");
+    expect(formatAnkiButtonTime(45 * 86_400, 1200)).toBe("1.5mo");
+    expect(formatAnkiButtonTime(117 * 86_400, 1200)).toBe("3.8mo");
+    expect(formatAnkiButtonTime(365 * 86_400, 1200)).toBe("1y");
+
+    // interval_kind.rs: 1.5d (36h) at 12:00 with 4:00 rollover (16h left) -> floor((36-16)/24)+1 = 1d
+    const dayStepCard: CardScheduleState = {
+      queue: "New",
+      cardType: "New",
+      step: 0,
+      interval: 0,
+      easeFactor: 2500,
+      reps: 0,
+      lapses: 0,
+      due: NOW,
+      lastReviewedAt: null,
+    };
+    const oneHalfDay = calculateNextSchedule(dayStepCard, 1, NOW, {
+      learningStepsMinutes: [36 * 60],
+      rolloverHour: 4,
+      timezoneOffsetMinutes: 0,
+      enableFuzz: false,
+    });
+    expect(oneHalfDay.queue).toBe("DayLearn");
+    const dayStart = getAnkiDayStart(NOW, 4, 0);
+    expect((oneHalfDay.due.getTime() - dayStart.getTime()) / 86_400_000).toBe(1);
+
+    // DayLearn 2d label at 23:00 (5h before 4:00 rollover) must still show 2d, not 1d
+    const lateNight = new Date("2026-06-15T23:00:00.000Z");
+    expect(
+      getIntervalEstimateLabel(dayStepCard, 1, lateNight, {
+        learningStepsMinutes: [2 * 1440],
+        rolloverHour: 4,
+        timezoneOffsetMinutes: 0,
+        enableFuzz: false,
+      }),
+    ).toBe("2d");
+
+    // Un-fuzzed step delay helper for revlog.lastInterval
+    expect(
+      getCurrentStepDelaySecs(
+        { ...dayStepCard, queue: "Learning", cardType: "Learning", step: 1 },
+        { learningStepsMinutes: [1, 10] },
+      ),
+    ).toBe(600);
+    expect(
+      getCurrentStepDelaySecs(
+        { ...dayStepCard, queue: "Learning", cardType: "Relearning", step: 0, interval: 14 },
+        { relearningStepsMinutes: [10] },
+      ),
+    ).toBe(600);
+    expect(getCurrentStepDelaySecs(reviewCard, {})).toBeNull();
+  });
+
+  it("enforces Easy >= Good + 1 on FSRS New/Learning/Relearning and updates Relearning post-lapse interval on Again", () => {
+    const newCard: CardScheduleState = {
+      queue: "New",
+      cardType: "New",
+      step: 0,
+      interval: 0,
+      easeFactor: 2500,
+      reps: 0,
+      lapses: 0,
+      due: NOW,
+      lastReviewedAt: null,
+    };
+    const fsrsCfg = {
+      schedulerAlgorithm: "fsrs" as const,
+      fsrsDesiredRetention: 0.9,
+      learningStepsMinutes: [],
+      relearningStepsMinutes: [10],
+      enableFuzz: true,
+      rolloverHour: 4,
+      timezoneOffsetMinutes: 0,
+    };
+    for (let seed = 0; seed < 30; seed++) {
+      const cfg = { ...fsrsCfg, fuzzSeed: BigInt(seed) };
+      const good = calculateNextSchedule(newCard, 3, NOW, cfg);
+      const easy = calculateNextSchedule(newCard, 4, NOW, cfg);
+      if (good.queue === "Review" && easy.queue === "Review") {
+        expect(easy.interval).toBeGreaterThanOrEqual(good.interval + 1);
+      }
+    }
+
+    const relearnCard: CardScheduleState = {
+      queue: "Learning",
+      cardType: "Relearning",
+      step: 0,
+      interval: 40,
+      easeFactor: 2500,
+      reps: 10,
+      lapses: 1,
+      due: NOW,
+      lastReviewedAt: NOW,
+      stability: 40,
+      difficulty: 5,
+    };
+    const again = calculateNextSchedule(relearnCard, 1, NOW, fsrsCfg);
+    expect(again.cardType).toBe("Relearning");
+    expect(again.interval).toBeLessThan(40);
+    expect(again.interval).toBeGreaterThanOrEqual(1);
   });
 
   it("SM-2 Review passing intervals respect enableLoadBalancer and easyDaysPercentages", () => {

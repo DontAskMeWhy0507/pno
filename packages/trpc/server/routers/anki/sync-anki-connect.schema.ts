@@ -14,6 +14,7 @@ export const ZAnkiConnectCardPayloadSchema = z.object({
   easeFactor: z.number().int(),
   reps: z.number().int(),
   lapses: z.number().int(),
+  left: z.number().int().optional(),
   due: z.number().int(),
   mod: z.number().int(),
   stability: z.number().nullable().optional(),

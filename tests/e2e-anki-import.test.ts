@@ -106,6 +106,6 @@ describe("E2E Anki Import & Feature Parity Verification", () => {
     expect(card.step).toBe(0);
     expect(card.lapses).toBe(1);
     expect(card.easeFactor).toBe(2300);
-    expect(getIntervalEstimateLabel(card, 1, day5)).toBe("< 10m");
+    expect(getIntervalEstimateLabel(card, 1, day5)).toBe("<10m");
   });
 });

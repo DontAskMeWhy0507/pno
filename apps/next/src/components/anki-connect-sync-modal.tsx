@@ -909,6 +909,9 @@ export const AnkiConnectSyncModal: React.FC<AnkiConnectSyncModalProps> = ({
                     easeFactor: c.factor,
                     reps: c.reps,
                     lapses: c.lapses,
+                    ...(typeof c.left === "number" && Number.isFinite(c.left)
+                      ? { left: Math.trunc(c.left) }
+                      : {}),
                     due: c.due,
                     mod: c.mod,
                     stability: fsrs.stability,

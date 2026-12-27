@@ -718,6 +718,7 @@ export const pullFromAnkiConnectHandler = async ({
           factor: card.easeFactor,
           reps: card.reps,
           lapses: card.lapses,
+          ...(card.left !== undefined ? { left: card.left } : {}),
           due: card.due,
           mod: card.mod,
           stability: card.stability,
@@ -738,6 +739,8 @@ export const pullFromAnkiConnectHandler = async ({
           todayDayKey,
           introducedToday: card.introducedToday,
           ratedToday: card.ratedToday,
+          learningStepsCount: resolvedOpts.learningStepsMinutes.length,
+          relearningStepsCount: resolvedOpts.relearningStepsMinutes.length,
         },
       );
 

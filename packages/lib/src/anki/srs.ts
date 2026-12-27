@@ -167,6 +167,7 @@ export interface ScheduleConfig {
   learnAheadMinutes: number;          // default: 20 (Anki learn_ahead_secs = 1200)
   rolloverHour: number;               // default: 4 (4:00 AM next day cutoff)
   enableFuzz: boolean;                // default: true
+  skipLearningFuzz?: boolean;         // internal: omit intraday fuzz for button labels / revlogs
   timezoneOffsetMinutes?: number;     // JS Date.getTimezoneOffset() (UTC - local, in minutes)
   fuzzFactor?: number | null;
   fuzzSeed?: bigint | number | string | null;
@@ -745,17 +746,23 @@ function scheduleStepTargetSecs(
     config.timezoneOffsetMinutes,
   );
   const nextCutoffMs = dayStart.getTime() + DAY_MS;
-  const exactDueMs = now.getTime() + safeSecs * SEC_MS;
+  const secsUntilRollover = Math.max(
+    0,
+    Math.floor((nextCutoffMs - now.getTime()) / SEC_MS),
+  );
 
-  if (safeSecs >= DAY_SECS || exactDueMs >= nextCutoffMs) {
-    const days = Math.max(1, Math.round(safeSecs / DAY_SECS));
+  if (safeSecs >= secsUntilRollover) {
+    const days = Math.floor((safeSecs - secsUntilRollover) / DAY_SECS) + 1;
     return {
       queue: "DayLearn",
       due: new Date(dayStart.getTime() + days * DAY_MS),
     };
   }
 
-  const numericSeed = config.enableFuzz ? normalizeNumericSeed(config.fuzzSeed) : null;
+  const numericSeed =
+    config.enableFuzz && !config.skipLearningFuzz
+      ? normalizeNumericSeed(config.fuzzSeed)
+      : null;
   const fuzzedSecs =
     numericSeed != null ? learningIvlWithFuzz(numericSeed, safeSecs) : safeSecs;
 
@@ -955,13 +962,25 @@ function calculateFsrsSchedule(
       }
     }
 
+    const shortTermAllowed =
+      fsrsAllowShortTerm &&
+      (Boolean(config.fsrsEnableShortTermWithSteps) || steps.length === 0);
+
     if (stepDelaySecs != null) {
       const target = scheduleStepTargetSecs(stepDelaySecs, now, config);
+      const nextIntervalDays = relearning
+        ? rating === 1
+          ? Math.max(
+              1,
+              Math.min(config.maxIntervalDays, Math.round(chosen.interval)),
+            )
+          : Math.max(1, current.interval)
+        : 0;
       return {
         queue: target.queue,
         cardType: relearning ? "Relearning" : "Learning",
         step: nextStep,
-        interval: relearning ? Math.max(1, current.interval) : 0,
+        interval: nextIntervalDays,
         easeFactor: current.easeFactor,
         reps,
         lapses: current.lapses,
@@ -973,19 +992,25 @@ function calculateFsrsSchedule(
       };
     }
 
-    // No configured step applies: check FSRS short-term scheduling (< 0.5 days) only when steps are empty
-    if (
-      fsrsAllowShortTerm &&
-      steps.length === 0 &&
-      chosen.interval < 0.5
-    ) {
+    // No configured step applies: FSRS short-term scheduling (< 0.5 days) for Again/Hard/Good
+    // Parity with rslib/src/scheduler/states/{learning,relearning}.rs
+    if (rating !== 4 && shortTermAllowed && chosen.interval < 0.5) {
       const scheduledSecs = Math.max(1, Math.trunc(chosen.interval * DAY_SECS));
       const target = scheduleStepTargetSecs(scheduledSecs, now, config);
+      const nextIntervalDays = relearning
+        ? finalizeReviewIntervalWithLoadBalancer(
+            Math.max(1, Math.round(chosen.interval)),
+            1,
+            config.maxIntervalDays,
+            config,
+            fuzzFactor,
+          )
+        : 0;
       return {
         queue: target.queue,
         cardType: relearning ? "Relearning" : "Learning",
         step: 0,
-        interval: relearning ? Math.max(1, current.interval) : 0,
+        interval: nextIntervalDays,
         easeFactor: current.easeFactor,
         reps,
         lapses: current.lapses,
@@ -997,10 +1022,22 @@ function calculateFsrsSchedule(
       };
     }
 
-    // Graduate / exit to Review
+    // Graduate / exit to Review (Easy enforces minimum = good + 1)
+    const roundedChosen = Math.max(1, Math.round(chosen.interval));
+    let minimum = 1;
+    if (rating === 4) {
+      const goodIvl = finalizeReviewIntervalWithLoadBalancer(
+        states.good.interval,
+        1,
+        config.maxIntervalDays,
+        config,
+        fuzzFactor,
+      );
+      minimum = goodIvl + 1;
+    }
     const interval = finalizeReviewIntervalWithLoadBalancer(
-      chosen.interval,
-      1,
+      roundedChosen,
+      minimum,
       config.maxIntervalDays,
       config,
       fuzzFactor,
@@ -1080,7 +1117,11 @@ function calculateFsrsSchedule(
     }
 
     // Empty relearning steps: check FSRS short-term (< 0.5d)
-    if (fsrsAllowShortTerm && chosen.interval < 0.5) {
+    if (
+      fsrsAllowShortTerm &&
+      (Boolean(config.fsrsEnableShortTermWithSteps) || steps.length === 0) &&
+      chosen.interval < 0.5
+    ) {
       const scheduledSecs = Math.max(1, Math.trunc(chosen.interval * DAY_SECS));
       if (leeched && config.leechAction === "suspend") {
         return {
@@ -1791,45 +1832,101 @@ export function calculateNextSchedule(
   }
 }
 
+const HOUR_SECS = 60 * 60;
+const YEAR_SECS = 365 * DAY_SECS;
+const MONTH_SECS = YEAR_SECS / 12;
+
+function formatOneDecimal(value: number): string {
+  return (Math.round(value * 10) / 10).toString();
+}
+
+/**
+ * Formats a button interval (in seconds) matching Anki v3
+ * `rslib/src/scheduler/timespan.rs::answer_button_time_collapsible`.
+ */
+export function formatAnkiButtonTime(
+  seconds: number,
+  collapseSecs = 0,
+): string {
+  const safeSecs = Math.max(0, seconds);
+  if (safeSecs === 0) {
+    return "End";
+  }
+  let label: string;
+  if (safeSecs < 60) {
+    label = `${Math.round(safeSecs)}s`;
+  } else if (safeSecs < HOUR_SECS) {
+    label = `${Math.round(safeSecs / 60)}m`;
+  } else if (safeSecs < DAY_SECS) {
+    label = `${formatOneDecimal(safeSecs / HOUR_SECS)}h`;
+  } else if (safeSecs < MONTH_SECS) {
+    label = `${Math.round(safeSecs / DAY_SECS)}d`;
+  } else if (safeSecs < YEAR_SECS) {
+    label = `${formatOneDecimal(safeSecs / MONTH_SECS)}mo`;
+  } else {
+    label = `${formatOneDecimal(safeSecs / YEAR_SECS)}y`;
+  }
+  return safeSecs < collapseSecs ? `<${label}` : label;
+}
+
+/**
+ * Returns the un-fuzzed delay (in seconds) of the card's current Learning/Relearning step,
+ * matching `rslib/src/scheduler/answering/current.rs` and `revlog.rs`.
+ */
+export function getCurrentStepDelaySecs(
+  state: CardScheduleState,
+  customConfig?: Partial<ScheduleConfig>,
+): number | null {
+  const cardType = resolveCardType(state);
+  if (cardType !== "Learning" && cardType !== "Relearning") {
+    return null;
+  }
+  const config: ScheduleConfig = { ...DEFAULT_SCHEDULE_CONFIG, ...customConfig };
+  const steps =
+    cardType === "Relearning"
+      ? config.relearningStepsMinutes
+      : config.learningStepsMinutes;
+  if (steps.length === 0) {
+    return null;
+  }
+  const idx = Math.min(Math.max(0, state.step), steps.length - 1);
+  return toStepSecs(steps[idx]!);
+}
+
 export function getIntervalEstimateLabel(
   current: CardScheduleState,
   rating: AnkiRating,
   now: Date = new Date(),
   customConfig?: Partial<ScheduleConfig>,
 ): string {
+  const config: ScheduleConfig = { ...DEFAULT_SCHEDULE_CONFIG, ...customConfig };
   const hasDeterministicSeed = customConfig?.fuzzSeed != null;
   const next = calculateNextSchedule(current, rating, now, {
     ...customConfig,
     enableFuzz: hasDeterministicSeed ? (customConfig?.enableFuzz ?? true) : false,
+    skipLearningFuzz: true,
   });
 
   if (next.queue === "Suspended") {
     return "Leech";
   }
 
+  const collapseSecs = Math.max(0, config.learnAheadMinutes) * 60;
   if (next.queue === "Review" || next.queue === "DayLearn") {
+    const dayStart = getAnkiDayStart(
+      now,
+      config.rolloverHour,
+      config.timezoneOffsetMinutes,
+    );
     const days =
       next.queue === "DayLearn"
-        ? Math.max(1, Math.round((next.due.getTime() - now.getTime()) / DAY_MS))
+        ? Math.max(1, Math.round((next.due.getTime() - dayStart.getTime()) / DAY_MS))
         : Math.max(1, next.interval);
-    if (days >= 365) {
-      const years = (days / 365).toFixed(1).replace(/\.0$/, "");
-      return `${years}y`;
-    }
-    if (days >= 60) {
-      const months = (days / 30).toFixed(1).replace(/\.0$/, "");
-      return `${months}mo`;
-    }
-    return `${days}d`;
+    return formatAnkiButtonTime(days * DAY_SECS, collapseSecs);
   }
 
-  const diffMs = Math.max(0, next.due.getTime() - now.getTime());
-  const secs = Math.max(1, Math.round(diffMs / SEC_MS));
-  if (secs < 60) {
-    return `< ${secs}s`;
-  }
-  const minutes = Math.max(1, Math.round(diffMs / MINUTE_MS));
-  return `< ${minutes}m`;
+  const diffSecs = Math.max(1, (next.due.getTime() - now.getTime()) / SEC_MS);
+  return formatAnkiButtonTime(diffSecs, collapseSecs);
 }
 
 // Re-export FSRS6_DEFAULT_PARAMETERS reference for convenience if needed by callers

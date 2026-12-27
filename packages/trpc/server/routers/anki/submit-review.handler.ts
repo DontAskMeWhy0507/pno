@@ -4,13 +4,18 @@ import {
   excludeEarlierGatheredQueues,
   restoreQueueFromType,
 } from "@pno/lib/src/anki/burying";
-import { encodeFsrsDifficultyToEaseFactor } from "@pno/lib/src/anki/fsrs";
+import {
+  encodeFsrsDifficultyToEaseFactor,
+  replayRevlogToMemoryState,
+  type FsrsRevlogKind,
+} from "@pno/lib/src/anki/fsrs";
 import { MAX_LOAD_BALANCE_INTERVAL } from "@pno/lib/src/anki/load-balancer";
 import {
   calculateNextSchedule,
   deckOptionsToScheduleConfig,
   getAnkiDayKey,
   getAnkiDayStart,
+  getCurrentStepDelaySecs,
   isRelearningCard,
   type AnkiCardType,
   type AnkiQueue,
@@ -329,33 +334,63 @@ export const submitReviewHandler = async ({
       fuzzSeed: computeCardFuzzSeed(userId, input.termId, existing?.reps ?? 0),
     };
 
-    // Load Balancer due counts & sibling dispersal when enabled
+    // Load Balancer due counts across preset (matching load_balancer.rs)
+    // and sibling dispersal across all decks only when buryReviews is enabled.
     if (options.enableLoadBalancer) {
       const lookaheadEnd = new Date(
         todayStart.getTime() + (MAX_LOAD_BALANCE_INTERVAL + 10) * DAY_MS,
       );
-      const [upcomingSchedules, reviewedTodayCount] = await Promise.all([
-        tx.ankiCardSchedule.findMany({
-          where: {
-            userId,
-            studySetId: homeStudySetId,
-            queue: { in: ["Review", "DayLearn"] },
-            due: { lte: lookaheadEnd },
-          },
-          select: {
-            termId: true,
-            due: true,
-            ankiNoteId: true,
-          },
-        }),
-        tx.ankiReviewLog.count({
-          where: {
-            userId,
-            studySetId: homeStudySetId,
-            reviewedAt: { gte: todayStart },
-          },
-        }),
-      ]);
+      const presetId = homeStudySet?.ankiConfigPresetId ?? null;
+      const presetDeckIds = presetId
+        ? Array.from(
+            new Set([
+              homeStudySetId,
+              ...(
+                await tx.studySet.findMany({
+                  where: { userId, ankiConfigPresetId: presetId },
+                  select: { id: true },
+                })
+              ).map((d) => d.id),
+            ]),
+          )
+        : [homeStudySetId];
+
+      const [upcomingSchedules, siblingSchedules, reviewedTodayCount] =
+        await Promise.all([
+          tx.ankiCardSchedule.findMany({
+            where: {
+              userId,
+              studySetId: { in: presetDeckIds },
+              queue: { in: ["Review", "DayLearn"] },
+              due: { lte: lookaheadEnd },
+            },
+            select: {
+              termId: true,
+              due: true,
+            },
+          }),
+          options.buryReviews && effectiveNoteId
+            ? tx.ankiCardSchedule.findMany({
+                where: {
+                  userId,
+                  ankiNoteId: effectiveNoteId,
+                  queue: { in: ["Review", "DayLearn"] },
+                  due: { lte: lookaheadEnd },
+                },
+                select: {
+                  termId: true,
+                  due: true,
+                },
+              })
+            : Promise.resolve([]),
+          tx.ankiReviewLog.count({
+            where: {
+              userId,
+              studySetId: { in: presetDeckIds },
+              reviewedAt: { gte: todayStart },
+            },
+          }),
+        ]);
 
       const todayDayIndex = Math.floor(todayStart.getTime() / DAY_MS);
       const dueCountsByDay = new Map<number, number>();
@@ -375,8 +410,13 @@ export const submitReviewHandler = async ({
         } else {
           dueCountsByDay.set(dayIdx, (dueCountsByDay.get(dayIdx) ?? 0) + 1);
         }
-        if (effectiveNoteId && s.ankiNoteId === effectiveNoteId) {
-          siblingDays.add(dayIdx);
+      }
+
+      if (options.buryReviews && effectiveNoteId) {
+        for (const s of siblingSchedules) {
+          if (s.termId === input.termId) continue;
+          const dStart = getAnkiDayStart(s.due, options.rolloverHour, tzOffset);
+          siblingDays.add(Math.floor(dStart.getTime() / DAY_MS));
         }
       }
 
@@ -400,6 +440,55 @@ export const submitReviewHandler = async ({
         : (existing?.queue ?? "New")
     ) as AnkiQueue;
 
+    // Replay revlog for FSRS non-New cards missing stored stability/difficulty
+    // (parity with rslib/src/scheduler/answering/mod.rs:490-503)
+    let resolvedStability = existing?.stability ?? null;
+    let resolvedDifficulty = existing?.difficulty ?? null;
+    if (
+      options.schedulerAlgorithm === "fsrs" &&
+      currentCardType !== "New" &&
+      (resolvedStability == null || resolvedDifficulty == null)
+    ) {
+      const cardLogs = await tx.ankiReviewLog.findMany({
+        where: { userId, termId: input.termId },
+        orderBy: { reviewedAt: "asc" },
+        select: {
+          rating: true,
+          kind: true,
+          reviewedAt: true,
+          interval: true,
+          easeFactor: true,
+        },
+      });
+      const replayed = replayRevlogToMemoryState(
+        cardLogs
+          .filter((l) => l.rating >= 1 && l.rating <= 4)
+          .map((l) => ({
+            rating: l.rating as 1 | 2 | 3 | 4,
+            kind: l.kind as FsrsRevlogKind,
+            reviewedAt: l.reviewedAt,
+            interval: l.interval,
+            easeFactor: l.easeFactor,
+          })),
+        {
+          weights: options.fsrsWeights,
+          historicalRetention: options.fsrsHistoricalRetention,
+          rolloverHour: options.rolloverHour,
+          timezoneOffsetMinutes: tzOffset,
+          ignoreRevlogsBefore: options.fsrsIgnoreRevlogsBefore,
+          fallbackCard: {
+            interval: existing?.interval ?? 0,
+            easeFactor: existing?.easeFactor ?? options.startingEaseFactor,
+            cardType: currentCardType,
+          },
+        },
+      );
+      if (replayed) {
+        resolvedStability = replayed.stability;
+        resolvedDifficulty = replayed.difficulty;
+      }
+    }
+
     const currentState: CardScheduleState = {
       queue: currentQueue,
       cardType: currentCardType,
@@ -412,8 +501,8 @@ export const submitReviewHandler = async ({
         ? (existing?.originalDue ?? existing?.due ?? now)
         : (existing?.due ?? now),
       lastReviewedAt: existing?.lastReviewedAt ?? null,
-      stability: existing?.stability ?? null,
-      difficulty: existing?.difficulty ?? null,
+      stability: resolvedStability,
+      difficulty: resolvedDifficulty,
       desiredRetention: existing?.desiredRetention ?? null,
       decay: existing?.decay ?? null,
     };
@@ -500,13 +589,40 @@ export const submitReviewHandler = async ({
           ? "Relearning"
           : "Learning");
 
-    const logInterval =
-      nextState.queue === "Learning"
-        ? -Math.max(
-            1,
-            Math.round((nextState.due.getTime() - now.getTime()) / 1000),
-          )
-        : nextState.interval;
+    // Revlog intervals match Anki revlog.rs: un-fuzzed negative seconds for intraday Learning/Relearning
+    let logInterval: number;
+    if (nextState.queue === "Learning") {
+      const unfuzzedNext = calculateNextSchedule(
+        currentState,
+        input.rating,
+        now,
+        {
+          ...baseScheduleConfig,
+          skipLearningFuzz: true,
+        },
+      );
+      logInterval = -Math.max(
+        1,
+        Math.round((unfuzzedNext.due.getTime() - now.getTime()) / 1000),
+      );
+    } else {
+      logInterval = nextState.interval;
+    }
+
+    const currentStepSecs =
+      currentState.queue === "Learning" || currentState.queue === "DayLearn"
+        ? getCurrentStepDelaySecs(currentState, baseScheduleConfig)
+        : null;
+    const secsUntilRollover = Math.max(
+      0,
+      Math.floor((todayStart.getTime() + DAY_MS - now.getTime()) / 1000),
+    );
+    const logLastInterval =
+      currentStepSecs != null
+        ? currentStepSecs >= secsUntilRollover
+          ? Math.floor((currentStepSecs - secsUntilRollover) / 86_400) + 1
+          : -currentStepSecs
+        : currentState.interval;
 
     const logEaseFactor =
       options.schedulerAlgorithm === "fsrs" &&
@@ -523,7 +639,7 @@ export const submitReviewHandler = async ({
         rating: input.rating,
         kind: reviewKind,
         interval: logInterval,
-        lastInterval: currentState.interval,
+        lastInterval: logLastInterval,
         easeFactor: logEaseFactor,
         takenMillis: cappedMillis,
         reviewedAt: now,
